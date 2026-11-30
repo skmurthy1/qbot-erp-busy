@@ -5,6 +5,7 @@ import {
   MAX_DOC_BYTES,
   asCloudError,
   cloudActive,
+  cloudApiBase,
   cloudMessage,
   cloudReducer,
   docBytes,
@@ -37,6 +38,16 @@ describe('cloud host detection', () => {
     expect(cloudActive(CLOUD_HOSTS[0], '0')).toBe(false);
     expect(cloudActive(CLOUD_HOSTS[0], null)).toBe(true);
     expect(cloudActive('localhost', undefined)).toBe(false);
+  });
+
+  it('never doubles the /api prefix the service paths already carry', () => {
+    // Self-hosted: the router is mounted at /api, so the base adds nothing.
+    expect(cloudApiBase('nexorasoftwares.space')).toBe('');
+    expect(cloudApiBase('www.nexorasoftwares.space:443')).toBe('');
+    expect(`${cloudApiBase('nexorasoftwares.space')}/api/me`).toBe('/api/me');
+    // Platform: the Function prefix sits in front of the same /api paths.
+    expect(cloudApiBase('nexora-books-exj9xu2il7j.qoder.website')).toBe('/functions/v1/app');
+    expect(`${cloudApiBase('nexora-books-exj9xu2il7j.qoder.website')}/api/me`).toBe('/functions/v1/app/api/me');
   });
 });
 

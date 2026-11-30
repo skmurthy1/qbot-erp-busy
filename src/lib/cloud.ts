@@ -15,7 +15,8 @@ export const CLOUD_API = '/api';
 /**
  * The Qoder-hosted build keeps its Function behind `/functions/v1/app`; the
  * self-hosted build serves the same router at `/api`. Both speak the same wire
- * protocol, so only the prefix differs.
+ * protocol. Service paths already begin with `/api`, so the self-hosted base is
+ * empty — anything else would send `/api/api/me` and 404.
  */
 export const CLOUD_PLATFORM_HOSTS = ['nexora-books-exj9xu2il7j.qoder.website'];
 
@@ -32,7 +33,7 @@ const hostOf = (host: string) => host.trim().toLowerCase().replace(/:\d+$/, '');
 
 /** Where the same-origin cloud application lives on the current host. */
 export function cloudApiBase(host: string): string {
-  return CLOUD_PLATFORM_HOSTS.includes(hostOf(host)) ? '/functions/v1/app' : CLOUD_API;
+  return CLOUD_PLATFORM_HOSTS.includes(hostOf(host)) ? '/functions/v1/app' : '';
 }
 
 /** The Function refuses a document larger than 2 MB; stop just short of it. */
