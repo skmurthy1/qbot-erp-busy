@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CLOUD_COPY,
+  CLOUD_HOSTS,
+  MAX_DOC_BYTES,
+  asCloudError,
+  cloudActive,
+  cloudMessage,
+  cloudReducer,
+  docBytes,
+  gatesArea,
+  idleCloud,
+  isCloudHost,
+  mayPush,
+  rollConsolePin,
+  shouldRefusePush,
+  stageLabel,
+  type CloudSnapshot,
+} from '@/lib/cloud';
+import type { PersistedState } from '@/types/state';
+
+const live: CloudSnapshot = { ...idleCloud, stage: 'live', account: 'owner@firm.in', version: 4 };
+
+describe('cloud host detection', () => {
+  it('knows the deployed host and nothing else', () => {
+    expect(CLOUD_HOSTS.length).toBeGreaterThan(0);
+    expect(isCloudHost(CLOUD_HOSTS[0])).toBe(true);
+    expect(isCloudHost(CLOUD_HOSTS[0].toUpperCase())).toBe(true);
+    expect(isCloudHost(`${CLOUD_HOSTS[0]}:5173`)).toBe(true);
+    expect(isCloudHost('localhost')).toBe(false);
+    expect(isCloudHost('nexora-books-exj9xu2il7j.qoder.website.evil.test')).toBe(false);
+  });
+
+  it('honours an explicit override in both directions', () => {
+    expect(cloudActive('localhost', '1')).toBe(true);
+    expect(cloudActive('localhost', 'true')).toBe(true);
+    expect(cloudActive(CLOUD_HOSTS[0], '0')).toBe(false);
+    expect(cloudActive(CLOUD_HOSTS[0], null)).toBe(true);
+    expect(cloudActive('localhost', undefined)).toBe(false);
+  });
+});
+
+describe('sync state machine', () => {
+  it('starts off and only wakes on boot', () => {
+    expect(idleCloud.stage).toBe('off');
+    expect(cloudReducer(idleCloud, { type: 'boot' }).stage).toBe('checking');
+  });
+
+  it('signing out forgets the account and the version', () => {
+    const out = cloudReducer(live, { type: 'signed-out' });
+    expect(out).toMatchObject({ stage: 'signed-out', account: null, version: 0, queued: false });
+  });
+
+  it('a loaded remote document lifts the version it carried', () => {
+    const next = cloudReducer({ ...live, stage: 'loading', version: 0 }, { type: 'remote', version: 12 });
+    expect(next).toMatchObject({ stage: 'live', version: 12, notice: null });
+  });
+
+  it('an absent document means the next save creates the row', () => {
+    const next = cloudReducer({ ...live, stage: 'loading' }, { type: 'empty' });
+    expect(next).toMatchObject({ stage: 'live', version: 0 });
+  });
+
+  it('a save advances the version and clears the queue', () => {
+    const queued = cloudReducer(live, { type: 'queued', bytes: 4096 });
+    expect(queued).toMatchObject({ queued: true, bytes: 4096 });
+    const saved = cloudReducer(queued, { type: 'saved', version: 5, at: '2026-11-26T10:00:00.000Z' });
+    expect(saved).toMatchObject({ stage: 'live', version: 5, queued: false, savedAt: '2026-11-26T10:00:00.000Z' });
+  });
+
+  it('a conflict parks the panel and reports the server version', () => {
+    const conflict = cloudReducer(live, { type: 'refused', notice: 'write_conflict', version: 9 });
+    expect(conflict).toMatchObject({ stage: 'conflict', notice: 'write_conflict', version: 9, queued: false });
+    expect(mayPush(conflict)).toBe(false);
+  });
+
+  it('any other refusal leaves the browser copy usable', () => {
+    const down = cloudReducer(live, { type: 'refused', notice: 'network_error' });
+    expect(down).toMatchObject({ stage: 'unavailable', notice: 'network_error', version: 4 });
+    expect(mayPush(down), 'an interrupted session may retry').toBe(true);
+  });
+
+  it('refuses to write before anyone is signed in', () => {
+    expect(mayPush(idleCloud)).toBe(false);
+    expect(mayPush(cloudReducer(idleCloud, { type: 'signed-out' }))).toBe(false);
+    expect(mayPush(live)).toBe(true);
+  });
+
+  it('reset keeps the panel awake when the host is cloud-backed', () => {
+    expect(cloudReducer(idleCloud, { type: 'reset' }).stage).toBe('off');
+    expect(cloudReducer(live, { type: 'reset' }).stage).toBe('checking');
+    expect(cloudReducer(live, { type: 'reset' }).account).toBeNull();
+  });
+});
+
+describe('payload rules', () => {
+  it('stops above the Function body limit and lets normal books through', () => {
+    expect(shouldRefusePush(MAX_DOC_BYTES)).toBe(false);
+    expect(shouldRefusePush(MAX_DOC_BYTES + 1)).toBe(true);
+    expect(shouldRefusePush(Number.POSITIVE_INFINITY)).toBe(true);
+  });
+
+  it('measures the document that would actually be sent', () => {
+    const bytes = docBytes({ schemaVersion: 9, clients: [], erpData: {} } as unknown as PersistedState);
+    expect(bytes).toBe(new Blob([JSON.stringify({ schemaVersion: 9, clients: [], erpData: {} })]).size);
+  });
+});
+
+describe('error copy', () => {
+  it('maps every code the Function can return to operator-facing text', () => {
+    for (const code of Object.keys(CLOUD_COPY)) {
+      expect(CLOUD_COPY[code as keyof typeof CLOUD_COPY].length).toBeGreaterThan(8);
+    }
+    expect(asCloudError('write_conflict')).toBe('write_conflict');
+    expect(asCloudError('SomeProviderRawError')).toBe('unknown');
+    expect(asCloudError(undefined)).toBe('unknown');
+    expect(cloudMessage('unknown')).toBe(CLOUD_COPY.unknown);
+    expect(cloudMessage(null)).toBe('');
+  });
+
+  it('never promises the copy will not make', () => {
+    expect(cloudMessage('network_error')).toMatch(/this device/);
+    expect(cloudMessage('invalid_password')).toMatch(/12 characters/);
+  });
+});
+
+describe('account rules', () => {
+  it('gates every area but the marketing page', () => {
+    expect(gatesArea('landing')).toBe(false);
+    for (const area of ['erp', 'admin', 'firm', 'marketing']) expect(gatesArea(area)).toBe(true);
+  });
+
+  it('issues a four digit console PIN that is not a lazy pattern', () => {
+    const seen = new Set<string>();
+    for (let step = 0; step < 400; step += 1) {
+      const pin = rollConsolePin();
+      expect(pin).toMatch(/^\d{4}$/);
+      expect(/^(.)\1+$/.test(pin)).toBe(false);
+      seen.add(pin);
+    }
+    expect(seen.size, 'a spread of candidates, not one value').toBeGreaterThan(50);
+    // A random source that only yields 0.5 collapses to 5555 (rejected) and must fall
+    // back rather than loop forever.
+    expect(rollConsolePin(() => 0.5)).toMatch(/^\d{4}$/);
+  });
+
+  it('labels the stage for the status chip', () => {
+    expect(stageLabel(idleCloud)).toBe('Local demo');
+    expect(stageLabel({ ...live, queued: true })).toBe('Saving…');
+    expect(stageLabel({ ...live, version: 0 })).toBe('Not saved yet');
+    expect(stageLabel({ ...live, savedAt: '2026-11-26T10:00:00.000Z' })).toMatch(/^Saved /);
+    expect(stageLabel(cloudReducer(live, { type: 'signed-out' }))).toMatch(/sign in/i);
+  });
+});

@@ -1,0 +1,17 @@
+{
+  "name": "nexora-books-cloud",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Node host for the Nexora Books cloud application (accounts, workspace, password reset)",
+  "main": "index.mjs",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "nodemailer": "^7.0.9"
+  }
+}

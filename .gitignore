@@ -1,16 +1,19 @@
-node_modules/
-.next/
-tsconfig.tsbuildinfo
-# Build-time throwaway database (deploy/remote-deploy.sh) — never source.
-.build/
-data/
-*.db
-seed-credentials.txt
-first-admin.txt
-# Drill artifacts are runtime output (database copies + gzip), never source.
-backups/drill-*/
-.env*
-!.env.example
+node_modules
+dist
+dist-ssr
+*.local
+.DS_Store
+Thumbs.db
+.tmp/
+.qoder/
+.env
+.env.*
+*.tsbuildinfo
+coverage/
 
-# One-off HTML captured from a build to check the shipped markup; re-generable, not source.
-.kf.html
+# Local databases and run output
+*.db
+*.db-shm
+*.db-wal
+*.log
+data/

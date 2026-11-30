@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#faf5ea"/>
+      <stop offset="1" stop-color="#efe6d3"/>
+    </linearGradient>
+    <linearGradient id="navy2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f3f8f"/>
+      <stop offset="1" stop-color="#2a2a64"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#paper2)"/>
+  <g stroke="#2e2a24" stroke-opacity=".07">
+    <path d="M0 140H1024M0 208H1024M0 276H1024M0 344H1024M0 412H1024M0 480H1024M0 548H1024M0 616H1024M0 684H1024M0 752H1024M0 820H1024M0 888H1024M0 956H1024"/>
+  </g>
+  <path d="M90 0V1024" stroke="#b4392f" stroke-opacity=".42" stroke-width="3"/>
+  <rect x="150" y="150" width="300" height="724" rx="8" fill="none" stroke="#34347a" stroke-opacity=".55" stroke-width="4"/>
+  <rect x="574" y="150" width="300" height="724" rx="8" fill="none" stroke="#34347a" stroke-opacity=".55" stroke-width="4"/>
+  <g stroke="#34347a" stroke-opacity=".28" stroke-width="2">
+    <path d="M150 264H450M150 380H450M150 496H450M150 612H450M150 728H450"/>
+    <path d="M574 264H874M574 380H874M574 496H874M574 612H874M574 728H874"/>
+  </g>
+  <g fill="url(#navy2)">
+    <rect x="166" y="176" width="122" height="44" rx="4"/>
+    <rect x="166" y="292" width="88" height="44" rx="4" opacity=".8"/>
+    <rect x="166" y="408" width="152" height="44" rx="4"/>
+    <rect x="590" y="176" width="146" height="44" rx="4"/>
+    <rect x="590" y="292" width="104" height="44" rx="4" opacity=".75"/>
+    <rect x="590" y="408" width="128" height="44" rx="4"/>
+    <rect x="590" y="524" width="162" height="44" rx="4" opacity=".6"/>
+  </g>
+  <path d="M450 512h124" stroke="#b4392f" stroke-width="5"/>
+  <circle cx="512" cy="512" r="19" fill="#faf5ea" stroke="#b4392f" stroke-width="5"/>
+  <g fill="#2e2a24" fill-opacity=".13">
+    <rect x="166" y="812" width="196" height="10" rx="5"/>
+    <rect x="590" y="812" width="164" height="10" rx="5"/>
+  </g>
+</svg>

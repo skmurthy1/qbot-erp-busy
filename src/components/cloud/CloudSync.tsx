@@ -1,0 +1,542 @@
+/**
+ * Cloud workspace surface (P-300).
+ *
+ * Mounts once, above the whole application. On a deployed host it signs the operator
+ * in against the Function, loads that account's books from the database, and pushes
+ * every later change back with the row version it was read at. On a development host
+ * it renders nothing and issues no requests, so the offline demo is untouched.
+ *
+ * The gate is deliberately honest: a signed-out visitor is stopped everywhere except
+ * the marketing page, a failed save never destroys the browser copy, and a version
+ * conflict asks a human which set of books wins.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Cloud, CloudOff, LoaderCircle, LogOut, TriangleAlert } from 'lucide-react';
+import { Button, buttonClasses } from '@/components/ui/Button';
+import { Field } from '@/components/ui/Field';
+import { Input } from '@/components/ui/Input';
+import { cloudActive, cloudMessage, docBytes, gatesArea, idleCloud, mayPush, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
+import {
+  cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudRegister, cloudResetPassword,
+  cloudWorkspace,
+} from '@/services/cloud';
+import { sealConsolePin } from '@/lib/credentials';
+import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
+import { useHashRoute } from '@/state/useHashRoute';
+import type { PersistedState } from '@/types/state';
+import { cn } from '@/lib/cn';
+
+const RETRY_MS = 30_000;
+
+export function CloudSync({ children }: { children: ReactNode }) {
+  const state = useAppState();
+  const dispatch = useAppDispatch();
+  const route = useHashRoute();
+  const [cloud, setCloud] = useState<CloudSnapshot>(idleCloud);
+  const [initialReset] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const token = new URLSearchParams(window.location.search).get('reset');
+    return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+  });
+  const [mode, setMode] = useState<'signin' | 'register' | 'forgot' | 'reset'>(
+    initialReset ? 'reset' : 'signin',
+  );
+  const [account, setAccount] = useState('');
+  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [issuedPin, setIssuedPin] = useState<string | null>(null);
+  // The chip's "Sign in" has to work on the marketing page too, where no area gate
+  // exists, so opening the panel is also an explicit user action. A reset link in the
+  // URL opens the panel by itself.
+  const [panelOpen, setPanelOpen] = useState(() => Boolean(initialReset));
+
+  const active = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return cloudActive(window.location.hostname, new URLSearchParams(window.location.search).get('cloud'));
+  }, []);
+
+  const stateRef = useRef<PersistedState>(state);
+  const snapshotRef = useRef<CloudSnapshot>(cloud);
+  const suppressRef = useRef(false);
+  const pendingRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
+  stateRef.current = state;
+  snapshotRef.current = cloud;
+
+  const push = useCallback(async (baseVersion: number, doc: PersistedState) => {
+    const bytes = docBytes(doc);
+    if (shouldRefusePush(bytes)) {
+      pendingRef.current = false;
+      setCloud((current) => cloudReducer(current, { type: 'refused', notice: 'payload_too_large' }));
+      return;
+    }
+    const result = await cloudPush(baseVersion, doc);
+    if (result.ok && result.data) {
+      pendingRef.current = false;
+      const { version, updatedAt } = result.data;
+      setCloud((current) => cloudReducer(current, { type: 'saved', version, at: updatedAt }));
+      return;
+    }
+    pendingRef.current = true;
+    setCloud((current) =>
+      cloudReducer(current, {
+        type: 'refused',
+        notice: result.error ?? 'unknown',
+        version: result.serverVersion ?? undefined,
+      }),
+    );
+  }, []);
+
+  const loadRemote = useCallback(
+    async (signInAccount: string, adoptLocal: boolean) => {
+      setCloud((current) => cloudReducer({ ...current, account: signInAccount }, { type: 'loading' }));
+      if (adoptLocal) {
+        // A brand new account keeps the books already typed on this device, and gets a
+        // console PIN of its own instead of the built-in default.
+        const pin = rollConsolePin();
+        // J-3 — the PIN is printed once, in the panel below, and only its digest goes into state.
+        // This line used to write `adminPin: pin`, which `CloudSync` then pushed to the workspace
+        // document — the plainest readable copy of the console key anywhere in the product.
+        const adopted: PersistedState = {
+          ...stateRef.current,
+          settings: { ...stateRef.current.settings, ...sealConsolePin(pin) },
+        };
+        suppressRef.current = true;
+        dispatch({ type: 'state/replace', state: adopted });
+        setIssuedPin(pin);
+        setCloud((current) => cloudReducer(current, { type: 'empty' }));
+        await push(0, adopted);
+        return;
+      }
+      const remote = await cloudWorkspace();
+      if (remote.status === 404 && remote.error === 'no_workspace') {
+        setCloud((current) => cloudReducer(current, { type: 'empty' }));
+        await push(0, stateRef.current);
+        return;
+      }
+      if (!remote.ok || !remote.data) {
+        setCloud((current) => cloudReducer(current, { type: 'unavailable', notice: remote.error ?? 'unknown' }));
+        return;
+      }
+      suppressRef.current = true;
+      dispatch({ type: 'state/replace', state: remote.data });
+      setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
+    },
+    [dispatch, push],
+  );
+
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    void (async () => {
+      setCloud((current) => cloudReducer(current, { type: 'boot' }));
+      const me = await cloudMe();
+      if (cancelled) return;
+      if (me.status === 401) {
+        setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
+        return;
+      }
+      if (!me.ok || !me.data) {
+        setCloud((current) => cloudReducer(current, { type: 'unavailable', notice: me.error ?? 'unknown' }));
+        return;
+      }
+      await loadRemote(me.data.user.account, false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [active, loadRemote]);
+
+  // Every local change queues one debounced cloud write.
+  useEffect(() => {
+    if (!active) return;
+    if (suppressRef.current) {
+      suppressRef.current = false;
+      return;
+    }
+    if (snapshotRef.current.stage === 'off') return;
+    if (!mayPush(snapshotRef.current)) {
+      if (snapshotRef.current.account) pendingRef.current = true;
+      return;
+    }
+    const bytes = docBytes(stateRef.current);
+    setCloud((current) => cloudReducer(current, { type: 'queued', bytes }));
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      void push(snapshotRef.current.version, stateRef.current);
+    }, SAVE_DEBOUNCE_MS);
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    };
+  }, [state, active, push]);
+
+  // A write that failed on the network is retried without the operator touching anything.
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => {
+      if (!pendingRef.current || !mayPush(snapshotRef.current)) return;
+      void push(snapshotRef.current.version, stateRef.current);
+    }, RETRY_MS);
+    return () => window.clearInterval(id);
+  }, [active, push]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setFormError(null);
+    setNotice(null);
+
+    if (mode === 'forgot') {
+      setBusy(true);
+      await cloudForgotPassword(account);
+      setBusy(false);
+      // The server answers the same way for every account, so the panel must not imply
+      // that the address was found.
+      setNotice('If that account has an email on file, a reset link is on its way. It expires in one hour.');
+      return;
+    }
+
+    if (mode === 'reset') {
+      if (password !== confirm) {
+        setFormError('The two passwords do not match.');
+        return;
+      }
+      setBusy(true);
+      const reset = await cloudResetPassword(initialReset ?? '', password);
+      setBusy(false);
+      if (!reset.ok) {
+        setFormError(cloudMessage(reset.error ?? 'unknown'));
+        return;
+      }
+      setPassword('');
+      setConfirm('');
+      setMode('signin');
+      setNotice('Password changed. Sign in with the new password.');
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+      return;
+    }
+
+    setBusy(true);
+    const result = mode === 'register'
+      ? await cloudRegister(account, password, email.trim() || undefined)
+      : await cloudLogin(account, password);
+    setBusy(false);
+    if (!result.ok || !result.data) {
+      setFormError(cloudMessage(result.error ?? 'unknown'));
+      return;
+    }
+    const signedIn = result.data.user.account;
+    setAccount('');
+    setPassword('');
+    setEmail('');
+    setPanelOpen(false);
+    await loadRemote(signedIn, mode === 'register');
+  };
+
+  const signOut = async () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (pendingRef.current && mayPush(snapshotRef.current)) {
+      await push(snapshotRef.current.version, stateRef.current);
+    }
+    await cloudLogout();
+    setIssuedPin(null);
+    window.location.reload();
+  };
+
+  const takeCloudCopy = async () => {
+    const remote = await cloudWorkspace();
+    if (!remote.ok || !remote.data) {
+      setCloud((current) => cloudReducer(current, { type: 'unavailable', notice: remote.error ?? 'unknown' }));
+      return;
+    }
+    suppressRef.current = true;
+    dispatch({ type: 'state/replace', state: remote.data });
+    pendingRef.current = false;
+    setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
+  };
+
+  const keepMine = () => {
+    void push(snapshotRef.current.version, stateRef.current);
+  };
+
+  if (!active) return <>{children}</>;
+
+  const gated =
+    panelOpen || (cloud.stage === 'signed-out' && gatesArea(route.area));
+  const tone =
+    cloud.stage === 'conflict' || cloud.stage === 'unavailable'
+      ? 'border-brand-amber/50 bg-highlight/70 text-brand-amber'
+      : cloud.stage === 'signed-out'
+        ? 'border-border bg-card text-muted-foreground'
+        : 'border-primary/30 bg-card text-foreground';
+
+  return (
+    <>
+      {children}
+
+      <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2">
+        {issuedPin ? (
+          <div className="pointer-events-auto w-[min(92vw,26rem)] rounded-sm border border-primary/40 bg-card px-4 py-3 text-sm shadow-lg">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-primary">Your console PIN</p>
+            <p className="mt-1 font-mono text-2xl tracking-[0.35em]">{issuedPin}</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              This account does not use the shared default. Change it from the admin
+              console header once you have noted it.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIssuedPin(null)}
+              className="mt-2 text-xs text-muted-foreground underline-offset-4 hover:underline"
+            >
+              I have noted it
+            </button>
+          </div>
+        ) : null}
+
+        {cloud.stage === 'conflict' ? (
+          <div className="pointer-events-auto w-[min(92vw,26rem)] rounded-sm border border-brand-amber/50 bg-card px-4 py-3 text-sm shadow-lg">
+            <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-widest text-brand-amber">
+              <TriangleAlert className="size-3.5" aria-hidden />
+              Cloud conflict
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Another device saved version {cloud.version}. Choose which books to keep — nothing is overwritten until you do.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button size="sm" onClick={takeCloudCopy}>
+                Load the cloud copy
+              </Button>
+              <Button size="sm" variant="secondary" onClick={keepMine}>
+                Keep mine
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className={cn('pointer-events-auto flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs shadow-sm', tone)}>
+          {cloud.stage === 'checking' || cloud.stage === 'loading' ? (
+            <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+          ) : cloud.stage === 'live' && !cloud.queued ? (
+            <Cloud className="size-3.5 text-primary" aria-hidden />
+          ) : (
+            <CloudOff className="size-3.5" aria-hidden />
+          )}
+          <span className="font-mono uppercase tracking-wider">{stageLabel(cloud)}</span>
+          {cloud.account ? <span className="text-muted-foreground">· {cloud.account}</span> : null}
+          {cloud.account ? (
+            <button
+              type="button"
+              onClick={signOut}
+              className="ml-1 inline-flex items-center gap-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              <LogOut className="size-3" aria-hidden />
+              Sign out
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
+                setPanelOpen(true);
+              }}
+              className="ml-1 text-primary underline-offset-4 hover:underline"
+            >
+              Sign in
+            </button>
+          )}
+        </div>
+        {cloud.notice && cloud.stage !== 'conflict' ? (
+          <p className="pointer-events-none max-w-[16rem] rounded-sm bg-card/90 px-2 py-1 text-right text-[11px] text-muted-foreground">
+            {cloudMessage(cloud.notice)}
+          </p>
+        ) : null}
+      </div>
+
+      {gated ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 px-4 py-10">
+          <div className="w-[min(94vw,26rem)] rounded-sm border border-border bg-card p-6 shadow-2xl">
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Nexora Books cloud</p>
+            <h2 className="mt-1 text-xl font-semibold">
+              {mode === 'signin'
+                ? 'Sign in to your books'
+                : mode === 'register'
+                  ? 'Create your account'
+                  : mode === 'forgot'
+                    ? 'Reset your password'
+                    : 'Set a new password'}
+            </h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {mode === 'signin'
+                ? 'Signing in loads this account’s cloud books and replaces what is open in this browser.'
+                : mode === 'register'
+                  ? 'Your account gets its own database row. Whatever is on this device right now becomes the cloud copy.'
+                  : mode === 'forgot'
+                    ? 'Enter the account, or the email you registered with. A one-hour reset link goes to its mailbox.'
+                    : 'Choose a new password for this account. Every other signed-in device is signed out.'}
+            </p>
+
+            <form onSubmit={submit} className="mt-4 space-y-3">
+              {mode !== 'reset' ? (
+                <Field
+                  label={mode === 'forgot' ? 'Account or email' : 'Account'}
+                  htmlFor="cloud-account"
+                  hint={mode === 'register' ? 'An email address, or a short handle.' : undefined}
+                >
+                  <Input
+                    id="cloud-account"
+                    name="cloud-account"
+                    autoComplete="username"
+                    value={account}
+                    onChange={(event) => setAccount(event.target.value)}
+                    placeholder="accounts@yourfirm.in"
+                    required
+                  />
+                </Field>
+              ) : null}
+
+              {mode === 'register' ? (
+                <Field
+                  label="Email for password reset (optional)"
+                  htmlFor="cloud-email"
+                  hint="Where a reset link is sent. Without one, only the account name can sign in."
+                >
+                  <Input
+                    id="cloud-email"
+                    name="cloud-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="you@yourfirm.in"
+                  />
+                </Field>
+              ) : null}
+
+              {mode !== 'forgot' ? (
+                <Field
+                  label={mode === 'reset' ? 'New password' : 'Password'}
+                  htmlFor="cloud-password"
+                  hint={mode === 'signin' ? undefined : 'At least 12 characters, with a letter and a number.'}
+                >
+                  <Input
+                    id="cloud-password"
+                    name="cloud-password"
+                    type="password"
+                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                </Field>
+              ) : null}
+
+              {mode === 'reset' ? (
+                <Field label="Repeat the new password" htmlFor="cloud-confirm">
+                  <Input
+                    id="cloud-confirm"
+                    name="cloud-confirm"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirm}
+                    onChange={(event) => setConfirm(event.target.value)}
+                    required
+                  />
+                </Field>
+              ) : null}
+
+              {formError ? (
+                <p role="alert" className="text-xs text-destructive">
+                  {formError}
+                </p>
+              ) : null}
+              {notice ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {notice}
+                </p>
+              ) : null}
+
+              <Button type="submit" className="w-full" disabled={busy}>
+                {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
+                {mode === 'signin'
+                  ? 'Sign in'
+                  : mode === 'register'
+                    ? 'Create account'
+                    : mode === 'forgot'
+                      ? 'Email me a reset link'
+                      : 'Save new password'}
+              </Button>
+            </form>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              {mode === 'signin' ? (
+                <span className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    className="text-primary underline-offset-4 hover:underline"
+                    onClick={() => {
+                      setMode('register');
+                      setFormError(null);
+                      setNotice(null);
+                    }}
+                  >
+                    New here? Create an account
+                  </button>
+                  <button
+                    type="button"
+                    className="text-primary underline-offset-4 hover:underline"
+                    onClick={() => {
+                      setMode('forgot');
+                      setFormError(null);
+                      setNotice(null);
+                      setPassword('');
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                </span>
+              ) : mode === 'register' ? (
+                <button
+                  type="button"
+                  className="text-primary underline-offset-4 hover:underline"
+                  onClick={() => {
+                    setMode('signin');
+                    setFormError(null);
+                    setNotice(null);
+                  }}
+                >
+                  Already registered? Sign in
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="text-primary underline-offset-4 hover:underline"
+                  onClick={() => {
+                    setMode('signin');
+                    setFormError(null);
+                    setNotice(null);
+                  }}
+                >
+                  Back to sign in
+                </button>
+              )}
+              <a
+                href="#/landing"
+                onClick={() => setPanelOpen(false)}
+                className={buttonClasses({ variant: 'ghost', size: 'sm' })}
+              >
+                Back to the site
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

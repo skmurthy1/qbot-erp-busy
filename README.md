@@ -1,61 +1,155 @@
-# Nexora Books — R1
+# ERP BUSY — Nexora Books
 
-Web-based Indian GST accounting ERP for CA firms: the platform issues one login per CA firm, the CA creates client firms (cap 1,000), issues credentials to clients, and keeps non-revocable read-write access to every client's books. R1 is the first working slice of the Nexora Books blueprint v2.0 — tenancy, auth, masters, GST vouchers, voucher alter/cancel, financial reports and the books of account (cash, bank, group summary, voucher register), the CA portfolio grid with the audit trail and user register, GST return preparation with the ARN evidence register, BUSY/Tally migration, backup/restore.
+Indian GST accounting and billing software, built to live alongside Tally and BUSY:
+invoicing, day book, ledgers, inventory, returns, payroll and management reports in one
+browser application, with a real database, real logins and email-delivered password
+recovery behind it.
 
-## Run it
+* **Live now:** <https://busy.189-72-183-121.sslip.io> (self-hosted on a VPS)
+* **Production name:** <https://nexorasoftwares.space> (DNS being pointed at the same VPS)
+
+---
+
+## What it is
+
+Nexora Books is a **GST-first accounting package** for a trading or manufacturing business
+and its chartered accountant. The whole product runs in the browser; the server stores one
+account document per login and serves the application. Nothing is installed on the
+bookkeeper's machine.
+
+It is deliberately Tally-shaped where operators expect it:
+
+* voucher entry with F-key conventions and a keyboard command shell,
+* a day book you can filter, print and share,
+* ledgers with opening balances that roll forward,
+* GST returns prepared from posted vouchers, not re-typed,
+
+and deliberately modern where Tally is not: the same figures can be shared to a client on
+WhatsApp in one click, the books live in the cloud, and every screen works on an ordinary
+laptop screen.
+
+## Main modules
+
+| Area | What it does |
+| --- | --- |
+| **Billing** | Sales, purchase, credit note, debit note and receipt vouchers; GST split by CGST/SGST/IGST; amount in words; print and WhatsApp share |
+| **Day book** | Every voucher by date, filterable by type, with print, email and WhatsApp actions |
+| **Masters** | Ledger accounts, stock items, units, godowns, attributes, parties with GSTIN, state code and mobile |
+| **Ledgers & statements** | Ledger balances, trial balance, profit & loss, balance sheet, ratio analysis, each exportable as CSV and shareable |
+| **Inventory** | Stock items, batches, serials, valuation, physical stock, landed cost |
+| **GST** | GSTR-1, GSTR-3B, HSN summary, annual return data, ITC reconciliation, e-way bill data |
+| **Banking** | Bank ledger, BRS, post-dated cheques, cash-flow projection |
+| **Payroll** | Employees, salary runs, payslips, attendance register |
+| **Reports** | GST summary, sales/purchase registers, cash flow, projections, saved report views |
+| **Compliance** | TDS, compliance documents, audit trail |
+| **Admin** | Tenant companies, portal users, security controls, backup and restore |
+| **Cloud** | Per-account workspace in the server database with version conflict detection |
+
+## Signing in
+
+The cloud build has its own accounts — no third-party identity provider.
+
+* **Create an account** from the sign-in panel. Use an email address if you want password
+  recovery by mail; a short handle also works, but only an email can receive a reset link.
+* **Forgot password?** — the panel's link emails a one-hour, single-use reset link. Opening
+  the link asks for a new password and signs out every other device.
+* Passwords are stored as PBKDF2-HMAC-SHA256 (600,000 iterations, per-user salt). The reset
+  link is stored only as its SHA-256 digest; the plain token exists only in the mail.
+
+Mail is sent from **skmurthy1@gmail.com** over Gmail SMTP (app password). The credentials
+live in the server environment only (`NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS`) — never in this
+repository, never in the browser bundle.
+
+## Sending bills and reports on WhatsApp
+
+Every share button produces a normal `wa.me` link, so it works on desktop WhatsApp, WhatsApp
+Web and the phone app without an API key or a business account:
+
+* **Voucher / bill / receipt** — day book dialog and the "posted" dialog after entry.
+* **Ledger statement** — the ledger detail dialog.
+* **Statements** — trial balance, P&L, balance sheet and ratios.
+* **Reports** — GST and register summary.
+
+The message addresses the party's own mobile when the ledger master carries one
+(`https://wa.me/91XXXXXXXXXX?text=…`), and falls back to WhatsApp's contact picker when it
+does not (`https://wa.me/?text=…`). Numbers are normalised, so `+91 98765 43210`,
+`09876543210` and `9876543210` all produce the same link.
+
+## Architecture
+
+```
+Browser ── SPA (React 19 + TypeScript, Vite) ── /api/* ── Node host (server/index.mjs)
+                                                           │
+                                                           ├─ cloud/functions/router.mjs
+                                                           │   (accounts, sessions, workspace,
+                                                           │    password reset, limiter)
+                                                           ├─ SQLite (node:sqlite)
+                                                           └─ Gmail SMTP (nodemailer)
+```
+
+* **Front end**: `src/` — React 19, TypeScript strict, Tailwind v4, hash routing. All
+  accounting engines are pure TypeScript modules in `src/lib` with unit tests beside them.
+* **Cloud API**: `cloud/functions/` — the router, with origin checks, a database-backed
+  login limiter, PBKDF2 password derivation, digest-only sessions in a `__Host-` cookie,
+  and a versioned per-account workspace document. The same files also run as a Qoder
+  Function.
+* **Host**: `server/index.mjs` serves `dist/` and mounts the router at `/api`, backed by
+  SQLite through a small PostgREST-style adapter (`server/cloud-db.mjs`). One Node process
+  behind Caddy; pm2 keeps it alive. `server/cloud/` is a verbatim copy of
+  `cloud/functions/` because the release tarball ships only `server/`.
+* **Database**: SQLite file outside the release directory, so a deploy never touches the
+  books. Schema: `server/schema.sql`.
+
+### Repository layout
+
+```
+src/                 SPA — screens, accounting engines, libraries, tests
+server/              Node host + SQLite adapter + mailer + runtime copy of the router
+cloud/               canonical cloud router (functions/, test/, schema.sql)
+deploy/              pm2 ecosystem file and the ship script
+public/              static files served with the app
+```
+
+## Running locally
 
 ```bash
 npm install
-npm run db:reset     # create schema + seed demo data (3 client firms, vouchers, users)
-npm run dev          # http://localhost:3000
+npm run dev            # http://localhost:5173, local-only (no cloud, no server)
+npm run test           # 1200+ unit tests
+npm run typecheck
+npm run build          # dist/
 ```
 
-Seeded login credentials are written to `seed-credentials.txt` (regenerated on every seed; keep it out of git). Log in at `/login`. `npm test` runs the domain test suite; `npm run build && npm start` runs the production build.
+To run the full stack locally (accounts, database, password reset):
 
-Dev is opened as `http://localhost:3000` or `http://127.0.0.1:3000` — both work because `next.config.ts` lists `allowedDevOrigins: ["127.0.0.1"]`. Next 16 blocks cross-origin requests to dev resources by default, and a blocked `/_next/hmr` means the page renders its HTML but never hydrates: every key and button silently does nothing. If the app ever looks frozen in dev, check that line before checking the code.
-
-## What R1 covers
-
-- **Tenancy & roles** — CA firm → client firms → named users (`ca_admin`, `ca_staff`, `firm_owner`, `firm_accountant`, `firm_viewer`). Client users see only their home firm; CA users open any client firm under a labelled impersonation banner with dual audit attribution. Firm cap enforced at 1,000.
-- **CA console** — client-firm list (state, GSTIN, voucher/user counts), firm creation with system masters, credential issue/reset with one-time password display, backup restore into a new firm.
-- **Practice portfolio (blueprint §6.3 F-10, R-031, R-032)** — `/ca` is the company grid: one pre-aggregated read (`buildCompanyRollup`) gives every client firm its books status (current / behind / stale / locked / no entries, measured against the selected period end), last entry date, documents and net sales in the period, receivables as at the period end, per-return GSTR-1/GSTR-3B cells (filed · reopened · exported · overdue, with the due date), tax payable, users and last login. Search, the status/state/GSTIN filters, every column header and the ★ shortlist are URL state (`?q=&status=&sort=&dir=&period=`) so a view is shareable and refresh-proof, pinned rows float above any sort, and the header totals describe the rows on screen rather than the whole practice. Columns the R1 schema cannot source (ITC at risk, last backup, plan/entitlement, tag, notes) are left out and said so in a footnote instead of showing a placeholder. `/ca/users` (R-032) lists every practice user with role, home firm, last login and days idle, live/disabled/never/stale filters, open sessions and the count of password resets, and links straight to that person's trail. `/ca/audit` (R-031) is the same trail filtered by firm, action prefix, actor and date range, with the hash-chain banner — `verifyAuditChain()` walks from GENESIS recomputing every sha256 and reports where it breaks, not just yes/no.
-- **Masters** — account groups (flat 13-group tree), ledgers with GSTIN/state/registration/opening Dr-Cr, units (UQC), stock items with HSN/GST rate/cess/opening quantity.
-- **Vouchers** — 8 posting types through one engine: sales, purchase, credit note, debit note, receipt, payment, journal, stock journal. Invoice mode (item or ledger lines) with live GST preview on the client and server-side recomputation — the client's maths is never trusted. Numbering per type per FY (`SAL/2026-27/0001`). Every voucher posts balanced double-entry lines.
-- **Voucher lifecycle** (blueprint §17.4 / P-075) — `/firm/<code>/vouchers/<id>` alters and cancels with a **mandatory reason**. An alter re-derives lines and journals from scratch through the create engine inside one transaction (never edits postings), bumps `version`, stamps who/when/why, and refuses a voucher-type change or a date move across a financial year — the message tells you to cancel and re-enter instead. A cancel removes the journals, keeps the line detail and the number as evidence, and drops the document out of every money table while Table 10/11 still reports it as cancelled. Every step lands in the hash-chained audit trail with before/after figures. `scripts/check-lifecycle.ts` drives all of it against the demo database (guards, re-post, returns projection, chain verify) and cleans up after itself.
-- **GST engine** — intra/inter-state head split (CGST/SGST vs IGST, UTGST for UT firms), post-22-Sep-2025 rate rationalisation slabs, taxability (taxable/exempt/nil-rated/composition), per-line cess, rounding policy, amount in words.
-- **Reports** — trial balance, P&L with inventory-method COGS, balance sheet, ratio analysis, rate-wise GST summary, outward HSN summary, ledger statement drill-down. All figures are recomputed from postings on every load — no cached balances to drift. Opening stock contributed via item masters enters the books as a derived `Opening Stock` / `Capital — Opening Stock` pair so the balance sheet tallies (see `src/lib/server/projection.ts`).
-- **Books of account** (blueprint R-004 / R-005 / R-006 / R-020 / R-021 / R-028) — the registers a CA actually prints, all from the same projection as the statements (`src/lib/domain/books.ts`, so a book can never disagree with the trial balance it files against). **Cash Book** `/firm/<code>/reports/cash` and **Bank Book** `/firm/<code>/reports/bank` are day-wise Tally-style rows — date, voucher, party, ref, narration, debit/credit, running balance — with the tie-out printed as a banner (`closing = opening + receipts − payments`, contra shown as a memo so a transfer never inflates either side); the **Particulars** column prints the voucher's party when it has one and otherwise names the ledger on the other side of that entry — tax heads only when the other side is nothing but tax — which is what Tally prints and what keeps a receipt booked from a bank statement readable; the bank screen switches between R-005 all-accounts and R-006 single-account, and a ledger with neither a balance brought forward nor movement in the period is not listed. **Group Summary** `/firm/<code>/reports/group` is the collapsible chart (side → group → ledger) where every parent equals the sum of its children and the difference row is the trial-balance figure. **Voucher Register** `/firm/<code>/reports/register` is the auditor's list — every document in a range with type/party/status/text filters, paging, and a per-type roll-up where a cancelled document keeps its number and loses its money. **Masters** `/firm/<code>/masters` flags each ledger live / dormant / never used against the current FY, with counts, a GSTIN filter and free-text search (R-021/R-022). `scripts/check-reports.ts [firmCode]` runs 53 assertions of these registers against the demo database — cash/bank closings against trial-balance nets, group parents against children, register totals against the stored journals, grid columns against a hand count of the invoices — and restores the one row it writes.
-- **GST Returns** (blueprint ch26–ch28, prepare-and-export) — `/firm/<code>/returns`: pick a month or a QRMP quarter and get GSTR-1 (Table 4 rate-wise, 5/6B/6C with the Rule 46B ₹2.5 lakh test, 9B credit notes, 6A zero-rated, 7 nil/exempt/non-GST), the GSTR-3B summary with the **Rule 88A order of set-off** (IGST credit → IGST/CGST/SGST, then CGST, then SGST/UTGST, cess liability only from cess credit) and an audit trail of every step, the HSN/SAC summary, a 12-month compliance calendar with due dates and status, and the GSTR-9 annual working. Calendar status is due dates **plus** the live ARN register (§28.2) — a period only reads `filed` while a filed row carries that form's ARN. Exports: whole-bundle JSON plus GSTR-1 / GSTR-3B / HSN / invoice CSVs from `/api/firms/<code>/returns` for the CA to key into the portal. `scripts/check-returns.ts <firmCode> <period>` reconciles every return figure against the posted GST ledgers.
-- **Filing evidence — snapshots + ARN register** (blueprint §28.1–§28.3 / F-24 / P-144) — under the returns screen, "Snapshot these figures" freezes the whole bundle as retained JSON with a sha256 **book hash**: re-exporting unchanged books reproduces the same hash, any ledger movement breaks it (`generatedAt` is the only field excluded). The register then answers the CA's real question — *did the books move after we filed?* — with a figure-by-figure delta table and a ₹ variance banner. An ARN is only accepted against a period that has a snapshot ("no ARN ⇒ cannot reach filed"), is shape-checked (15 characters, portal characters only, no future filing date) and stored with separators stripped; drift is recorded loudly rather than blocked, because a human is asserting what the portal printed. **Undo filed** takes a mandatory reason, returns the period to pending/overdue in the calendar, and keeps the ARN on the row as evidence. Filed rows feed the compliance calendar and the GSTR-9 months-filed count, and both the snapshot register and the ARN register travel in the CSV export. `scripts/check-filings.ts [firmCode] [period]` drives snapshot → ARN → drift → re-snapshot → undo → audit-chain verification and cleans up its own rows.
-- **Legacy migration** (blueprint ch10–ch12 / F-11) — `/ca/import` turns a **BUSY `.DAT`** export or a **Tally XML** export (TallyPrime's `tallymessage` shape or the older `<ENVELOPE>` masters/transactions one) into a new client firm. The dialect is read off the file, never asked: each parser is pure and produces the same normalised `ImportDraft`, and `importService` maps that draft onto the firm schema. Masters first (units → ledgers → items), then every document is re-posted through `createVoucher` — so series numbers, the CGST/SGST-versus-IGST head split, rounding and the audit rows are Nexora's own arithmetic, not a copy of the old software's. A ledger the standard chart already has (`Cash`, `Capital A/c`) is **adopted**: the file's opening balance, GSTIN and state are written onto it instead of creating a duplicate, and the result card lists what was adopted. Nothing is dropped quietly — the preview shows per-type document counts and taxable values, the tax the file printed versus the tax Nexora will post, every row it refused and every judgement call it made, and any document type R1 does not post (sales/purchase order → `quotation`, delivery challan) is named as *not imported*. Commit requires the preview to have been read (`confirm`, enforced server-side), and answers with a **variance register**: legacy number → Nexora number with Δ tax and Δ total per document (§11.3). If not one voucher posts, the half-made firm is deleted again. `scripts/check-imports.ts` drives the three files in `samples/` end to end — 68 checks over parse counts, refusals, series uniqueness, Dr=Cr at voucher/firm/posting level, opening sides, returns projection and the audit chain — and removes its own firms when it passes.
-- **Backup & restore** — one bundle mechanism (blueprint ch42): JSON manifest with firm snapshot, per-table counts and a sha256 payload checksum. Export from the reports page or `scripts/export-backup.ts`; restore at `/ca/restore` validates kind/version/checksum, creates a NEW client firm with every foreign key remapped, and aborts atomically if the restored postings do not balance.
-- **Keyboard shell** (blueprint §13 / UI-020 Go To / UI-012 Switch To / UI-021 legend / SPEC-120) — one registry, `src/lib/domain/keys.ts`, decides what a key does: the dispatcher, the status bar, the Go To palette and the Shift+F1 legend are all rendered from the same `KEY_BINDINGS` array, so the help can never advertise a key that does nothing (`keys.test.ts` asserts that parity, TC-010). Resolution order is focused component → screen → global, and a key pressed while a field has focus belongs to the field — every binding except `Esc` is suppressed while typing. `Alt+G` / `Ctrl+K` / `/` open Go To (filter, ↑↓, Enter; the last four targets come back from localStorage); `Ctrl+G` opens Switch To — company and period; `F3` picks a company for CA logins; `Alt+F2` rewrites `from`/`to` on the screen you are reading and keeps every other filter, or opens the trial balance on those dates when the screen has no period of its own; `F8 F9 F6 F5 F4 F7` post the six R1 voucher types; `Shift+F1` or `?` is the legend; `Esc` walks a ladder — innermost overlay, one screen up, then the gateway (a CA's last rung is the practice console, a client's is the firm dashboard) — and never signs anyone out or leaves the app. Tier A keys are ours unconditionally; Tier B is bound but shared with the browser (`F5` reloads too), so the same route is always also on a menu and in the palette — a key is never the only way; Tier C (`Ctrl+Shift+I/J/C`, `Alt+Tab`, `Ctrl+Tab`, `Cmd+…`, `Alt+F4`) is never bound. Stock journal, quotation and delivery challan show in the legend struck through as *not bound*, because R1 has no entry screen for them. The palette and legend are role-filtered — a `firm_viewer` gets no voucher shortcut at all — and the shell is mounted once per surface (`src/app/ca/layout.tsx`, `src/app/firm/[code]/layout.tsx`) rather than once per page, so there is exactly one dispatcher on the window.
-- **Audit trail** — append-only `audit_events` with hash chain (verified at seed time) for logins, master changes, vouchers, restores.
-
-## Layout
-
-```
-src/
-  db/           schema.ts (Drizzle/SQLite), seed.ts, reset.ts
-  lib/
-    domain/     pure maths, no server imports: gst, gstFiling, gstReturns, voucherLifecycle, returnSnapshot, accounts, books (cash/bank/group summary/usage/register), money, date, states, types, keys (the keyboard registry), importModel + importBusy + importTally + xml (legacy parsers)
-    server/     session, tenancy guards, voucherService, firmService, backupService, returnsService, filingService, rollupService (F-10 grid + trail + user activity), importService + importHttp, projection, audit
-  app/
-    login/      sign-in
-    ca/         CA console (F-10 company grid), firm creation, credential issue, restore, import (migration panel), users, audit trail
-    firm/[code] dashboard, vouchers (day book, new, view, alter), masters, reports (statements + cash/bank/group/register), returns
-    api/        backup bundle download, returns JSON/CSV export, import preview/commit
-  components/   KeyShell (status bar + Go To palette + Switch To + legend), FirmNav, CaNav, PeriodForm, ReportNav
-scripts/        export-backup.ts, check-returns.ts, check-lifecycle.ts, check-filings.ts, check-imports.ts, check-reports.ts, delete-firm.ts (dev tools)
-samples/        one BUSY .DAT and two Tally XML exports — what the harness tests and what the import screen is tried with
+```bash
+npm run build
+cd server && npm install
+PORT=3300 HOST=127.0.0.1 DB_PATH=./data/app.db PUBLIC_DIR=../dist \
+  APP_ORIGINS=http://localhost:3300 node index.mjs
 ```
 
-## Stack
+Add `?cloud=1` to the URL to force the cloud panel on a development host.
 
-Next.js 16 (App Router, server components + server actions) · React 19 · Drizzle ORM over better-sqlite3 · Vitest. No external services — the database is `data/nexora.db`.
+## Deploying
 
-## R1 scope notes
+`deploy/ship-busy.sh` builds the bundle, uploads a tarball, installs runtime dependencies,
+flips the `current` symlink, restarts pm2 and checks `/healthz`. The database lives at
+`/root/nexora-busy/data`, outside `releases/`, and is backed up before each ship.
 
-Returns are **prepared and exported**, never filed: Nexora computes the tables from posted vouchers and hands the CA a JSON/CSV working file, and the CA files on the GST portal. The ARN register follows the same line: Nexora never calls GSTN, so a recorded ARN is a named human assertion about the portal acknowledgement, backed by the snapshot it was keyed from — not a portal confirmation (§28.3). GSTR-2B auto-draft matching, the Rule 42/43 reversals, IRN/ARC e-invoicing, e-way bills, bill-wise ledgers, TDS, payroll, and the single-tier approval workflow (approve/reject, reversal entry with a counter voucher) are R2+ per the blueprint. Two voucher flags the portal needs are not on the R1 schema yet — RCM on a purchase and the LUT on an export — so `returnsService` reads them from a `rcm`/`lut` seam that is hardcoded `false`; when the columns land, those tables fill themselves.
+Secrets are read from `/root/nexora-busy/env.secrets` by `deploy/ecosystem.config.cjs`; the
+file is mode `600` and is not part of any release.
 
-Migration carries what R1 models: parties, ledger masters with openings, units, stock items with HSN and a rate, and the eight posting types. A legacy order, challan or expense voucher of another kind is listed as *not imported* rather than guessed into a posting type, and the tax on every migrated document is re-derived from Nexora's slab table for that date — so a BUSY or Tally file printed on old slabs lands on the current ones, which is exactly what the variance register is there to show. Cheque print formats, cost centres/budgets, multi-currency, TDS and the legacy software's own user logins are outside the migration contract.
+## Tests
+
+* `npm run test` — 67 Vitest files, 1200+ assertions over the accounting engines, GST
+  maths, WhatsApp link building, cloud state machine and storage migration.
+* `node --test cloud/test/check.mjs` — the cloud router against an in-memory database:
+  registration, login limits, origin checks, workspace versioning, password reset,
+  retention sweep.
+
+## Scope
+
+This repository is the working ERP plus its cloud application. The Qoder-hosted demo and
+the self-hosted deployment share the same cloud router; only the API prefix differs
+(`/functions/v1/app` vs `/api`).

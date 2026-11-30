@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="paper4" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbf6ea"/>
+      <stop offset="1" stop-color="#eee4d0"/>
+    </linearGradient>
+    <linearGradient id="navy4" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2f2f70"/>
+      <stop offset="1" stop-color="#4a4a9d"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#paper4)"/>
+  <g stroke="#2e2a24" stroke-opacity=".07">
+    <path d="M0 152H1024M0 220H1024M0 288H1024M0 356H1024M0 424H1024M0 492H1024M0 560H1024M0 628H1024M0 696H1024M0 764H1024M0 832H1024M0 900H1024M0 968H1024"/>
+  </g>
+  <path d="M88 0V1024" stroke="#b4392f" stroke-opacity=".42" stroke-width="3"/>
+  <g>
+    <rect x="250" y="150" width="560" height="700" rx="12" fill="#efe4cf" opacity=".65"/>
+    <rect x="214" y="188" width="560" height="700" rx="12" fill="#f6eedd" opacity=".85"/>
+    <rect x="178" y="226" width="560" height="700" rx="12" fill="#fffdf7" stroke="#2e2a24" stroke-opacity=".12" stroke-width="2"/>
+  </g>
+  <rect x="222" y="270" width="196" height="18" rx="9" fill="url(#navy4)"/>
+  <rect x="650" y="270" width="46" height="18" rx="9" fill="#b4392f" opacity=".75"/>
+  <g stroke="#34347a" stroke-opacity=".25" stroke-width="2">
+    <path d="M222 342H694M222 394H672M222 446H694M222 498H630M222 550H680M222 602H652"/>
+    <path d="M222 690V790M390 690V790M558 690V790M694 690V790"/>
+    <path d="M222 690H694M222 790H694"/>
+  </g>
+  <g fill="url(#navy4)">
+    <rect x="238" y="716" width="120" height="12" rx="6" opacity=".8"/>
+    <rect x="406" y="716" width="92" height="12" rx="6" opacity=".55"/>
+    <rect x="574" y="716" width="78" height="12" rx="6" opacity=".7"/>
+    <rect x="238" y="754" width="104" height="12" rx="6" opacity=".45"/>
+    <rect x="406" y="754" width="112" height="12" rx="6" opacity=".35"/>
+    <rect x="574" y="754" width="64" height="12" rx="6" opacity=".5"/>
+  </g>
+  <path d="M222 860H694" stroke="#b4392f" stroke-width="4" stroke-dasharray="10 8"/>
+  <circle cx="790" cy="820" r="82" fill="none" stroke="#34347a" stroke-opacity=".25" stroke-width="6"/>
+</svg>
