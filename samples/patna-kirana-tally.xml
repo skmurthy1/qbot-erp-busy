@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<tallymessage version="3.0" xmlns:tally="http://www.tallysolution.com">
+  <company name="Patna Kirana Bazar" booksBeginFrom="20260401" email="owner@patnakirana.test" phone="9800000000">
+    <gstregistrationdetails><gstin>10AAAFP1234K1Z8</gstin><stateName>Bihar</stateName></gstregistrationdetails>
+    <addresslist>
+      <address><name>Bihar</name><address1>Bazaar Samiti Road</address1><city>Patna</city><pincode>800001</pincode></address>
+    </addresslist>
+    <master isall="true">
+      <unit guid="u1"><name>Numbers</name><symbol>Nos</symbol></unit>
+      <unit guid="u2"><name>Kilograms</name><symbol>Kg</symbol></unit>
+      <ledger guid="l1"><name>Cash-in-Hand</name><parent>Cash-in-hand</parent><openingBalance>-52000.00</openingBalance></ledger>
+      <ledger guid="l2"><name>SBI Branch A/c</name><parent>Bank Accounts</parent><openingBalance>-1,43,000.00</openingBalance><bankdetails><acnumber>3019xxxxxx</acnumber></bankdetails></ledger>
+      <ledger guid="l3"><name>Raj Traders</name><parent>Sundry Debtors</parent><openingBalance>-18000.00</openingBalance>
+        <gstin>10AAACR1234A1ZP</gstin><state>Bihar</state></ledger>
+      <ledger guid="l4"><name>Bihar Agro Supplies</name><parent>Sundry Creditors</parent><openingBalance>36000.00</openingBalance>
+        <gstin>10AAACB5678B1ZR</gstin><state>Bihar</state></ledger>
+      <ledger guid="l5"><name>Kolkata Foods</name><parent>Sundry Debtors</parent><openingBalance>0</openingBalance>
+        <gstin>19AAACK9999C1ZK</gstin><state>West Bengal</state></ledger>
+      <ledger guid="l6"><name>Proprietor Capital</name><parent>Capital Account</parent><openingBalance>1,77,000.00</openingBalance></ledger>
+      <ledger guid="l7"><name>Sales A/c</name><parent>Sales Accounts</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l8"><name>Purchases A/c</name><parent>Purchase Accounts</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l9"><name>Godown Rent</name><parent>Indirect Expenses</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l10"><name>Rent Payable</name><parent>Current Liabilities</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l11"><name>Output CGST</name><parent>Duties &amp; Taxes</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l12"><name>Output SGST</name><parent>Duties &amp; Taxes</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l13"><name>Output IGST</name><parent>Duties &amp; Taxes</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l14"><name>Input CGST</name><parent>Duties &amp; Taxes</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l15"><name>Input SGST</name><parent>Duties &amp; Taxes</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l16"><name>Input IGST</name><parent>Duties &amp; Taxes</parent><openingBalance>0</openingBalance></ledger>
+      <ledger guid="l17"><name>Rounding</name><parent>Indirect Expenses</parent><openingBalance>0</openingBalance></ledger>
+      <stockitem guid="i1"><name>Basmati Rice 25kg</name><unit>Kg</unit><gstHsnCode>10063020</gstHsnCode>
+        <openingBalance>200 Kg @ ₹1,200.00 = ₹2,40,000.00</openingBalance><gstRate>5.00</gstRate></stockitem>
+      <stockitem guid="i2"><name>LED Bulb 9W</name><unit>Nos</unit><gstHsnCode>94054090</gstHsnCode>
+        <openingBalance>100 Nos @ ₹100.00 = ₹10,000.00</openingBalance><gstRate>18.00</gstRate></stockitem>
+      <stockitem guid="i3"><name>Mustard Oil 15kg Tin</name><unit>Kg</unit><gstHsnCode>15141010</gstHsnCode>
+        <openingBalance>0</openingBalance><gstRate>5.00</gstRate></stockitem>
+    </master>
+    <vouchers isall="true">
+      <voucher guid="v1" yearno="1" date="20260403" voucherType="Sales" partyName="Raj Traders"
+               documentNumber="1" placeOfSupply="10-Bihar" narration="Counter sale">
+        <allinventoryentries>
+          <inventoryentry ledgerName="Sales A/c" amount="-24000.00" isDeemedPositive="true">
+            <allitemrights><stockitem name="Basmati Rice 25kg"/><rate value="1200"/><quantity value="20"/></allitemrights>
+          </inventoryentry>
+          <inventoryentry ledgerName="Sales A/c" amount="-10000.00" isDeemedPositive="true">
+            <allitemrights><stockitem name="LED Bulb 9W"/><rate value="100"/><quantity value="100"/></allitemrights>
+          </inventoryentry>
+        </allinventoryentries>
+        <allledgerentries>
+          <ledgerentry ledgerName="Output CGST" amount="-670.00" isDeemedPositive="true"/>
+          <ledgerentry ledgerName="Output SGST" amount="-670.00" isDeemedPositive="true"/>
+          <ledgerentry ledgerName="Output IGST" amount="-1800.00" isDeemedPositive="true"/>
+          <ledgerentry ledgerName="Raj Traders" amount="36800.00" isDeemedPositive="false"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v2" yearno="1" date="20260411" voucherType="Sales" partyName="Kolkata Foods"
+               documentNumber="2" placeOfSupply="19-West Bengal" narration="Inter-state wholesale">
+        <allinventoryentries>
+          <inventoryentry ledgerName="Sales A/c" amount="-40000.00" isDeemedPositive="true">
+            <allitemrights><stockitem name="LED Bulb 9W"/><rate value="100"/><quantity value="400"/></allitemrights>
+          </inventoryentry>
+        </allinventoryentries>
+        <allledgerentries>
+          <ledgerentry ledgerName="Output IGST" amount="-7200.00" isDeemedPositive="true"/>
+          <ledgerentry ledgerName="Kolkata Foods" amount="47200.00" isDeemedPositive="false"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v3" yearno="1" date="20260418" voucherType="Purchase" partyName="Bihar Agro Supplies"
+               documentNumber="P-14" narration="Rice stock in">
+        <allinventoryentries>
+          <inventoryentry ledgerName="Purchases A/c" amount="60000.00" isDeemedPositive="false">
+            <allitemrights><stockitem name="Basmati Rice 25kg"/><rate value="1200"/><quantity value="50"/></allitemrights>
+          </inventoryentry>
+        </allinventoryentries>
+        <allledgerentries>
+          <ledgerentry ledgerName="Input CGST" amount="1500.00" isDeemedPositive="false"/>
+          <ledgerentry ledgerName="Input SGST" amount="1500.00" isDeemedPositive="false"/>
+          <ledgerentry ledgerName="Bihar Agro Supplies" amount="-63000.00" isDeemedPositive="true"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v4" yearno="1" date="20260426" voucherType="Credit Note" partyName="Raj Traders"
+               documentNumber="CN-1" placeOfSupply="10-Bihar" narration="Damaged tins returned">
+        <allinventoryentries>
+          <inventoryentry ledgerName="Sales A/c" amount="-6000.00" isDeemedPositive="true">
+            <allitemrights><stockitem name="Basmati Rice 25kg"/><rate value="1200"/><quantity value="5"/></allitemrights>
+          </inventoryentry>
+        </allinventoryentries>
+        <allledgerentries>
+          <ledgerentry ledgerName="Output CGST" amount="-150.00" isDeemedPositive="true"/>
+          <ledgerentry ledgerName="Output SGST" amount="-150.00" isDeemedPositive="true"/>
+          <ledgerentry ledgerName="Raj Traders" amount="6300.00" isDeemedPositive="false"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v5" yearno="1" date="20260504" voucherType="Receipt" partyName="Raj Traders" documentNumber="RCP-3">
+        <allledgerentries>
+          <ledgerentry ledgerName="SBI Branch A/c" amount="36800" isDeemedPositive="false"/>
+          <ledgerentry ledgerName="Raj Traders" amount="-36800" isDeemedPositive="true"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v6" yearno="1" date="20260509" voucherType="Payment" partyName="Bihar Agro Supplies"
+               documentNumber="PMT-8" refNumber="CHQ 447192">
+        <allledgerentries>
+          <ledgerentry ledgerName="Bihar Agro Supplies" amount="40000" isDeemedPositive="false"/>
+          <ledgerentry ledgerName="SBI Branch A/c" amount="-40000" isDeemedPositive="true"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v7" yearno="1" date="20260512" voucherType="Contra" partyName="Cash-in-Hand" documentNumber="CON-2">
+        <allledgerentries>
+          <ledgerentry ledgerName="Cash-in-Hand" amount="20000" isDeemedPositive="false"/>
+          <ledgerentry ledgerName="SBI Branch A/c" amount="-20000" isDeemedPositive="true"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v8" yearno="1" date="20260531" voucherType="Journal" partyName="Godown Rent" documentNumber="JV-5"
+               narration="Rent accrued, not yet paid">
+        <allledgerentries>
+          <ledgerentry ledgerName="Godown Rent" amount="14000" isDeemedPositive="false"/>
+          <ledgerentry ledgerName="Rent Payable" amount="-14000" isDeemedPositive="true"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v9" yearno="1" date="20260602" voucherType="Sales Order" partyName="Kolkata Foods" documentNumber="SO-9">
+        <allinventoryentries>
+          <inventoryentry ledgerName="Sales A/c" amount="-20000.00" isDeemedPositive="true">
+            <allitemrights><stockitem name="LED Bulb 9W"/><rate value="100"/><quantity value="200"/></allitemrights>
+          </inventoryentry>
+        </allinventoryentries>
+      </voucher>
+      <voucher guid="v10" yearno="1" date="20260610" voucherType="Sales" documentNumber="3" narration="Party ledger missing">
+        <allinventoryentries>
+          <inventoryentry ledgerName="Sales A/c" amount="-5000.00" isDeemedPositive="true">
+            <allitemrights><stockitem name="LED Bulb 9W"/><rate value="100"/><quantity value="50"/></allitemrights>
+          </inventoryentry>
+        </allinventoryentries>
+        <allledgerentries>
+          <ledgerentry ledgerName="Output CGST" amount="-450.00" isDeemedPositive="true"/>
+          <ledgerentry ledgerName="Output SGST" amount="-450.00" isDeemedPositive="true"/>
+        </allledgerentries>
+      </voucher>
+      <voucher guid="v11" yearno="1" date="20260411" voucherType="Sales" partyName="Raj Traders"
+               documentNumber="2" placeOfSupply="10-Bihar" narration="Same bill number as bill 2">
+        <allinventoryentries>
+          <inventoryentry ledgerName="Sales A/c" amount="-9000.00" isDeemedPositive="true">
+            <allitemrights><stockitem name="Basmati Rice 25kg"/><rate value="1200"/><quantity value="7.5"/></allitemrights>
+          </inventoryentry>
+        </allinventoryentries>
+      </voucher>
+    </vouchers>
+  </company>
+</tallymessage>

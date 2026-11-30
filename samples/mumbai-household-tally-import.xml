@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ENVELOPE>
+  <HEADER>
+    <TALLYREQUEST>Import Data</TALLYREQUEST>
+  </HEADER>
+  <DATA>
+    <IMPORTDATA>
+      <REQUESTDESC>
+        <REPORTNAME>Masters and Transactions</REPORTNAME>
+      </REQUESTDESC>
+      <REQUESTDATA>
+        <TALLYMESSAGE xmlns:UDF="http://www.tallysolution.com">
+
+          <COMPANY ACTION="Create">
+            <NAME>Mumbai Household Store</NAME>
+            <FROMDATE>20260401</FROMDATE>
+            <Gstin>27AABCM4321N1Z2</Gstin>
+            <StateName>Maharashtra</StateName>
+            <Email>accounts@mumbaihousehold.test</Email>
+          </COMPANY>
+
+          <LEDGER ACTION="Create">
+            <NAME>Cash-in-Hand</NAME><PARENT>Cash-in-hand</PARENT><OPENINGBALANCE>-40000.00</OPENINGBALANCE>
+          </LEDGER>
+          <LEDGER ACTION="Create">
+            <NAME>ICICI Current A/c</NAME><PARENT>Bank Accounts</PARENT><OPENINGBALANCE>-95000.00</OPENINGBALANCE>
+          </LEDGER>
+          <LEDGER ACTION="Create">
+            <NAME>Meena General Stores</NAME><PARENT>Sundry Debtors</PARENT><OPENINGBALANCE>-22000.00</OPENINGBALANCE>
+            <Gstin>27AAACM2222M1ZM</Gstin><StateName>Maharashtra</StateName>
+          </LEDGER>
+          <LEDGER ACTION="Create">
+            <NAME>Sai Distributors</NAME><PARENT>Sundry Creditors</PARENT><OPENINGBALANCE>57000.00</OPENINGBALANCE>
+            <Gstin>24AAACS4444S1ZS</Gstin><StateName>Gujarat</StateName>
+          </LEDGER>
+          <LEDGER ACTION="Create">
+            <NAME>Proprietor Capital</NAME><PARENT>Capital Account</PARENT><OPENINGBALANCE>100000.00</OPENINGBALANCE>
+          </LEDGER>
+          <LEDGER ACTION="Create"><NAME>Sales A/c</NAME><PARENT>Sales Accounts</PARENT><OPENINGBALANCE>0</OPENINGBALANCE></LEDGER>
+          <LEDGER ACTION="Create"><NAME>Purchases A/c</NAME><PARENT>Purchase Accounts</PARENT><OPENINGBALANCE>0</OPENINGBALANCE></LEDGER>
+          <LEDGER ACTION="Create"><NAME>Electricity Charges</NAME><PARENT>Indirect Expenses</PARENT><OPENINGBALANCE>0</OPENINGBALANCE></LEDGER>
+          <LEDGER ACTION="Create"><NAME>Output CGST</NAME><PARENT>Duties &amp; Taxes</PARENT><OPENINGBALANCE>0</OPENINGBALANCE></LEDGER>
+          <LEDGER ACTION="Create"><NAME>Output SGST</NAME><PARENT>Duties &amp; Taxes</PARENT><OPENINGBALANCE>0</OPENINGBALANCE></LEDGER>
+          <LEDGER ACTION="Create"><NAME>Output IGST</NAME><PARENT>Duties &amp; Taxes</PARENT><OPENINGBALANCE>0</OPENINGBALANCE></LEDGER>
+          <LEDGER ACTION="Create"><NAME>Input IGST</NAME><PARENT>Duties &amp; Taxes</PARENT><OPENINGBALANCE>0</OPENINGBALANCE></LEDGER>
+
+          <STOCKITEM ACTION="Create">
+            <STOCKITEMNAME>Steel Utensel Set</STOCKITEMNAME>
+            <PARENT>Primary</PARENT>
+            <UNIT>Nos</UNIT>
+            <GstHsnCode>73239300</GstHsnCode>
+            <GstRate>15.00</GstRate>
+            <OPENINGBALANCE>25 Nos @ ₹1,400.00 = ₹35,000.00</OPENINGBALANCE>
+          </STOCKITEM>
+          <STOCKITEM ACTION="Create">
+            <STOCKITEMNAME>Broom Pack of 10</STOCKITEMNAME>
+            <PARENT>Primary</PARENT>
+            <UNIT>Nos</UNIT>
+            <GstHsnCode>96039010</GstHsnCode>
+            <GstRate>12.00</GstRate>
+            <OPENINGBALANCE>0</OPENINGBALANCE>
+          </STOCKITEM>
+
+          <VOUCHER VCHTYPE="Sales" ACTION="Create">
+            <DATE>20260408</DATE><EFFECTIVEDATE>20260408</EFFECTIVEDATE>
+            <VOUCHERNUMBER>1</VOUCHERNUMBER>
+            <PARTYLEDGERNAME>Meena General Stores</PARTYLEDGERNAME>
+            <PLACEOFSUPPLY>Maharashtra</PLACEOFSUPPLY>
+            <NARRATION><![CDATA[Monthly supply & utensel sets]]></NARRATION>
+            <ALLINVENTORYENTRIES.LIST>
+              <STOCKITEMNAME>Steel Utensel Set</STOCKITEMNAME>
+              <LEDGERNAME>Sales A/c</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>
+              <RATE>1400</RATE><QUANTITY>10</QUANTITY><AMOUNT>-14000.00</AMOUNT>
+            </ALLINVENTORYENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Output CGST</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-1050.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Output SGST</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-1050.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Meena General Stores</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>16100.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+
+          <VOUCHER VCHTYPE="Purchase" ACTION="Create">
+            <DATE>20260415</DATE><EFFECTIVEDATE>20260415</EFFECTIVEDATE>
+            <VOUCHERNUMBER>P-31</VOUCHERNUMBER>
+            <PARTYLEDGERNAME>Sai Distributors</PARTYLEDGERNAME>
+            <PLACEOFSUPPLY>24</PLACEOFSUPPLY>
+            <NARRATION>Inter-state purchase of brooms</NARRATION>
+            <ALLINVENTORYENTRIES.LIST>
+              <STOCKITEMNAME>Broom Pack of 10</STOCKITEMNAME>
+              <LEDGERNAME>Purchases A/c</LEDGERNAME>
+              <ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>
+              <RATE>250</RATE><QUANTITY>200</QUANTITY><AMOUNT>50000.00</AMOUNT>
+            </ALLINVENTORYENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Input IGST</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>6000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Sai Distributors</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-56000.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+
+          <VOUCHER VCHTYPE="Receipt" ACTION="Create">
+            <DATE>20260420</DATE><EFFECTIVEDATE>20260420</EFFECTIVEDATE>
+            <VOUCHERNUMBER>R-7</VOUCHERNUMBER>
+            <PARTYLEDGERNAME>Meena General Stores</PARTYLEDGERNAME>
+            <REFERENCENAME>UPI ref 4471920</REFERENCENAME>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>ICICI Current A/c</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>16100.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Meena General Stores</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-16100.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+
+          <VOUCHER VCHTYPE="Journal" ACTION="Create">
+            <DATE>20260430</DATE><EFFECTIVEDATE>20260430</EFFECTIVEDATE>
+            <VOUCHERNUMBER>JV-4</VOUCHERNUMBER>
+            <PARTYLEDGERNAME>Electricity Charges</PARTYLEDGERNAME>
+            <NARRATION>April electricity, billed to the landlord</NARRATION>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Electricity Charges</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>3400.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+            <ALLLEDGERENTRIES.LIST>
+              <LEDGERNAME>Sai Distributors</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-3400.00</AMOUNT>
+            </ALLLEDGERENTRIES.LIST>
+          </VOUCHER>
+
+        </TALLYMESSAGE>
+      </REQUESTDATA>
+    </IMPORTDATA>
+  </DATA>
+</ENVELOPE>

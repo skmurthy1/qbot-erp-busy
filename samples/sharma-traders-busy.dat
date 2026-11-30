@@ -1,0 +1,63 @@
+[COMPANY]
+Company Name|GSTIN|PAN|State Code|Financial Year|Books Begin From|Address|Email
+Sharma Traders|27AABCS1234F1Z5|AABCS1234F|27|2026-27|01-04-2026|Shop 14, Lohia Road, Nagpur|books@sharmatraders.test
+
+[UNITS]
+Name|UQC
+Nos|NOS
+Kg|KGS
+
+[LEDGERS]
+Name|Under Group|Opening|Nature|GSTIN|State
+Cash|Cash-in-hand|45,000.00|Dr||
+HDFC Bank A/c|Bank Accounts|1,20,000.00|Dr||
+Raj Traders|Sundry Debtors|60,000.00|Dr|27AAACR5555A1ZQ|Maharashtra
+Kapoor Hardware|Sundry Debtors|25,000.00|Dr|07AAAAAK1111A1Z3|Delhi
+Modern Supplies|Sundry Creditors|40,000.00|Cr|24AAAAA1111A1Z5|Gujarat
+Goyal Rice Mills|Sundry Creditors|15,000.00|Cr|27AAAAG7777B1Z9|Maharashtra
+Capital A/c|Capital Account|2,10,000.00|Cr||
+Furniture|Fixed Assets|15,000.00|Dr||
+Sales A/c|Sales Accounts|0|Cr||
+Purchases A/c|Purchase Accounts|0|Dr||
+Rent Paid|Indirect Expenses|0|Dr||
+Rent Payable A/c|Current Liabilities|0|Cr||
+Output CGST|Duties & Taxes|0|Cr||
+Output SGST|Duties & Taxes|0|Cr||
+Output IGST|Duties & Taxes|0|Cr||
+Input CGST|Duties & Taxes|0|Dr||
+Input SGST|Duties & Taxes|0|Dr||
+Input IGST|Duties & Taxes|0|Dr||
+
+[ITEMS]
+Item Name|Code|HSN|Unit|GST Rate|Opening Qty|Opening Value
+LED Bulb 9W|BULB9|94054090|Nos|18|40|40000
+LED Panel 24W|PANEL24|94054090|Nos|18|10|20000
+Packaged Rice 25Kg|RICE25|10063020|Kg|5|100|45000
+
+[VOUCHERS]
+Vch Type|Vch Date|Vch No|Party|Party GSTIN|Place of Supply|Taxable|CGST|SGST|IGST|Amount|Narration|Cash/Bank
+Sales|01-04-2026|1|Raj Traders|27AAACR5555A1ZQ|27-Maharashtra|40000|3600|3600|0|47200|First bill of the year|
+Sales|14-04-2026|2|Kapoor Hardware|07AAAAAK1111A1Z3|07-Delhi|18000|0|0|3240|21240|Inter-state supply|
+Purchase|20-05-2026|7|Modern Supplies|24AAAAA1111A1Z5|24-Gujarat|100000|0|0|18000|118000|Bull stock from Ahmedabad|
+Purchase|28-05-2026|8|Goyal Rice Mills|27AAAAG7777B1Z9|27-Maharashtra|50000|1250|1250|0|52500|Local rice purchase|
+Credit Note|25-05-2026|3|Raj Traders|27AAACR5555A1ZQ|27-Maharashtra|5000|450|450|0|5900|Bulbs returned|
+Debit Note|02-06-2026|4|Modern Supplies|24AAAAA1111A1Z5|24-Gujarat|10000|0|0|1800|11800|Short supply on order 7|
+Receipt|05-04-2026|9|Raj Traders|27AAACR5555A1ZQ|27-Maharashtra|0|0|0|0|47200|NEFT against invoice 1|HDFC Bank A/c
+Payment|08-06-2026|11|Modern Supplies|24AAAAA1111A1Z5|24-Gujarat|0|0|0|0|59000|RTGS part payment|HDFC Bank A/c
+Contra|09-04-2026|12|Cash||27-Maharashtra|0|0|0|0|10000|Cash withdrawn from HDFC|HDFC Bank A/c
+Journal|30-04-2026|14|Rent Paid||27-Maharashtra|0|0|0|0|0|Shop rent for April|
+Delivery Note|06-04-2026|15|Kapoor Hardware|07AAAAAK1111A1Z3|07-Delhi|9500|0|0|0|9500|Sent on approval|
+Sales Order|10-06-2026|21|Raj Traders|27AAACR5555A1ZQ|27-Maharashtra|45000|0|0|0|45000|Order accepted|
+Sales|31-Flurb-2026|16|Raj Traders|27AAACR5555A1ZQ|27-Maharashtra|5000|450|450|0|5900|Date typed wrong in BUSY|
+
+[VOUCHERITEMS]
+Vch No|Item|Qty|Rate|Amount|CGST|SGST|IGST
+1|LED Bulb 9W|40|1000|40000|3600|3600|
+2|LED Panel 24W|10|1800|18000|||3240
+7|LED Bulb 9W|60|1000|60000|||10800
+7|LED Panel 24W|20|2000|40000|||7200
+8|Packaged Rice 25Kg|100|500|50000|1250|1250|
+3|LED Bulb 9W|5|1000|5000|450|450|
+4|Ceiling Fan 1200mm|2|1500|3000|||
+14|Rent Paid|||12000|||
+14|Rent Payable A/c|||-12000|||

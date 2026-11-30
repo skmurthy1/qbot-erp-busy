@@ -1,0 +1,181 @@
+openapi: 3.1.0
+info:
+  title: Nexora Books R1 — HTTP API
+  version: 1.0.0
+  description: |
+    The five route handlers under `src/app/api`. Everything else in the product is a
+    Next.js server component or server action and is not part of this contract.
+
+    Authentication is the `nexora_session` cookie (httpOnly, SameSite=Lax, Secure in
+    production). There is no bearer token and no public endpoint. Tenancy rule for every
+    firm-scoped route: a CA-side user (ca_admin, ca_staff) may reach any client firm of
+    their own CA firm; a client-side user may reach only their own default client firm.
+    Disallowed access is 403, never a filtered 200.
+servers:
+  - url: https://books.example.com
+    description: Production (replace with the host from deploy/config.sh)
+security:
+  - sessionCookie: []
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: nexora_session
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    Company:
+      type: object
+      description: One row of the Switch To picker.
+      additionalProperties: true
+    ImportRequest:
+      type: object
+      description: |
+        Sent either as JSON or as multipart/form-data. In multipart the file part is the
+        content; the other fields are form fields. Limit is 25 MiB of content (413 above
+        that). `source` is sniffed when omitted.
+      required: [content]
+      properties:
+        content:
+          type: string
+          description: The BUSY .DAT or Tally XML export, as text.
+        filename:
+          type: [string, 'null']
+        source:
+          type: string
+          enum: [busy, tally]
+        firmName:
+          type: string
+        stateCode:
+          type: string
+          description: Two digits; non-digits are stripped.
+        isUtgst:
+          type: boolean
+        confirm:
+          type: boolean
+          description: Commit only. Must be true or the call is refused with 409.
+paths:
+  /api/ca/companies:
+    get:
+      summary: Companies in the caller's CA practice (Ctrl+G picker)
+      responses:
+        '200':
+          description: The practice's client firms.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [companies]
+                properties:
+                  companies:
+                    type: array
+                    items: {$ref: '#/components/schemas/Company'}
+        '401': {description: Not signed in, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '403': {description: Client-side login has exactly one company, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /api/firms/{code}/backup:
+    get:
+      summary: Download the company backup bundle (blueprint ch42)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: JSON bundle as a download; cache-control no-store.
+          headers:
+            content-disposition:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '400': {description: Backup refused (BackupError), content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '401': {description: Not signed in}
+        '403': {description: Firm belongs to another CA firm or another client}
+        '404': {description: Unknown firm code}
+  /api/firms/{code}/returns:
+    get:
+      summary: Prepare-and-export GSTR-1 / 3B / HSN / B2B working files
+      description: |
+        Nexora prepares the figures and the portal-shaped file; the CA files on the GST
+        portal. There is no GSTN connection in this product.
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: {type: string}
+        - name: period
+          in: query
+          schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2]|Q[1-4])$', default: current month}
+        - name: return
+          in: query
+          schema: {type: string, enum: [gstr1, gstr3b, hsn, b2b, all], default: all}
+        - name: format
+          in: query
+          schema: {type: string, enum: [json, csv], default: json}
+      responses:
+        '200':
+          description: |
+            JSON always carries the whole bundle plus `focus` and `filing` evidence; CSV is
+            filtered to the requested table group in portal column order. Download, no-store.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+            text/csv:
+              schema: {type: string}
+        '400': {description: Bad period or return kind}
+        '401': {description: Not signed in}
+        '403': {description: Not this firm}
+        '404': {description: Unknown firm code}
+  /api/import/preview:
+    post:
+      summary: Read-only preview of a BUSY/Tally migration
+      description: Nothing is written. CA-side roles only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ImportRequest'}
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/ImportRequest'}
+      responses:
+        '200':
+          description: Draft company, stats, blocking issues, first 150 issues and 60 vouchers.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '400': {description: Body could not be read}
+        '401': {description: Not signed in}
+        '403': {description: Not a CA-side role}
+        '413': {description: Content above 25 MiB}
+        '422': {description: Parser rejected the file}
+  /api/import/commit:
+    post:
+      summary: Create the client firm and post the imported vouchers
+      description: |
+        Refused with 409 unless `confirm=true`; the screen sets it only after the CA has
+        read the preview. Every voucher goes through the same createVoucher path as manual
+        entry, so numbering, GST heads, rounding and the audit chain are identical.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ImportRequest'}
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/ImportRequest'}
+      responses:
+        '200':
+          description: Firm created; up to 500 variances returned with a truncation count.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '401': {description: Not signed in}
+        '403': {description: Not a CA-side role}
+        '409': {description: Preview not confirmed}
+        '413': {description: Content above 25 MiB}
+        '422': {description: Import failed while posting}
