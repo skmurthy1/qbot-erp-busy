@@ -1,15 +1,19 @@
 # Nexora Books — Caddy v2 template for the self-hosted deployment.
 #
-# This file is a template, not the live configuration. The production Caddyfile lives
-# on the Oracle host (Caddy runs in Docker there); capture it before replacing anything:
+# deploy/bootstrap-hostinger.sh installs this file at /etc/caddy/Caddyfile and sets the
+# NEXORA_* environment through a systemd drop-in. The live file on the Oracle host (Caddy
+# in Docker there) is still the source of truth for that host; capture it before replacing
+# anything:
 #
 #   ssh "$SSH_TARGET" 'docker ps --format "{{.Names}}" | grep -i caddy'
 #   ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile'
 #
 # Placeholders:
 #   NEXORA_DOMAIN    apex domain, default nexorasoftwares.space
-#   NEXORA_UPSTREAM  Node host:port, default 172.17.0.1:3301 (Docker bridge to pm2)
-#   /srv/nexora-busy/current/dist  symlink flipped by deploy/ship-busy.sh
+#   NEXORA_UPSTREAM  Node host:port, default 127.0.0.1:3301 (use 172.17.0.1:3301 when
+#                    Caddy runs in Docker and Node listens on the host bridge)
+#   NEXORA_ROOT      release root, default /srv/nexora/current; the symlink is flipped by
+#                    deploy/ship-busy.sh
 #
 # Validate before reloading:  caddy validate --config /etc/caddy/Caddyfile
 
@@ -35,7 +39,7 @@ www.{$NEXORA_DOMAIN:nexorasoftwares.space} {
 		-Server
 	}
 
-	root * /srv/nexora-busy/current/dist
+	root * {$NEXORA_ROOT:/srv/nexora/current}/dist
 
 	@api path /api /api/*
 	handle @api {
@@ -45,11 +49,11 @@ www.{$NEXORA_DOMAIN:nexorasoftwares.space} {
 			defer
 			Referrer-Policy "no-referrer"
 		}
-		reverse_proxy {$NEXORA_UPSTREAM:172.17.0.1:3301}
+		reverse_proxy {$NEXORA_UPSTREAM:127.0.0.1:3301}
 	}
 
 	handle /healthz {
-		reverse_proxy {$NEXORA_UPSTREAM:172.17.0.1:3301}
+		reverse_proxy {$NEXORA_UPSTREAM:127.0.0.1:3301}
 	}
 
 	# Content-hashed bundles are immutable. A missing asset is a 404, never the SPA

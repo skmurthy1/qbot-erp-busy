@@ -6,20 +6,27 @@
 #
 # The target is never stored in this repository: pass SSH_TARGET for every run (or keep
 # it in your shell profile). HEALTH_URL is optional and is only used for an extra
-# externally-visible check after the on-host health gate passes.
+# externally-visible check after the on-host health gate passes. On a host provisioned by
+# deploy/bootstrap-hostinger.sh use APP_ROOT=/srv/nexora, SSH_KEY=~/.ssh/nexora_deploy and
+# HEALTH_HOST=127.0.0.1.
 #
 # The database is never part of a release: it lives in $APP_ROOT/data and a copy is taken
-# into $APP_ROOT/backups before the symlink flips. A failed /api/health check restores
-# the previous release.
+# into $APP_ROOT/backups before the symlink flips. The health gate and a schema check run
+# after the restart; either failing restores the previous release.
 set -euo pipefail
 
-SSH_KEY=${SSH_KEY:-$HOME/.ssh/nexora_kvm1_ed25519}
+SSH_KEY=${SSH_KEY:-$HOME/.ssh/nexora_deploy}
+if [ ! -f "$SSH_KEY" ] && [ -f "$HOME/.ssh/nexora_kvm1_ed25519" ]; then
+  SSH_KEY=$HOME/.ssh/nexora_kvm1_ed25519
+fi
 SSH_TARGET=${SSH_TARGET:-}
 : "${SSH_TARGET:?Set SSH_TARGET=user@host for the deployment target (e.g. SSH_TARGET=root@203.0.113.10 ./deploy/ship-busy.sh)}"
 APP_ROOT=${APP_ROOT:-/root/nexora-busy}
 KEEP_RELEASES=${KEEP_RELEASES:-5}
 PORT=${PORT:-3301}
+HEALTH_HOST=${HEALTH_HOST:-172.17.0.1}
 HEALTH_URL=${HEALTH_URL:-}
+DB_FILE=${DB_FILE:-$APP_ROOT/data/nexora-books.db}
 
 cd "$(dirname "$0")/.."
 
@@ -33,7 +40,7 @@ if [ "${1:-}" = "--status" ]; then
     echo '== current =='
     readlink -f $APP_ROOT/current 2>/dev/null || true
     echo '== health =='
-    curl -fsS -m 5 http://172.17.0.1:$PORT/api/health || echo 'no answer'
+    curl -fsS -m 5 http://$HEALTH_HOST:$PORT/api/health || echo 'no answer'
     echo
     echo '== database =='
     ls -l $APP_ROOT/data 2>/dev/null || true
@@ -49,7 +56,7 @@ echo "== collect =="
 rm -rf "server/node_modules" "server/.tmp-test"
 mkdir -p .tmp/ship
 tar --exclude=node_modules --exclude=.tmp-test --exclude=server/test -czf .tmp/ship/busy-$STAMP.tar.gz \
-  dist server deploy/ecosystem.config.cjs
+  dist server deploy/ecosystem.config.cjs deploy/check-schema.mjs
 
 echo "== upload =="
 scp -i "$SSH_KEY" .tmp/ship/busy-$STAMP.tar.gz "$SSH_TARGET:/tmp/busy-$STAMP.tar.gz"
@@ -68,8 +75,8 @@ ssh -i "$SSH_KEY" "$SSH_TARGET" "
   npm install --omit=dev --no-audit --no-fund --silent
 
   # One copy of the books before anything switches to the new code.
-  if [ -f $APP_ROOT/data/nexora-books.db ]; then
-    cp $APP_ROOT/data/nexora-books.db $APP_ROOT/backups/nexora-books-\$(date -u +%Y%m%d-%H%M%S).db
+  if [ -f $DB_FILE ]; then
+    cp $DB_FILE $APP_ROOT/backups/nexora-books-\$(date -u +%Y%m%d-%H%M%S).db
   fi
 
   ln -sfn \$REL $APP_ROOT/current
@@ -80,10 +87,11 @@ ssh -i "$SSH_KEY" "$SSH_TARGET" "
   # Health gate: the app must answer /api/health with a 2xx before this release is
   # kept. A non-200 here is a failed deploy, not a warning.
   healthy=0
+  schema_ok=0
   health_body=\$(mktemp)
   for attempt in \$(seq 1 15); do
     sleep 1
-    if curl -fsS -m 5 http://172.17.0.1:$PORT/api/health -o \"\$health_body\" && grep -q '\"ok\":true' \"\$health_body\"; then
+    if curl -fsS -m 5 http://$HEALTH_HOST:$PORT/api/health -o \"\$health_body\" && grep -q '\"ok\":true' \"\$health_body\"; then
       healthy=1
       break
     fi
@@ -92,9 +100,19 @@ ssh -i "$SSH_KEY" "$SSH_TARGET" "
 
   if [ \"\$healthy\" = \"1\" ]; then
     echo 'health: ok (/api/health)'
+    # The server applies server/schema.sql and the additive ALTERs at boot. Confirm the
+    # columns this release needs really exist before the release is kept.
+    if node \$REL/deploy/check-schema.mjs $DB_FILE; then
+      schema_ok=1
+    else
+      echo 'schema: FAILED (required columns are missing)'
+    fi
+  fi
+
+  if [ \"\$healthy\" = \"1\" ] && [ \"\$schema_ok\" = \"1\" ]; then
     ls -1d $APP_ROOT/releases/* | sort | head -n -$KEEP_RELEASES | xargs -r rm -rf
   else
-    echo 'health: FAILED (/api/health did not return 200)'
+    echo 'deploy gate: FAILED (health or schema)'
     pm2 logs nexora-busy --lines 40 --nostream || true
     if [ -n \"\$PREVIOUS\" ] && [ -d \"\$PREVIOUS\" ]; then
       echo \"rollback: \$PREVIOUS\"
