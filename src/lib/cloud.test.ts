@@ -31,6 +31,9 @@ describe('cloud host detection', () => {
     expect(isCloudHost(`${CLOUD_HOSTS[0]}:5173`)).toBe(true);
     expect(isCloudHost('localhost')).toBe(false);
     expect(isCloudHost('nexora-books-exj9xu2il7j.qoder.website.evil.test')).toBe(false);
+    // The Hostinger staging host is a first-class cloud host, so the account chip and
+    // signup panel appear without a query override.
+    expect(isCloudHost('srv2208769.hstgr.cloud')).toBe(true);
   });
 
   it('honours an explicit override in both directions', () => {

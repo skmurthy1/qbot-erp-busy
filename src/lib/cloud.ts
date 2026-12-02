@@ -27,6 +27,7 @@ export const CLOUD_HOSTS = [
   'www.nexorabooks.in',
   'nexorasoftwares.space',
   'www.nexorasoftwares.space',
+  'srv2208769.hstgr.cloud',
 ];
 
 const hostOf = (host: string) => host.trim().toLowerCase().replace(/:\d+$/, '');

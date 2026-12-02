@@ -83,6 +83,26 @@ seven days, and call `/usr/local/bin/nexora-backup-offsite` last. That hook is a
 placeholder; replace its body with `rclone`/`restic`/`scp` to a second provider before
 launch. A backup on the same disk does not survive a disk loss.
 
+### Coexisting with Coolify
+
+If the VPS already runs Coolify, its Traefik container publishes 80/443 and Coolify can
+recreate it with `unless-stopped` — after which Caddy cannot bind. Stop it once and let
+the guard keep it down:
+
+```bash
+docker update --restart=no coolify-proxy
+docker stop coolify-proxy
+sudo ./deploy/coolify-guard.sh --install
+```
+
+The guard runs every minute from `nexora-coolify-guard.timer`: it stops a resurrected
+`coolify-proxy`, restarts Caddy if the proxy won the bind race, and adds a
+`DOCKER-USER` drop for the panel port (default `8000`) so the Coolify UI is reachable
+only from the host or an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 user@host`). Do not use
+Coolify's "Restart proxy" action on this host; the guard will stop it again, but the
+site will flap in the meantime. Use `PANEL_PORT=` or `IFACE=` to override the defaults
+when running the guard.
+
 ---
 
 ## 3. Capture and validate the live Caddyfile
