@@ -59,6 +59,9 @@ export function findLoginAccount(
       (candidate) => candidate.loginId.toLowerCase() === needle,
     );
     if (user) return { client, user };
+    // A self-registered owner chose an email at sign-up, so that is the identity they will
+    // try first. Matching it here keeps the portal-ID form honest for local workspaces.
+    if (client.email && client.email.trim().toLowerCase() === needle) return { client };
     if (client.credentials.portalId.toLowerCase() === needle) return { client };
   }
   return undefined;

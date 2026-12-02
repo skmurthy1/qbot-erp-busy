@@ -90,6 +90,7 @@ import { financialYearPeriod } from '@/lib/dataset';
 import { mailtoLink } from '@/lib/delivery';
 import { nextVoucherNumber } from '@/lib/gst';
 import { formatINRDecimal } from '@/lib/money';
+import { cloudActive } from '@/lib/cloud';
 import { stateName } from '@/lib/states';
 import { printVoucherFor } from '@/lib/print';
 import { pinMatches, roleLabel } from '@/lib/security';
@@ -280,6 +281,9 @@ export function ErpShell({
   const dispatch = useAppDispatch();
   const { toast } = useToast();
   const dataset = datasetFor(state, client.id);
+  const cloud =
+    typeof window !== 'undefined' &&
+    cloudActive(window.location.hostname, new URLSearchParams(window.location.search).get('cloud'));
 
   const [supportOpen, setSupportOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -673,6 +677,9 @@ export function ErpShell({
   const signOut = () => {
     const impersonation = state.impersonation;
     dispatch({ type: 'erp/logout' });
+    // On a cloud host the ERP session and the cloud session must end together,
+    // otherwise the login screen is overlaid with a live "Saved … Sign out" chip.
+    if (!impersonation) window.dispatchEvent(new Event('nexora:cloud-signout'));
     toast('Signed out of the workspace');
     navigate(
       impersonation
@@ -810,7 +817,7 @@ export function ErpShell({
           <div className="flex items-center gap-2 px-2 pt-1">
             <Logo size={16} />
             <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
-              Demo · local data
+              {cloud ? 'Cloud · saved to account' : 'Demo · local data'}
             </span>
           </div>
         </div>

@@ -17,7 +17,7 @@ import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
 import {
-  cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudRegister, cloudResendVerification,
+  cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudResendVerification,
   cloudResetPassword, cloudVerifyEmail, cloudWorkspace,
 } from '@/services/cloud';
 import { sealConsolePin } from '@/lib/credentials';
@@ -43,18 +43,20 @@ export function CloudSync({ children }: { children: ReactNode }) {
     const token = new URLSearchParams(window.location.search).get('verify');
     return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
   });
-  const [mode, setMode] = useState<'signin' | 'register' | 'forgot' | 'reset' | 'verify'>(
+  const [mode, setMode] = useState<'signin' | 'forgot' | 'reset' | 'verify'>(
     initialReset ? 'reset' : initialVerify ? 'verify' : 'signin',
   );
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
-  const [email, setEmail] = useState('');
   const [confirm, setConfirm] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [canResendVerification, setCanResendVerification] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issuedPin, setIssuedPin] = useState<string | null>(null);
+  // Set by the signup form once the account and its first workspace are stored. It is
+  // a confirmation card on the dashboard, never an overlay on the sign-in screen.
+  const [welcome, setWelcome] = useState<string | null>(null);
   // The chip's "Sign in" has to work on the marketing page too, where no area gate
   // exists, so opening the panel is also an explicit user action. A reset link in the
   // URL opens the panel by itself.
@@ -109,6 +111,77 @@ export function CloudSync({ children }: { children: ReactNode }) {
       }),
     );
   }, []);
+
+  /**
+   * One sign-out for both layers. The ERP's own button used to leave the cloud session
+   * alive, so the next screen was the client login with a "Saved … Sign out" chip and a
+   * console PIN still floating over it. Flushing first keeps the last edit.
+   */
+  const handleCloudSignOut = useCallback(async () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (snapshotRef.current.account && mayPush(snapshotRef.current)) {
+      await push(snapshotRef.current.version, { ...stateRef.current, erpSession: null });
+    }
+    await cloudLogout();
+    setIssuedPin(null);
+    setWelcome(null);
+    setPanelOpen(false);
+    setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
+  }, [push]);
+
+  useEffect(() => {
+    if (!active) return;
+
+    // The email/password form logs in through the same `/api/login` endpoint but lives
+    // outside this component. It reports the confirmed row version so the status chip and
+    // the debounced writer start from the truth instead of "signed out".
+    const onSession = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        account?: string;
+        version?: number;
+        savedAt?: string;
+        welcome?: boolean;
+      }>).detail ?? {};
+      if (!detail.account) return;
+      const at = detail.savedAt ?? new Date().toISOString();
+      setCloud((current) => ({
+        ...current,
+        stage: 'live',
+        account: detail.account ?? current.account,
+        version: detail.version ?? current.version,
+        savedAt: at,
+        queued: false,
+        notice: null,
+      }));
+      setPanelOpen(false);
+      if (detail.welcome) setWelcome(detail.account);
+    };
+
+    const onSignOut = () => {
+      void handleCloudSignOut();
+    };
+
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ mode?: string; account?: string }>).detail ?? {};
+      if (detail.account !== undefined) setAccount(detail.account);
+      setMode(detail.mode === 'forgot' ? 'forgot' : 'signin');
+      setFormError(null);
+      setNotice(null);
+      setPanelOpen(true);
+    };
+
+    window.addEventListener('nexora:cloud-session', onSession);
+    window.addEventListener('nexora:cloud-signout', onSignOut);
+    window.addEventListener('nexora:cloud-open', onOpen);
+    return () => {
+      window.removeEventListener('nexora:cloud-session', onSession);
+      window.removeEventListener('nexora:cloud-signout', onSignOut);
+      window.removeEventListener('nexora:cloud-open', onOpen);
+    };
+  }, [active, handleCloudSignOut]);
 
   const adoptLocalState = useCallback(async () => {
     // A first sign-in keeps the books already typed on this device, and gets a console
@@ -261,25 +334,6 @@ export function CloudSync({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (mode === 'register') {
-      setBusy(true);
-      const result = await cloudRegister(account, password, email.trim() || undefined);
-      setBusy(false);
-      if (!result.ok || !result.data) {
-        setFormError(cloudMessage(result.error ?? 'unknown'));
-        return;
-      }
-      setPassword('');
-      setEmail('');
-      setMode('signin');
-      // Registration deliberately never signs in: the same 202 is returned for a new
-      // and an existing account, so the browser must prove the password separately.
-      setNotice(result.data.verificationRequired
-        ? 'Account created. Check your email to verify it, then sign in.'
-        : 'Account created. Sign in to open your cloud books.');
-      return;
-    }
-
     setBusy(true);
     const result = await cloudLogin(account, password);
     setBusy(false);
@@ -291,7 +345,6 @@ export function CloudSync({ children }: { children: ReactNode }) {
     const signedIn = result.data.user.account;
     setAccount('');
     setPassword('');
-    setEmail('');
     setPanelOpen(false);
     await loadRemote(signedIn);
   };
@@ -310,15 +363,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (pendingRef.current && mayPush(snapshotRef.current)) {
-      await push(snapshotRef.current.version, stateRef.current);
-    }
-    await cloudLogout();
-    setIssuedPin(null);
+    await handleCloudSignOut();
     window.location.reload();
   };
 
@@ -400,6 +445,9 @@ export function CloudSync({ children }: { children: ReactNode }) {
 
   if (!active) return <>{children}</>;
 
+  const authRoute =
+    route.area === 'erp' && (route.erpScreen === 'login' || route.erpScreen === 'signup');
+
   const tone =
     cloud.stage === 'conflict' || cloud.stage === 'unavailable'
       ? 'border-brand-amber/50 bg-highlight/70 text-brand-amber'
@@ -411,7 +459,27 @@ export function CloudSync({ children }: { children: ReactNode }) {
     <>
       {children}
 
+      {!authRoute ? (
       <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2">
+        {welcome ? (
+          <div className="pointer-events-auto w-[min(92vw,26rem)] rounded-sm border border-primary/40 bg-card px-4 py-3 text-sm shadow-lg">
+            <p className="font-mono text-[11px] uppercase tracking-widest text-primary">
+              Workspace ready
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Sign in anytime with <span className="font-medium text-foreground">{welcome}</span>{' '}
+              and the password you chose.
+            </p>
+            <button
+              type="button"
+              onClick={() => setWelcome(null)}
+              className="mt-2 text-xs text-muted-foreground underline-offset-4 hover:underline"
+            >
+              Got it
+            </button>
+          </div>
+        ) : null}
+
         {issuedPin ? (
           <div className="pointer-events-auto w-[min(92vw,26rem)] rounded-sm border border-primary/40 bg-card px-4 py-3 text-sm shadow-lg">
             <p className="font-mono text-[11px] uppercase tracking-widest text-primary">Your console PIN</p>
@@ -488,6 +556,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
           </p>
         ) : null}
       </div>
+      ) : null}
 
       {gated ? (
         <div
@@ -509,24 +578,20 @@ export function CloudSync({ children }: { children: ReactNode }) {
             <h2 id="cloud-gate-title" className="mt-1 text-xl font-semibold">
               {mode === 'signin'
                 ? 'Sign in to your books'
-                : mode === 'register'
-                  ? 'Create your account'
-                  : mode === 'forgot'
-                    ? 'Reset your password'
-                    : mode === 'verify'
-                      ? 'Verify your email'
-                      : 'Set a new password'}
+                : mode === 'forgot'
+                  ? 'Reset your password'
+                  : mode === 'verify'
+                    ? 'Verify your email'
+                    : 'Set a new password'}
             </h2>
             <p id="cloud-gate-description" className="mt-2 text-sm text-muted-foreground">
               {mode === 'signin'
                 ? 'Signing in loads this account’s cloud books and replaces what is open in this browser.'
-                : mode === 'register'
-                  ? 'Your account gets its own database row. Whatever is on this device right now becomes the cloud copy once you sign in.'
-                  : mode === 'forgot'
-                    ? 'Enter the account, or the email you registered with. A one-hour reset link goes to its mailbox.'
-                    : mode === 'verify'
-                      ? 'Confirm the address on this account. The link works once and expires on its own.'
-                      : 'Choose a new password for this account. Every other signed-in device is signed out.'}
+                : mode === 'forgot'
+                  ? 'Enter the account, or the email you registered with. A one-hour reset link goes to its mailbox.'
+                  : mode === 'verify'
+                    ? 'Confirm the address on this account. The link works once and expires on its own.'
+                    : 'Choose a new password for this account. Every other signed-in device is signed out.'}
             </p>
 
             <form onSubmit={submit} className="mt-4 space-y-3">
@@ -534,7 +599,6 @@ export function CloudSync({ children }: { children: ReactNode }) {
                 <Field
                   label={mode === 'forgot' ? 'Account or email' : 'Account'}
                   htmlFor="cloud-account"
-                  hint={mode === 'register' ? 'An email address, or a short handle.' : undefined}
                 >
                   <Input
                     id="cloud-account"
@@ -545,24 +609,6 @@ export function CloudSync({ children }: { children: ReactNode }) {
                     onChange={(event) => setAccount(event.target.value)}
                     placeholder="accounts@yourfirm.in"
                     required
-                  />
-                </Field>
-              ) : null}
-
-              {mode === 'register' ? (
-                <Field
-                  label="Email for password reset (optional)"
-                  htmlFor="cloud-email"
-                  hint="Where a reset link is sent. Without one, only the account name can sign in."
-                >
-                  <Input
-                    id="cloud-email"
-                    name="cloud-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="you@yourfirm.in"
                   />
                 </Field>
               ) : null}
@@ -619,30 +665,24 @@ export function CloudSync({ children }: { children: ReactNode }) {
                 {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
                 {mode === 'signin'
                   ? 'Sign in'
-                  : mode === 'register'
-                    ? 'Create account'
-                    : mode === 'forgot'
-                      ? 'Email me a reset link'
-                      : mode === 'verify'
-                        ? 'Verify my email'
-                        : 'Save new password'}
+                  : mode === 'forgot'
+                    ? 'Email me a reset link'
+                    : mode === 'verify'
+                      ? 'Verify my email'
+                      : 'Save new password'}
               </Button>
             </form>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               {mode === 'signin' ? (
                 <span className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
+                  <a
+                    href="#/erp/signup"
+                    onClick={closeGate}
                     className="text-primary underline-offset-4 hover:underline"
-                    onClick={() => {
-                      setMode('register');
-                      setFormError(null);
-                      setNotice(null);
-                    }}
                   >
-                    New here? Create an account
-                  </button>
+                    New here? Create a free workspace
+                  </a>
                   <button
                     type="button"
                     className="text-primary underline-offset-4 hover:underline"
@@ -656,18 +696,6 @@ export function CloudSync({ children }: { children: ReactNode }) {
                     Forgot password?
                   </button>
                 </span>
-              ) : mode === 'register' ? (
-                <button
-                  type="button"
-                  className="text-primary underline-offset-4 hover:underline"
-                  onClick={() => {
-                    setMode('signin');
-                    setFormError(null);
-                    setNotice(null);
-                  }}
-                >
-                  Already registered? Sign in
-                </button>
               ) : (
                 <button
                   type="button"

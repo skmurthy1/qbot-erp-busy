@@ -17,6 +17,7 @@ import { navigate } from '@/lib/route';
 import { toTenDigitMobile } from '@/lib/validation';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { findClientByMobile } from '@/state/selectors';
+import { CloudLogin } from './CloudLogin';
 
 export function OtpLogin() {
   const state = useAppState();
@@ -110,16 +111,16 @@ export function OtpLogin() {
   const signInWithCredentials = () => {
     setError('');
     if (!loginId.trim()) {
-      setError('Enter the user ID shared by your CA firm.');
+      setError('Enter your email or user ID.');
       return;
     }
     if (!password) {
-      setError('Enter the password for this user ID.');
+      setError('Enter the password for this account.');
       return;
     }
     const account = findLoginAccount(state.clients, loginId);
     if (!account) {
-      setError('No account found for this user ID. Check the ID with your CA firm.');
+      setError('No account found for that email or user ID.');
       return;
     }
     if (!account.client.isActive) {
@@ -221,6 +222,10 @@ export function OtpLogin() {
     boxes.current[Math.min(clean.length, 6) - 1]?.focus();
   };
 
+  // On the deployed site the account itself is the only identity: one email, one
+  // password, one workspace. The local portal-ID form stays for the offline demo.
+  if (cloud) return <CloudLogin />;
+
   return (
     <PaperBackground>
       <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
@@ -245,8 +250,8 @@ export function OtpLogin() {
               Open the day book.
             </h1>
             <p className="mt-5 max-w-[42ch] text-base leading-relaxed text-muted-foreground">
-              Sign in with the registered mobile number. Vouchers post to the day book and
-              ledgers immediately, with CGST/SGST split on intra-state supply.
+              Sign in with your email or the registered mobile number. Vouchers post to the
+              day book and ledgers immediately, with CGST/SGST split on intra-state supply.
             </p>
             <dl className="mt-8 grid max-w-md grid-cols-3 divide-x divide-border border-y border-border">
               {[
@@ -263,9 +268,9 @@ export function OtpLogin() {
               ))}
             </dl>
             <p className="mt-6 rounded-sm border border-border bg-card/70 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-              sign in with the mobile number on the firm&apos;s account
+              sign in with the email you signed up with
               <br />
-              CA firms use their issued login id and password
+              or the mobile number on the account
             </p>
           </div>
 
@@ -291,8 +296,8 @@ export function OtpLogin() {
                   : stage === 'change'
                     ? 'The issued password opens the door once. After this it belongs to you.'
                     : demo
-                      ? 'Use the mobile OTP, or the user ID and password shared by your CA firm.'
-                      : 'Use the user ID and password shared by your CA firm.'}
+                      ? 'Use the mobile OTP, or the email or user ID and password for this workspace.'
+                      : 'Use the email you signed up with, or the user ID issued by your firm.'}
               </p>
 
               {stage === 'mobile' && demo ? (
@@ -377,15 +382,15 @@ export function OtpLogin() {
                     signInWithCredentials();
                   }}
                 >
-                  <Field label="User ID" htmlFor="login-user-id">
+                  <Field label="Email or user ID" htmlFor="login-user-id">
                     <Input
                       id="login-user-id"
                       autoFocus
                       autoComplete="username"
                       value={loginId}
-                      onChange={(event) => setLoginId(event.target.value.toUpperCase())}
-                      placeholder="e.g. KIRAN-TX"
-                      className="font-mono uppercase tracking-[0.08em]"
+                      onChange={(event) => setLoginId(event.target.value)}
+                      placeholder="you@business.in"
+                      className="font-mono"
                     />
                   </Field>
                   <Field label="Password" htmlFor="login-password">
@@ -395,7 +400,7 @@ export function OtpLogin() {
                       autoComplete="current-password"
                       value={password}
                       onChange={(event) => setPassword(event.target.value)}
-                      placeholder="Password shared by your CA firm"
+                      placeholder="Your password"
                     />
                   </Field>
 
@@ -412,13 +417,13 @@ export function OtpLogin() {
 
                   <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                      Your login id is issued by Nexora
+                      Signed up here? Use your email
                     </p>
                     <a
                       href="#/firm/login"
                       className="text-xs text-primary transition-colors hover:underline"
                     >
-                      CA firm login
+                      CA firm console
                     </a>
                   </div>
                 </form>
@@ -602,7 +607,7 @@ export function OtpLogin() {
             <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
               {demo
                 ? 'Demo authentication only. The OTP is fixed and data lives in this browser.'
-                : 'Credentials are issued by your CA firm. Contact support if you cannot sign in.'}
+                : 'Use the email and password you signed up with. Contact support if you cannot sign in.'}
             </p>
             <div className="mt-2 flex justify-center gap-4 text-[11px]">
               <a
@@ -615,7 +620,7 @@ export function OtpLogin() {
                 href="#/firm/login"
                 className="text-muted-foreground transition-colors hover:text-foreground"
               >
-                CA firm login
+                CA firm console
               </a>
             </div>
           </div>

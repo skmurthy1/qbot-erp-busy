@@ -159,7 +159,7 @@ describe('CA firm helpers', () => {
   it('finds client accounts by user ID or portal ID', () => {
     const clients = [
       client('a', { caFirmId: 'cf-test' }, [user('u1', 'KIRAN-TX')]),
-      client('b'),
+      client('b', { email: 'owner@business.in' }),
     ];
     const byUser = findLoginAccount(clients, 'kiran-tx');
     expect(byUser?.client.id).toBe('a');
@@ -168,6 +168,10 @@ describe('CA firm helpers', () => {
     const byPortal = findLoginAccount(clients, 'nx-b');
     expect(byPortal?.client.id).toBe('b');
     expect(byPortal?.user).toBeUndefined();
+
+    // A self-registered owner typed this address at sign-up, so it opens the same company.
+    const byEmail = findLoginAccount(clients, 'OWNER@BUSINESS.IN');
+    expect(byEmail?.client.id).toBe('b');
 
     expect(findLoginAccount(clients, 'missing')).toBeUndefined();
   });

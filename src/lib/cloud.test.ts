@@ -145,8 +145,9 @@ describe('account rules', () => {
     for (const area of ['erp', 'admin', 'firm', 'marketing']) expect(gatesArea(area)).toBe(true);
   });
 
-  it('lets the signup route render without the sign-in overlay', () => {
+  it('lets the signup and sign-in routes render without the sign-in overlay', () => {
     expect(gateForRoute('erp', 'signup')).toBe(false);
+    expect(gateForRoute('erp', 'login')).toBe(false);
     expect(gateForRoute('erp', 'dashboard')).toBe(true);
     expect(gateForRoute('firm', 'login')).toBe(true);
   });

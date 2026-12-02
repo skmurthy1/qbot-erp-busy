@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Eye, EyeOff, Dices } from 'lucide-react';
+import { ArrowRight, Check, Eye, EyeOff, Dices, LoaderCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { BrandLockup } from '@/components/brand/Logo';
 import { PaperBackground } from '@/components/layout/PaperBackground';
@@ -9,14 +9,16 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import type { BillingCycle, PlanTier } from '@/types/admin';
+import type { PersistedState } from '@/types/state';
 import { emptyDataset } from '@/lib/dataset';
-import { cloudActive } from '@/lib/cloud';
+import { cloudActive, cloudMessage } from '@/lib/cloud';
 import { formatINR } from '@/lib/money';
 import { navigate } from '@/lib/route';
 import { INDIAN_STATES } from '@/lib/states';
 import { isValidEmail, isValidGstin, toTenDigitMobile } from '@/lib/validation';
 import { credentialProblems, newCredentialSecret } from '@/lib/credentials';
 import { createTenantClient } from '@/services/adminService';
+import { cloudLogin, cloudPush, cloudRegister, cloudWorkspace } from '@/services/cloud';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useToday } from '@/state/useToday';
 
@@ -53,8 +55,10 @@ export function SignupForm() {
     state.plans[0].defaultCycle,
   );
   const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const cloudWorkspace = useMemo(
+  const cloud = useMemo(
     () =>
       typeof window !== 'undefined' &&
       cloudActive(
@@ -71,7 +75,7 @@ export function SignupForm() {
 
   const price = cycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
 
-  const submit = () => {
+  const submit = async () => {
     const next: Errors = {};
     if (!businessName.trim()) next.businessName = 'Business name is required.';
     if (!ownerName.trim()) next.ownerName = 'Owner name is required.';
@@ -79,7 +83,7 @@ export function SignupForm() {
     const ten = toTenDigitMobile(mobile);
     if (!ten) {
       next.mobile = 'Enter a valid 10-digit Indian mobile number.';
-    } else if (state.clients.some((client) => client.mobile === ten)) {
+    } else if (!cloud && state.clients.some((client) => client.mobile === ten)) {
       next.mobile = 'This mobile already has a workspace. Sign in instead.';
     }
 
@@ -88,30 +92,150 @@ export function SignupForm() {
       next.gstin = 'GSTIN must look like 27AABCS1429B1Z1.';
     }
     const passwordProblems = credentialProblems(portalPassword);
+    if (cloud && portalPassword.length < 12) {
+      passwordProblems.unshift('At least 12 characters for the cloud account.');
+    }
     if (passwordProblems.length > 0) {
       next.portalPassword = `Password needs ${passwordProblems.join(' ')}`;
     }
 
     setErrors(next);
+    setFormError('');
     if (Object.keys(next).length > 0 || !ten) return;
+
+    if (!cloud) {
+      const client = createTenantClient({
+        businessName,
+        ownerName,
+        mobile: ten,
+        email,
+        gstin,
+        stateCode,
+        plan,
+        billingCycle: cycle,
+        trialDays: state.trialDays,
+        existingClientCount: state.clients.length,
+        today,
+        portalPassword,
+      });
+
+      dispatch({ type: 'client/create', client, dataset: emptyDataset(today) });
+      dispatch({ type: 'erp/login', clientId: client.id, impersonatedByAdmin: false });
+      toast(`${client.businessName} created · trial started`, 'success');
+      navigate({ area: 'erp', erpScreen: 'dashboard' });
+      return;
+    }
+
+    // One form, one account: the email and password typed here become the cloud
+    // account and the portal credential, so the user never receives a second ID.
+    const account = email.trim().toLowerCase();
+    setBusy(true);
+    const registered = await cloudRegister(account, portalPassword, account);
+    if (!registered.ok) {
+      setBusy(false);
+      setFormError(cloudMessage(registered.error ?? 'unknown'));
+      return;
+    }
+
+    const login = await cloudLogin(account, portalPassword);
+    if (!login.ok) {
+      setBusy(false);
+      setFormError(
+        login.error === 'invalid_credentials'
+          ? 'An account already exists for this email with a different password. Sign in instead.'
+          : cloudMessage(login.error ?? 'unknown'),
+      );
+      return;
+    }
+
+    const remote = await cloudWorkspace();
+    if (!remote.ok && remote.error !== 'no_workspace') {
+      setBusy(false);
+      setFormError(cloudMessage(remote.error ?? 'unknown'));
+      return;
+    }
+
+    const existing = remote.ok && remote.data ? remote.data : null;
+    const alreadyThere = existing?.clients.find(
+      (entry) => (entry.email ?? '').trim().toLowerCase() === account,
+    );
+    if (alreadyThere && existing) {
+      dispatch({ type: 'state/replace', state: existing });
+      dispatch({ type: 'erp/login', clientId: alreadyThere.id, impersonatedByAdmin: false });
+      window.dispatchEvent(
+        new CustomEvent('nexora:cloud-session', {
+          detail: {
+            account,
+            version: remote.version,
+            savedAt: new Date().toISOString(),
+          },
+        }),
+      );
+      setBusy(false);
+      toast(`Signed in to ${alreadyThere.businessName}`, 'success');
+      navigate({ area: 'erp', erpScreen: 'dashboard' });
+      return;
+    }
+
+    // A brand-new account starts with just the company it registered, not the demo
+    // tenants that ship in the local build.
+    const base: PersistedState = existing ?? {
+      ...state,
+      clients: [],
+      caFirms: [],
+      companyGroups: [],
+      erpData: {},
+      erpSession: null,
+      adminSession: null,
+      caFirmSession: null,
+      impersonation: null,
+      invoices: [],
+      paymentMethods: [],
+      billingEvents: [],
+      tickets: [],
+      reminderLogs: [],
+    };
 
     const client = createTenantClient({
       businessName,
       ownerName,
       mobile: ten,
-      email,
+      email: account,
       gstin,
       stateCode,
       plan,
       billingCycle: cycle,
       trialDays: state.trialDays,
-      existingClientCount: state.clients.length,
+      existingClientCount: base.clients.length,
       today,
       portalPassword,
     });
+    const nextState: PersistedState = {
+      ...base,
+      clients: [...base.clients, client],
+      erpData: { ...base.erpData, [client.id]: emptyDataset(today) },
+      erpSession: { clientId: client.id, impersonatedByAdmin: false },
+    };
 
-    dispatch({ type: 'client/create', client, dataset: emptyDataset(today) });
-    dispatch({ type: 'erp/login', clientId: client.id, impersonatedByAdmin: false });
+    const pushed = await cloudPush(existing ? remote.version : 0, nextState);
+    if (!pushed.ok || !pushed.data) {
+      setBusy(false);
+      setFormError(cloudMessage(pushed.error ?? 'unknown'));
+      return;
+    }
+
+    dispatch({ type: 'state/replace', state: nextState });
+    window.dispatchEvent(
+      new CustomEvent('nexora:cloud-session', {
+        detail: {
+          account,
+          version: pushed.data.version,
+          savedAt: pushed.data.updatedAt,
+          welcome: true,
+        },
+      }),
+    );
+    setBusy(false);
     toast(`${client.businessName} created · trial started`, 'success');
     navigate({ area: 'erp', erpScreen: 'dashboard' });
   };
@@ -141,8 +265,8 @@ export function SignupForm() {
                 Start {state.trialDays} days on Nexora Books.
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {cloudWorkspace
-                  ? 'No card. Create the workspace here, then sign in to the cloud workspace to keep it on every device.'
+                {cloud
+                  ? 'No card. The email and password below become your sign-in — one account, on every device.'
                   : 'No card. A demo workspace is created immediately with local data.'}
               </p>
             </div>
@@ -151,7 +275,7 @@ export function SignupForm() {
               className="space-y-4 px-5 py-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                submit();
+                void submit();
               }}
             >
               <div className="grid gap-4 sm:grid-cols-2">
@@ -200,10 +324,14 @@ export function SignupForm() {
                   />
                 </Field>
                 <Field
-                  label="Portal password"
+                  label="Password"
                   htmlFor="signup-password"
                   error={errors.portalPassword}
-                  hint="8+ characters, upper and lower case and a digit. You can sign in with this or with an OTP."
+                  hint={
+                    cloud
+                      ? '12+ characters, upper and lower case and a digit. This is your sign-in password.'
+                      : '8+ characters, upper and lower case and a digit. You can sign in with this or with an OTP.'
+                  }
                   className="sm:col-span-2"
                 >
                   <div className="flex items-center gap-2">
@@ -214,7 +342,7 @@ export function SignupForm() {
                         autoComplete="new-password"
                         value={portalPassword}
                         onChange={(event) => setPortalPassword(event.target.value)}
-                        placeholder="Not your mobile OTP"
+                        placeholder="Choose a password"
                         className="pr-10 font-mono text-xs"
                       />
                       <button
@@ -306,15 +434,31 @@ export function SignupForm() {
                 </div>
               </div>
 
+              {formError ? (
+                <div
+                  role="alert"
+                  className="rounded-sm border border-brand-red/30 bg-brand-red/[0.05] px-3 py-2"
+                >
+                  <p className="text-xs text-brand-red">{formError}</p>
+                  <a
+                    href="#/erp/login"
+                    className="mt-1 inline-block text-xs text-primary hover:underline"
+                  >
+                    Sign in to an existing account →
+                  </a>
+                </div>
+              ) : null}
+
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                 <p className="text-xs text-muted-foreground">
                   {state.trialDays}-day trial, then{' '}
                   <span className="font-mono text-foreground">{formatINR(price)}</span> /{' '}
                   {cycle === 'yearly' ? 'year' : 'month'} on {plan.name}.
                 </p>
-                <Button type="submit">
-                  Create workspace
-                  <ArrowRight className="size-4" />
+                <Button type="submit" disabled={busy}>
+                  {busy ? <LoaderCircle className="size-4 animate-spin" /> : null}
+                  {busy ? 'Creating workspace…' : 'Create workspace'}
+                  {!busy ? <ArrowRight className="size-4" /> : null}
                 </Button>
               </div>
             </form>
@@ -340,11 +484,11 @@ export function SignupForm() {
               </ul>
               <div className="mt-4 border-t border-border pt-3">
                 <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
-                  Demo
+                  {cloud ? 'Account' : 'Demo'}
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  {cloudWorkspace
-                    ? 'This browser holds the workspace until you sign in to the cloud workspace. Nothing is sent before that.'
+                  {cloud
+                    ? 'The email and password are your account. The workspace is saved to it as soon as you continue.'
                     : 'Credentials and data stay in this browser. Nothing is sent to a server.'}
                 </p>
               </div>

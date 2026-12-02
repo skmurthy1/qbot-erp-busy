@@ -35,23 +35,13 @@ test('register a workspace, sign in, raise an invoice, and export it', async ({ 
   await page.getByLabel('Owner name').fill(data.ownerName);
   await page.getByLabel('Mobile').fill(data.mobile);
   await page.getByLabel('Email').fill(data.email);
-  await page.getByLabel('Portal password').fill(PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: /Create workspace/ }).click();
 
-  const gate = page.getByRole('dialog');
-  await expect(gate).toBeVisible();
-  await gate.getByRole('button', { name: 'New here? Create an account' }).click();
-  await gate.getByLabel('Account', { exact: true }).fill(data.cloudAccount);
-  await gate.getByLabel('Email for password reset (optional)').fill(data.email);
-  await gate.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await gate.getByRole('button', { name: 'Create account' }).click();
-  await expect(gate.getByRole('status')).toContainText('Account created');
-  // Registration is deliberately non-committal: the same 202 is returned for a new
-  // and an existing account, so the browser signs in explicitly with the password.
-  await gate.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await gate.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(gate).toBeHidden();
-  await expect(page.getByText(data.cloudAccount)).toBeVisible();
+  // One form creates the account and stores its first workspace; there is no second
+  // cloud sign-up gate and no portal ID to hunt for.
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+  await expect(page.getByText('Workspace ready')).toBeVisible();
   await expect(page.getByText(/Saved \d|Cloud copy active/)).toBeVisible({ timeout: 20_000 });
 
   await expect.poll(() => portalIdFor(page, data.businessName)).not.toBeNull();
@@ -59,8 +49,8 @@ test('register a workspace, sign in, raise an invoice, and export it', async ({ 
   expect(portalId).toMatch(/^NX-\d{4}$/);
 
   await page.getByRole('button', { name: 'Sign out' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Client sign in' })).toBeVisible();
-  await page.getByLabel('User ID').fill(portalId ?? '');
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await page.getByLabel('Email').fill(data.cloudAccount);
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
@@ -101,20 +91,23 @@ test('a password-reset request never reveals whether the account exists', async 
   const data = details();
   const resetAccount = `reset-${data.stamp}@example.in`;
 
-  await page.goto('/?cloud=1#/');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // The single registration form creates the account and the workspace in one step.
+  await page.goto('/?cloud=1#/erp/signup');
+  await page.getByLabel('Business name').fill(data.businessName);
+  await page.getByLabel('Owner name').fill(data.ownerName);
+  await page.getByLabel('Mobile').fill(data.mobile);
+  await page.getByLabel('Email').fill(resetAccount);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: /Create workspace/ }).click();
+  await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Sign out' }).first().click();
+  await page.getByRole('button', { name: 'Forgot password?' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'New here? Create an account' }).click();
-  await dialog.getByLabel('Account', { exact: true }).fill(resetAccount);
-  await dialog.getByLabel('Email for password reset (optional)').fill(resetAccount);
-  await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD);
-  await dialog.getByRole('button', { name: 'Create account' }).click();
-  await expect(dialog.getByRole('status')).toContainText('Account created');
 
   // The test server has no SMTP, so forgot-password is a uniform 503 worded the same
   // way for every account — still no way to learn whether an account exists.
-  await dialog.getByRole('button', { name: 'Forgot password?' }).click();
   await dialog.getByLabel('Account or email').fill(resetAccount);
   await dialog.getByRole('button', { name: 'Email me a reset link' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Password email is unavailable right now.');
