@@ -8,8 +8,11 @@ Thumbs.db
 .qoder/
 .env
 .env.*
+!.env.example
 *.tsbuildinfo
 coverage/
+playwright-report/
+test-results/
 
 # Local databases and run output
 *.db

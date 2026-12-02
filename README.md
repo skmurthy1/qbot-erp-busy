@@ -129,6 +129,7 @@ npm install
 npm run dev            # http://localhost:5173, local-only (no cloud, no server)
 npm run test           # 1200+ unit tests
 npm run typecheck
+npm run test:e2e       # Playwright: register, sign in, invoice, export, reset request
 npm run build          # dist/
 ```
 
@@ -151,6 +152,10 @@ The target is passed per run and never stored in the repository:
 SSH_TARGET=root@your-host ./deploy/ship-busy.sh
 SSH_TARGET=root@your-host ./deploy/ship-busy.sh --status
 ```
+
+The full runbook — Caddy capture and validation, health gate, rollback, SQLite
+backup/restore, smoke test and the Hostinger cutover — is in
+[docs/DEPLOY.md](docs/DEPLOY.md).
 
 `deploy/ship-busy.sh` builds the bundle, uploads a tarball, installs runtime
 dependencies, flips the `current` symlink, restarts pm2 and then polls
@@ -220,6 +225,11 @@ product decision — see the pull request notes.
 * `npm run test:server` — starts the real Node server on an ephemeral port against a
   temporary SQLite database and asserts that malformed URLs answer 400, an overlong URL
   answers 414, and the process keeps serving. Run `cd server && npm install` once first.
+* `npm run test:e2e` — builds the SPA, starts the production server with a disposable
+  SQLite database and `DEMO_MODE=0`, and drives headless Chromium through workspace
+  registration, sign-out/sign-in, a sales invoice, JSON export and the password-reset
+  request. Run `cd server && npm install` and `npx playwright install chromium` once
+  first.
 
 ## Scope
 
