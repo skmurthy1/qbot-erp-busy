@@ -12,6 +12,18 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/ },
+            { name: 'vendor', test: /node_modules[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   test: {
     environment: 'node',
     // `src/**`, not `src/lib/**`. The reducer's ITC and IMS decision rules (P-126 / P-128) are tested
