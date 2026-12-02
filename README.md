@@ -127,7 +127,7 @@ Browser ── SPA (React 19 + TypeScript, Vite) ── /api/* ── Node host 
 src/                 SPA — screens, accounting engines, libraries, tests
 server/              Node host + SQLite adapter + mailer + runtime copy of the router
 cloud/               canonical cloud router (functions/, test/, schema.sql)
-deploy/              pm2 ecosystem file and the ship script
+deploy/              bootstrap, Caddy template, env example, ship script, schema check
 public/              static files served with the app
 ```
 
@@ -155,34 +155,46 @@ Add `?cloud=1` to the URL to force the cloud panel on a development host.
 
 ## Deploying
 
-The target is passed per run and never stored in the repository:
+A fresh Ubuntu 24.04 VPS is provisioned with the idempotent bootstrap (Node 22, Caddy,
+pm2, ufw, `/srv/nexora` layout, log rotation and a daily SQLite backup):
 
 ```bash
-SSH_TARGET=root@your-host ./deploy/ship-busy.sh
-SSH_TARGET=root@your-host ./deploy/ship-busy.sh --status
+DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" \
+  sudo -E ./deploy/bootstrap-hostinger.sh
 ```
 
-The full runbook — Caddy capture and validation, health gate, rollback, SQLite
-backup/restore, smoke test and the Hostinger cutover — is in
-[docs/DEPLOY.md](docs/DEPLOY.md).
+Releases are shipped with the target passed per run and never stored in the repository:
+
+```bash
+SSH_TARGET=deploy@your-host APP_ROOT=/srv/nexora HEALTH_HOST=127.0.0.1 \
+  ./deploy/ship-busy.sh
+SSH_TARGET=deploy@your-host APP_ROOT=/srv/nexora HEALTH_HOST=127.0.0.1 \
+  ./deploy/ship-busy.sh --status
+```
+
+The full runbook — host provisioning, Caddy validation, health and schema gates,
+rollback, SQLite backup/restore, smoke test and the staged Oracle → Hostinger cutover —
+is in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 `deploy/ship-busy.sh` builds the bundle, uploads a tarball, installs runtime
-dependencies, flips the `current` symlink, restarts pm2 and then polls
-`http://172.17.0.1:$PORT/api/health` for up to 15 seconds. A non-200 is a **failed
-deploy**: the script restores the previous release, restarts it and exits non-zero. Set
+dependencies, flips the `current` symlink, restarts pm2, then polls
+`http://$HEALTH_HOST:$PORT/api/health` and runs `deploy/check-schema.mjs` against the
+database. A non-200 or a missing verification column is a **failed deploy**: the script
+restores the previous release, restarts it and exits non-zero. Set
 `HEALTH_URL=https://nexorasoftwares.space/api/health` to add an externally-visible check
-after the on-host gate passes. The database lives at `/root/nexora-busy/data`, outside
-`releases/`, and is backed up before each ship.
+after the on-host gate passes. The database lives outside `releases/` and is backed up
+before each ship.
 
 ### Edge configuration
 
-`deploy/Caddyfile` is a **template**, not the live configuration. It covers zstd/gzip
-compression, immutable caching for `/assets/*`, HSTS and security headers, a `www` →
-apex 301, `/api/*` proxying and an SPA fallback that never serves `index.html` for a
-missing asset.
+`deploy/Caddyfile` covers zstd/gzip compression, immutable caching for `/assets/*`, HSTS
+and security headers, a `www` → apex 301, `/api/*` proxying and an SPA fallback that
+never serves `index.html` for a missing asset. The bootstrap installs it at
+`/etc/caddy/Caddyfile` with `NEXORA_DOMAIN`, `NEXORA_ROOT=/srv/nexora/current` and
+`NEXORA_UPSTREAM=127.0.0.1:3301`.
 
-The production Caddyfile is not in this repository (Caddy runs in Docker on the Oracle
-host). Capture it before replacing anything:
+The Oracle host still runs Caddy in Docker, so its container file is the source of truth
+there. Capture it before replacing anything:
 
 ```bash
 ssh "$SSH_TARGET" 'docker ps --format "{{.Names}}" | grep -i caddy'
@@ -192,9 +204,10 @@ ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile'
 Validate with `caddy validate --config /etc/caddy/Caddyfile` and check the live page
 (console, network tab, CSP) before reloading.
 
-Secrets are read from `/root/nexora-busy/env.secrets` by `deploy/ecosystem.config.cjs`;
-the file is mode `600` and is not part of any release. It may also set `APP_ORIGINS` and
-`DEMO_MODE`.
+Secrets are read from `/srv/nexora/env.secrets` (`/root/nexora-busy/env.secrets` on the
+Oracle host) by `deploy/ecosystem.config.cjs`; the file is mode `600` and is not part of
+any release. Start from [`deploy/env.example`](deploy/env.example); it may also set
+`APP_ORIGINS` and `DEMO_MODE`.
 
 ## Demo mode
 
