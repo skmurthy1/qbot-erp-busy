@@ -32,6 +32,10 @@ function whereClause(filters) {
   for (const [key, op, value] of filters) {
     if (op === 'eq') parts.push(`${ident(key)} = ?`);
     else if (op === 'lt') parts.push(`${ident(key)} < ?`);
+    else if (op === 'is' && value === null) {
+      parts.push(`${ident(key)} IS NULL`);
+      continue;
+    } else if (op === 'is') parts.push(`${ident(key)} IS ?`);
     else throw new Error(`unsupported filter: ${op}`);
     params.push(value === undefined ? null : value);
   }
@@ -121,6 +125,10 @@ function builder(db, table, mode, payload) {
     },
     lt(key, value) {
       filters.push([key, 'lt', value]);
+      return chain;
+    },
+    is(key, value) {
+      filters.push([key, 'is', value]);
       return chain;
     },
     limit(count) {

@@ -18,7 +18,8 @@ CREATE TABLE app.users (
   password_salt text NOT NULL,
   password_hash text NOT NULL,
   password_iterations integer NOT NULL,
-  created_at timestamptz NOT NULL
+  created_at timestamptz NOT NULL,
+  email_verified_at timestamptz
 );
 
 CREATE TABLE app.sessions (
@@ -45,10 +46,24 @@ CREATE TABLE app.password_resets (
   token_digest text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES app.users (id),
   created_at timestamptz NOT NULL,
-  expires_at timestamptz NOT NULL
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz
 );
 
 CREATE INDEX password_resets_user_idx ON app.password_resets (user_id);
+
+-- Email verification links follow the reset-link pattern: only the digest of a
+-- single-use token is stored, and the row records the address it was sent to.
+CREATE TABLE app.email_verifications (
+  token_digest text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES app.users (id),
+  email text NOT NULL,
+  created_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz
+);
+
+CREATE INDEX email_verifications_user_idx ON app.email_verifications (user_id);
 
 CREATE TABLE app.workspaces (
   user_id uuid PRIMARY KEY REFERENCES app.users (id),

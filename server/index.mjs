@@ -1,13 +1,16 @@
 // Nexora Books — command-line entry for the self-hosted application.
 //
 // Configuration is environment only (see README):
-//   PORT, HOST, PUBLIC_DIR, DB_PATH, APP_ORIGINS, DEMO_MODE,
-//   NEXORA_SMTP_USER, NEXORA_SMTP_PASS
+//   PORT, HOST, PUBLIC_DIR, DB_PATH, APP_ORIGINS, DEMO_MODE, TRUST_PROXY,
+//   REQUIRE_EMAIL_VERIFICATION, NEXORA_SMTP_USER, NEXORA_SMTP_PASS
 import { createNexoraServer, DEFAULT_APP_ORIGINS, parseOrigins } from './app.mjs';
 
 const PORT = Number(process.env.PORT || 3300);
 const HOST = process.env.HOST || '172.17.0.1';
 const DEMO_MODE = /^(1|true|yes|on)$/i.test(process.env.DEMO_MODE || '');
+const REQUIRE_EMAIL_VERIFICATION = /^(1|true|yes|on)$/i.test(process.env.REQUIRE_EMAIL_VERIFICATION || '');
+// Caddy is the only intended peer; set TRUST_PROXY=0 to ignore forwarded headers.
+const TRUST_PROXY = !/^(0|false|no|off)$/i.test(process.env.TRUST_PROXY || '1');
 const APP_ORIGINS = parseOrigins(process.env.APP_ORIGINS || process.env.APP_ORIGIN || DEFAULT_APP_ORIGINS);
 
 const { server, close, dbPath, appOrigin } = createNexoraServer({
@@ -15,6 +18,8 @@ const { server, close, dbPath, appOrigin } = createNexoraServer({
   dbPath: process.env.DB_PATH || undefined,
   appOrigins: APP_ORIGINS,
   demoMode: DEMO_MODE,
+  requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
+  trustProxy: TRUST_PROXY,
 });
 
 server.listen(PORT, HOST, () => {

@@ -1,7 +1,7 @@
 // Credential-free fake database for local rehearsal only.
 // It mirrors the semantics the real adapter exposes: from().select()/insertIfAbsent()/
 // update()/delete() return chainable, awaitable builders, and order() takes a plain
-// column name. eq() and lt() compose, and lt() skips NULL the way SQL does.
+// column name. eq(), lt() and is() compose, and lt() skips NULL the way SQL does.
 // Write outcomes are steerable (one-shot): control.mode = 'reject' | 'drop';
 // control.dropTable = '<table>' makes only that table's next write "committed but the
 // response was lost"; control.rejectTable rejects a write that never committed.
@@ -36,6 +36,8 @@ export function createFakeDb(control = { mode: 'ok', dropTable: null, rejectTabl
       const list = rows(table);
       const match = (row) => filters.every(([key, op, value]) => {
         if (op === 'eq') return row[key] === value;
+        // SQL compares against NULL with IS, and a missing column is NULL here.
+        if (op === 'is') return value === null ? row[key] == null : row[key] === value;
         // SQL compares against NULL are never true, so a missing value never matches.
         if (op === 'lt') return row[key] != null && row[key] < value;
         return false;
@@ -87,6 +89,7 @@ export function createFakeDb(control = { mode: 'ok', dropTable: null, rejectTabl
     const chain = {
       eq(key, value) { filters.push([key, 'eq', value]); return chain; },
       lt(key, value) { filters.push([key, 'lt', value]); return chain; },
+      is(key, value) { filters.push([key, 'is', value]); return chain; },
       limit(count) { maxRows = count; return chain; },
       order(name) { orderBy = String(name); return chain; },
       select(names) { if (typeof names === 'string') columns = names; return chain; },

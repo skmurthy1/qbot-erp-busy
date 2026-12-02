@@ -43,6 +43,25 @@ export function applicationPath(request) {
 }
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const CLIENT_IP_MAX = 64;
+
+// The right-most forwarded entry is the one appended by the nearest proxy, so a
+// client-supplied X-Forwarded-For prefix cannot masquerade as somebody else. The
+// Node host passes an already-resolved address in ctx.clientIp, which takes
+// precedence; this fallback serves the platform Function and local tests.
+export function clientIp(request) {
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    const parts = forwarded.split(',');
+    for (let index = parts.length - 1; index >= 0; index -= 1) {
+      const candidate = parts[index].trim();
+      if (candidate) return candidate.slice(0, CLIENT_IP_MAX);
+    }
+  }
+  const real = request.headers.get('x-real-ip')?.trim();
+  if (real) return real.slice(0, CLIENT_IP_MAX);
+  return 'unknown';
+}
 
 // Unsafe methods must come from a configured origin — the second CSRF defence
 // alongside SameSite=Lax cookies. More than one origin is allowed because a site
