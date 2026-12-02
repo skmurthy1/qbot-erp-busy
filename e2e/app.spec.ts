@@ -45,6 +45,11 @@ test('register a workspace, sign in, raise an invoice, and export it', async ({ 
   await gate.getByLabel('Email for password reset (optional)').fill(data.email);
   await gate.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await gate.getByRole('button', { name: 'Create account' }).click();
+  await expect(gate.getByRole('status')).toContainText('Account created');
+  // Registration is deliberately non-committal: the same 202 is returned for a new
+  // and an existing account, so the browser signs in explicitly with the password.
+  await gate.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await gate.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(gate).toBeHidden();
   await expect(page.getByText(data.cloudAccount)).toBeVisible();
   await expect(page.getByText(/Saved \d|Cloud copy active/)).toBeVisible({ timeout: 20_000 });
@@ -105,24 +110,16 @@ test('a password-reset request never reveals whether the account exists', async 
   await dialog.getByLabel('Email for password reset (optional)').fill(resetAccount);
   await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await dialog.getByRole('button', { name: 'Create account' }).click();
-  await expect(dialog).toBeHidden();
-  await expect(page.getByText(resetAccount)).toBeVisible();
-  await expect(page.getByText(/Saved \d|Cloud copy active/)).toBeVisible({ timeout: 20_000 });
+  await expect(dialog.getByRole('status')).toContainText('Account created');
 
-  await page.getByRole('button', { name: 'Sign out' }).last().click();
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(dialog).toBeVisible();
+  // The test server has no SMTP, so forgot-password is a uniform 503 worded the same
+  // way for every account — still no way to learn whether an account exists.
   await dialog.getByRole('button', { name: 'Forgot password?' }).click();
   await dialog.getByLabel('Account or email').fill(resetAccount);
   await dialog.getByRole('button', { name: 'Email me a reset link' }).click();
-  await expect(dialog.getByRole('status')).toContainText(
-    'If that account has an email on file, a reset link is on its way.',
-  );
+  await expect(dialog.getByRole('alert')).toContainText('Password email is unavailable right now.');
 
   await dialog.getByLabel('Account or email').fill(`missing-${data.stamp}@example.in`);
   await dialog.getByRole('button', { name: 'Email me a reset link' }).click();
-  await expect(dialog.getByRole('status')).toContainText(
-    'If that account has an email on file, a reset link is on its way.',
-  );
+  await expect(dialog.getByRole('alert')).toContainText('Password email is unavailable right now.');
 });

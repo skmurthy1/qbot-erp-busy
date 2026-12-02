@@ -60,12 +60,21 @@ laptop screen.
 
 The cloud build has its own accounts — no third-party identity provider.
 
-* **Create an account** from the sign-in panel. Use an email address if you want password
-  recovery by mail; a short handle also works, but only an email can receive a reset link.
+* **Create an account** from the sign-in panel. Use an email address so the address can
+  be confirmed and so password recovery works; a short handle also works. Registration
+  answers identically whether or not the name is free and does not by itself sign you
+  in: sign in with the password you chose.
+* **Confirm your email** from the link in the verification mail. Verification is
+  recorded but not required to sign in unless `REQUIRE_EMAIL_VERIFICATION=1`; when it
+  is on, registration requires an email address and sign-in waits for confirmation.
 * **Forgot password?** — the panel's link emails a one-hour, single-use reset link. Opening
-  the link asks for a new password and signs out every other device.
-* Passwords are stored as PBKDF2-HMAC-SHA256 (600,000 iterations, per-user salt). The reset
-  link is stored only as its SHA-256 digest; the plain token exists only in the mail.
+  the link asks for a new password, revokes every other session, and issues one fresh
+  session for that browser. Without SMTP the endpoint answers `503 mail_unavailable`
+  for every account rather than pretending a message was sent.
+* Passwords are stored as PBKDF2-HMAC-SHA256 (600,000 iterations, per-user salt). Reset
+  and verification links are stored only as SHA-256 digests; the plain tokens exist only
+  in the mail. Both are consumed with an atomic `used_at` update, so concurrent clicks
+  cannot both succeed.
 
 Mail is sent from **skmurthy1@gmail.com** over Gmail SMTP (app password). The credentials
 live in the server environment only (`NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS`) — never in this
@@ -202,8 +211,8 @@ CA-firm and portal passwords) work **only** when demo mode is on.
 With demo mode off the seed still provides example companies, but their published
 passwords are rejected with a clear message, as are the fixed OTP and the default
 console PIN. A cloud account created in the sign-in panel gets its own random console
-PIN (`CloudSync` rolls one at registration). Real client/firm onboarding is the remaining
-product decision — see the pull request notes.
+PIN (`CloudSync` rolls one on the first sign-in that has no cloud copy yet). Real
+client/firm onboarding is the remaining product decision — see the pull request notes.
 
 ### Server environment
 
@@ -213,21 +222,25 @@ product decision — see the pull request notes.
 | `PUBLIC_DIR`, `DB_PATH` | Built SPA and SQLite file |
 | `APP_ORIGINS` | Comma-separated trusted write origins (apex and `www`) |
 | `DEMO_MODE` | `1` accepts the published sample credentials; default off |
-| `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS` | Gmail SMTP for password-reset mail |
+| `REQUIRE_EMAIL_VERIFICATION` | `1` blocks sign-in until the address is confirmed; default off |
+| `TRUST_PROXY` | `1` reads the right-most `X-Forwarded-For` hop behind Caddy; default on |
+| `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS` | Gmail SMTP for reset and verification mail |
 
 ## Tests
 
 * `npm run test` — 67 Vitest files, 1200+ assertions over the accounting engines, GST
   maths, WhatsApp link building, cloud state machine and storage migration.
 * `node --test cloud/test/check.mjs` (or `npm run test:cloud`) — the cloud router against
-  an in-memory database: registration, login limits, origin checks, workspace versioning,
-  password reset, retention sweep, `/api/config`.
+  a fake database: non-enumerating registration, per-account and per-IP limits, origin
+  checks, workspace versioning, email verification, single-use reset (including a
+  concurrency race), retention sweep, `/api/config`.
 * `npm run test:server` — starts the real Node server on an ephemeral port against a
-  temporary SQLite database and asserts that malformed URLs answer 400, an overlong URL
-  answers 414, and the process keeps serving. Run `cd server && npm install` once first.
+  temporary SQLite database and checks malformed URLs, static caching, the non-committal
+  registration, the per-IP key, verification/reset single use and the SMTP-unconfigured
+  503. Run `cd server && npm install` once first.
 * `npm run test:e2e` — builds the SPA, starts the production server with a disposable
   SQLite database and `DEMO_MODE=0`, and drives headless Chromium through workspace
-  registration, sign-out/sign-in, a sales invoice, JSON export and the password-reset
+  registration, explicit sign-in, a sales invoice, JSON export and the password-reset
   request. Run `cd server && npm install` and `npx playwright install chromium` once
   first.
 

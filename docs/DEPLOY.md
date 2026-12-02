@@ -22,7 +22,14 @@ npm run build
 
 On the host, `/root/nexora-busy/env.secrets` must exist with mode `600`. It carries the
 runtime keys from [`.env.example`](../.env.example): `PORT`, `HOST`, `PUBLIC_DIR`,
-`DB_PATH`, `APP_ORIGINS`, `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS` and `DEMO_MODE`.
+`DB_PATH`, `APP_ORIGINS`, `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS`, `DEMO_MODE`,
+`TRUST_PROXY` and `REQUIRE_EMAIL_VERIFICATION`.
+
+`REQUIRE_EMAIL_VERIFICATION=1` blocks sign-in until the address is confirmed. Keep it
+at `0` until SMTP is proven to deliver: registration would otherwise create accounts
+whose confirmation mail never arrives. `TRUST_PROXY=1` is correct behind Caddy; per-IP
+auth limits read the right-most `X-Forwarded-For` hop. Set it to `0` only if the Node
+listener is reachable directly, so a caller cannot choose its own address.
 
 `VITE_MARKETING_STUDIO` is read by Vite at build time, not by the Node process. Set it in
 the shell that runs `npm run build`/the ship script; a copy in `env.secrets` does not
@@ -232,8 +239,9 @@ single-writer move: one host owns the SQLite database at a time.
 - [ ] Run `BASE_URL=https://nexorasoftwares.space ./scripts/smoke.sh`.
 - [ ] Sign up, sign out, sign in, create a voucher, export JSON, and request a password
       reset on the public host.
-- [ ] Confirm reset mail arrives. Without `NEXORA_SMTP_PASS`, the request still answers
-      the same way but no mail is sent — this is expected but should be decided explicitly.
+- [ ] Confirm reset mail arrives. Without `NEXORA_SMTP_PASS`, forgot-password answers
+      `503 mail_unavailable` for every account and logs `smtp_not_configured`; this is
+      expected and must be decided explicitly before launch.
 - [ ] Watch pm2 logs and `/api/health` for at least one PM2 restart cycle.
 - [ ] Only after the new host is healthy, stop pm2 on Oracle so there is one writer.
 - [ ] Raise DNS TTL back after the cutover is stable.
@@ -251,7 +259,7 @@ there is no automatic merge.
 npm run build
 npm ci --prefix server
 PORT=3300 HOST=127.0.0.1 DB_PATH=./data/app.db PUBLIC_DIR=./dist \
-APP_ORIGINS=http://127.0.0.1:3300 DEMO_MODE=0 node server/index.mjs
+APP_ORIGINS=http://127.0.0.1:3300 DEMO_MODE=0 TRUST_PROXY=0 node server/index.mjs
 
 # browser suite (builds first; starts its own temp SQLite server)
 npm run test:e2e
