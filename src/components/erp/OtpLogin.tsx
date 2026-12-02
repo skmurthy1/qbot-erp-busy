@@ -11,7 +11,8 @@ import { cn } from '@/lib/cn';
 import { DEMO_OTP } from '@/lib/constants';
 import { cloudActive } from '@/lib/cloud';
 import { credentialOpens, findLoginAccount, type LoginAccount } from '@/lib/cafirm';
-import { credentialProblems } from '@/lib/credentials';
+import { credentialProblems, isSeededCredential } from '@/lib/credentials';
+import { isDemoMode } from '@/lib/demo';
 import { navigate } from '@/lib/route';
 import { toTenDigitMobile } from '@/lib/validation';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
@@ -22,7 +23,9 @@ export function OtpLogin() {
   const dispatch = useAppDispatch();
   const { toast } = useToast();
 
-  const [method, setMethod] = useState<'otp' | 'password'>('otp');
+  const [method, setMethod] = useState<'otp' | 'password'>(() =>
+    isDemoMode() ? 'otp' : 'password',
+  );
   const [mobile, setMobile] = useState('');
   const [stage, setStage] = useState<'mobile' | 'otp' | 'change'>('mobile');
   // J-3 — the account that just proved the issued password, held here so the change form can write
@@ -40,6 +43,7 @@ export function OtpLogin() {
 
   const target = targetId ? state.clients.find((client) => client.id === targetId) : undefined;
   const cloud = cloudActive(window.location.hostname, new URLSearchParams(window.location.search).get('cloud'));
+  const demo = isDemoMode();
 
   useEffect(() => {
     if (stage !== 'otp' || resendIn <= 0) return;
@@ -125,6 +129,13 @@ export function OtpLogin() {
     // J-3 — the stored value is a digest, so the typed password is compared by verifyCredential
     // inside credentialOpens. There is no longer a string to be equal to.
     const record = account.user ? account.user : account.client.credentials;
+    const accountLoginId = account.user?.loginId ?? account.client.credentials.portalId;
+    if (!isDemoMode() && isSeededCredential(record, accountLoginId)) {
+      setError(
+        'This is a seeded demo login and is disabled on this deployment. Ask your CA firm to issue a real password.',
+      );
+      return;
+    }
     if (!credentialOpens(record, password)) {
       setError('Incorrect password for this user ID.');
       setPassword('');
@@ -163,14 +174,18 @@ export function OtpLogin() {
   };
 
   const verify = (code: string) => {
-    if (code === DEMO_OTP) {
+    if (isDemoMode() && code === DEMO_OTP) {
       if (!target) return;
       dispatch({ type: 'erp/login', clientId: target.id, impersonatedByAdmin: false });
       navigate({ area: 'erp', erpScreen: 'dashboard' });
       toast(`Signed in to ${target.businessName}`, 'success');
       return;
     }
-    setError('That OTP is not valid. Request a fresh code.');
+    setError(
+      isDemoMode()
+        ? 'That OTP is not valid. Request a fresh code.'
+        : 'One-time passcodes are not configured on this deployment. Sign in with the user ID and password issued by your CA firm.',
+    );
     setDigits(['', '', '', '', '', '']);
     boxes.current[0]?.focus();
   };
@@ -224,7 +239,7 @@ export function OtpLogin() {
         <div className="grid flex-1 items-center gap-10 pb-16 lg:grid-cols-[1.05fr_0.95fr]">
           <div className="ledger-margin relative hidden pl-9 lg:block">
             <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
-              Client ERP · demo workspace
+              Client ERP{demo ? ' · demo workspace' : ''}
             </p>
             <h1 className="mt-4 max-w-[14ch] font-serif text-5xl leading-[1.03] tracking-[-0.025em]">
               Open the day book.
@@ -275,10 +290,12 @@ export function OtpLogin() {
                   ? `Sent to +91 ${target?.mobile ?? mobile} · ${target?.businessName ?? ''}`
                   : stage === 'change'
                     ? 'The issued password opens the door once. After this it belongs to you.'
-                    : 'Use the mobile OTP, or the user ID and password shared by your CA firm.'}
+                    : demo
+                      ? 'Use the mobile OTP, or the user ID and password shared by your CA firm.'
+                      : 'Use the user ID and password shared by your CA firm.'}
               </p>
 
-              {stage === 'mobile' ? (
+              {stage === 'mobile' && demo ? (
                 <SegmentedControl
                   ariaLabel="Sign-in method"
                   className="mt-4"
@@ -295,7 +312,7 @@ export function OtpLogin() {
               ) : null}
 
               {stage === 'mobile' ? (
-                method === 'otp' ? (
+                demo && method === 'otp' ? (
                 <form
                   className="mt-4 space-y-4"
                   onSubmit={(event) => {
@@ -512,18 +529,20 @@ export function OtpLogin() {
 
                   <div className="rounded-sm border border-border bg-muted/50 px-3 py-2">
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                      Enter the 6-digit code
+                      {demo ? 'Enter the 6-digit code' : 'One-time passcodes are not configured here'}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDigits(DEMO_OTP.split(''));
-                        setError('');
-                      }}
-                      className="mt-1 text-xs text-primary hover:underline"
-                    >
-                      Autofill code
-                    </button>
+                    {demo ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDigits(DEMO_OTP.split(''));
+                          setError('');
+                        }}
+                        className="mt-1 text-xs text-primary hover:underline"
+                      >
+                        Autofill code
+                      </button>
+                    ) : null}
                   </div>
 
                   {error ? (
@@ -553,6 +572,12 @@ export function OtpLogin() {
                       type="button"
                       disabled={resendIn > 0}
                       onClick={() => {
+                        if (!demo) {
+                          setError(
+                            'One-time passcodes are not configured on this deployment. Sign in with the user ID and password issued by your CA firm.',
+                          );
+                          return;
+                        }
                         setDigits(['', '', '', '', '', '']);
                         setError('');
                         setResendIn(30);
@@ -575,7 +600,9 @@ export function OtpLogin() {
             </div>
 
             <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
-              Demo authentication only. The OTP is fixed and data lives in this browser.
+              {demo
+                ? 'Demo authentication only. The OTP is fixed and data lives in this browser.'
+                : 'Credentials are issued by your CA firm. Contact support if you cannot sign in.'}
             </p>
             <div className="mt-2 flex justify-center gap-4 text-[11px]">
               <a

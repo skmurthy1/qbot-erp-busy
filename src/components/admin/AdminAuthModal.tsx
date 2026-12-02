@@ -7,9 +7,15 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
-import { verifyCredential } from '@/lib/credentials';
+import { DEMO_PIN } from '@/lib/constants';
+import { sealConsolePin, verifyCredential } from '@/lib/credentials';
+import { isDemoMode } from '@/lib/demo';
 import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
+
+// The digest a fresh installation carries. Demo mode is the only deployment that may
+// open the console with that published PIN.
+const DEMO_CONSOLE_DIGEST = sealConsolePin(DEMO_PIN).adminPinDigest;
 
 interface AdminAuthModalProps {
   open: boolean;
@@ -53,6 +59,14 @@ export function AdminAuthModal({
     if (cooldown > 0) return;
     if (!/^\d{4}$/.test(pin)) {
       setError('Enter the 4-digit admin PIN.');
+      return;
+    }
+
+    if (!isDemoMode() && (state.settings.adminPinDigest === DEMO_CONSOLE_DIGEST || pin === DEMO_PIN)) {
+      setPin('');
+      setError(
+        'The shared demo console PIN is disabled on this deployment. Use the PIN issued to your account.',
+      );
       return;
     }
 

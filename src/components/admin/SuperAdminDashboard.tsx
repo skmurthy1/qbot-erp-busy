@@ -22,6 +22,7 @@ import { KpiCard } from '@/components/ui/KpiCard';
 import { useToast } from '@/components/ui/Toast';
 import type { AdminTab } from '@/lib/route';
 import { cn } from '@/lib/cn';
+import { MARKETING_STUDIO_ENABLED } from '@/lib/features';
 import { sealConsolePin, verifyCredential } from '@/lib/credentials';
 import { formatCountdown, isAdminSessionLive } from '@/lib/session';
 import { formatINR } from '@/lib/money';
@@ -231,13 +232,15 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
             <RotateCcw className="size-3.5" />
             Reset demo data
           </Button>
-          <a
-            href="#/marketing/overview"
-            className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Megaphone className="size-3.5" />
-            Marketing studio
-          </a>
+          {MARKETING_STUDIO_ENABLED && (
+            <a
+              href="#/marketing/overview"
+              className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <Megaphone className="size-3.5" />
+              Marketing studio
+            </a>
+          )}
           <a
             href="#/"
             className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"

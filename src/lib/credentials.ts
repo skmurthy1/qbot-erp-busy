@@ -159,6 +159,22 @@ export function seededCredential(secret: string, loginId: string): CredentialRec
   return sealCredential(secret, { salt: stableSalt(loginId), at: `${SEED_CREDENTIAL_DATE}T00:00:00.000Z` });
 }
 
+/**
+ * True when a stored digest is one `seededCredential` produced for this login id.
+ * Seeded records are published sample access; a deployment with demo mode off must not
+ * accept them, while a password the holder has since changed (random salt) still works.
+ */
+export function isSeededCredential(
+  record: { passwordDigest?: string } | null | undefined,
+  loginId: string,
+): boolean {
+  const digest = existingDigest(record);
+  if (!digest) return false;
+  const parts = digest.split('$');
+  if (parts.length !== 4) return false;
+  return parts[2] === stableSalt(loginId);
+}
+
 /** Fixed date so a rebuilt seed digests identically on every machine. */
 export const SEED_CREDENTIAL_DATE = '2026-04-01';
 

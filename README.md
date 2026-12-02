@@ -5,8 +5,19 @@ invoicing, day book, ledgers, inventory, returns, payroll and management reports
 browser application, with a real database, real logins and email-delivered password
 recovery behind it.
 
-* **Live now:** <https://busy.189-72-183-121.sslip.io> (self-hosted on a VPS)
-* **Production name:** <https://nexorasoftwares.space> (DNS being pointed at the same VPS)
+* **Production name:** <https://nexorasoftwares.space>
+* **Deploy target:** not stored in this repository — set `SSH_TARGET` when shipping
+  (see [Deploying](#deploying)).
+
+Observed infrastructure at the time of writing (context only, **not** configuration):
+
+| Host | Address | State |
+| --- | --- | --- |
+| Oracle Cloud | `129.225.90.149` | Currently answers `nexorasoftwares.space` |
+| Hostinger VPS | `189.72.183.121` | Provisioned, but not running this app |
+
+Check DNS (`dig +short nexorasoftwares.space`), the host's `pm2 describe nexora-busy`
+and the live certificate before treating either address as current.
 
 ---
 
@@ -93,10 +104,11 @@ Browser ── SPA (React 19 + TypeScript, Vite) ── /api/* ── Node host 
   login limiter, PBKDF2 password derivation, digest-only sessions in a `__Host-` cookie,
   and a versioned per-account workspace document. The same files also run as a Qoder
   Function.
-* **Host**: `server/index.mjs` serves `dist/` and mounts the router at `/api`, backed by
-  SQLite through a small PostgREST-style adapter (`server/cloud-db.mjs`). One Node process
-  behind Caddy; pm2 keeps it alive. `server/cloud/` is a verbatim copy of
-  `cloud/functions/` because the release tarball ships only `server/`.
+* **Host**: `server/index.mjs` reads the environment and starts `server/app.mjs`, which
+  serves `dist/` and mounts the router at `/api`, backed by SQLite through a small
+  PostgREST-style adapter (`server/cloud-db.mjs`). One Node process behind Caddy; pm2
+  keeps it alive. `server/cloud/` is a verbatim copy of `cloud/functions/` because the
+  release tarball ships only `server/`.
 * **Database**: SQLite file outside the release directory, so a deploy never touches the
   books. Schema: `server/schema.sql`.
 
@@ -133,20 +145,81 @@ Add `?cloud=1` to the URL to force the cloud panel on a development host.
 
 ## Deploying
 
-`deploy/ship-busy.sh` builds the bundle, uploads a tarball, installs runtime dependencies,
-flips the `current` symlink, restarts pm2 and checks `/healthz`. The database lives at
-`/root/nexora-busy/data`, outside `releases/`, and is backed up before each ship.
+The target is passed per run and never stored in the repository:
 
-Secrets are read from `/root/nexora-busy/env.secrets` by `deploy/ecosystem.config.cjs`; the
-file is mode `600` and is not part of any release.
+```bash
+SSH_TARGET=root@your-host ./deploy/ship-busy.sh
+SSH_TARGET=root@your-host ./deploy/ship-busy.sh --status
+```
+
+`deploy/ship-busy.sh` builds the bundle, uploads a tarball, installs runtime
+dependencies, flips the `current` symlink, restarts pm2 and then polls
+`http://172.17.0.1:$PORT/api/health` for up to 15 seconds. A non-200 is a **failed
+deploy**: the script restores the previous release, restarts it and exits non-zero. Set
+`HEALTH_URL=https://nexorasoftwares.space/api/health` to add an externally-visible check
+after the on-host gate passes. The database lives at `/root/nexora-busy/data`, outside
+`releases/`, and is backed up before each ship.
+
+### Edge configuration
+
+`deploy/Caddyfile` is a **template**, not the live configuration. It covers zstd/gzip
+compression, immutable caching for `/assets/*`, HSTS and security headers, a `www` →
+apex 301, `/api/*` proxying and an SPA fallback that never serves `index.html` for a
+missing asset.
+
+The production Caddyfile is not in this repository (Caddy runs in Docker on the Oracle
+host). Capture it before replacing anything:
+
+```bash
+ssh "$SSH_TARGET" 'docker ps --format "{{.Names}}" | grep -i caddy'
+ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile'
+```
+
+Validate with `caddy validate --config /etc/caddy/Caddyfile` and check the live page
+(console, network tab, CSP) before reloading.
+
+Secrets are read from `/root/nexora-busy/env.secrets` by `deploy/ecosystem.config.cjs`;
+the file is mode `600` and is not part of any release. It may also set `APP_ORIGINS` and
+`DEMO_MODE`.
+
+## Demo mode
+
+The published sample credentials (the fixed ERP OTP, the shared console PIN, the seeded
+CA-firm and portal passwords) work **only** when demo mode is on.
+
+* `vite dev` is demo mode.
+* A production build is **off** by default. The browser asks `GET /api/config` before
+  the first render; the server reports `{ "demoMode": false }` unless `DEMO_MODE=1` (or
+  `true`/`yes`/`on`) is set in the environment.
+* Turning demo mode on logs a loud `!!! DEMO MODE ENABLED` warning at startup. Never set
+  it on a public host.
+
+With demo mode off the seed still provides example companies, but their published
+passwords are rejected with a clear message, as are the fixed OTP and the default
+console PIN. A cloud account created in the sign-in panel gets its own random console
+PIN (`CloudSync` rolls one at registration). Real client/firm onboarding is the remaining
+product decision — see the pull request notes.
+
+### Server environment
+
+| Variable | Meaning |
+| --- | --- |
+| `PORT`, `HOST` | Listener (default `3300`, `172.17.0.1`) |
+| `PUBLIC_DIR`, `DB_PATH` | Built SPA and SQLite file |
+| `APP_ORIGINS` | Comma-separated trusted write origins (apex and `www`) |
+| `DEMO_MODE` | `1` accepts the published sample credentials; default off |
+| `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS` | Gmail SMTP for password-reset mail |
 
 ## Tests
 
 * `npm run test` — 67 Vitest files, 1200+ assertions over the accounting engines, GST
   maths, WhatsApp link building, cloud state machine and storage migration.
-* `node --test cloud/test/check.mjs` — the cloud router against an in-memory database:
-  registration, login limits, origin checks, workspace versioning, password reset,
-  retention sweep.
+* `node --test cloud/test/check.mjs` (or `npm run test:cloud`) — the cloud router against
+  an in-memory database: registration, login limits, origin checks, workspace versioning,
+  password reset, retention sweep, `/api/config`.
+* `npm run test:server` — starts the real Node server on an ephemeral port against a
+  temporary SQLite database and asserts that malformed URLs answer 400, an overlong URL
+  answers 414, and the process keeps serving. Run `cd server && npm install` once first.
 
 ## Scope
 

@@ -234,12 +234,17 @@ async function resetPassword(db, request) {
   return json({ ok: true });
 }
 
-async function route(db, request, { sendMail, origins }) {
+async function route(db, request, { sendMail, origins, demoMode }) {
   requireTrustedOrigin(request, origins);
   const path = applicationPath(request);
 
   if (path === '/api/health' && request.method === 'GET') {
     return json({ ok: true, service: 'nexora-books-cloud', release: 1 });
+  }
+  // The browser must know whether the shared demo credentials are accepted. This is
+  // not a secret: it only says which sign-in methods the deployment has configured.
+  if (path === '/api/config' && request.method === 'GET') {
+    return json({ demoMode: Boolean(demoMode) });
   }
   if (path === '/api/register' && request.method === 'POST') return register(db, request);
   if (path === '/api/login' && request.method === 'POST') return login(db, request);
@@ -274,7 +279,7 @@ async function route(db, request, { sendMail, origins }) {
   }
 
   const known = [
-    '/api/health', '/api/register', '/api/login', '/api/logout', '/api/me', '/api/workspace',
+    '/api/health', '/api/config', '/api/register', '/api/login', '/api/logout', '/api/me', '/api/workspace',
     '/api/password/forgot', '/api/password/reset',
   ];
   if (known.includes(path)) throw new AppError('method_not_allowed', 405);
@@ -283,12 +288,12 @@ async function route(db, request, { sendMail, origins }) {
 
 // Dependency injection exists for local tests and for the Node host; nothing here
 // falls back to a platform identity.
-export function createApplication({ db, sendMail = async () => {}, publicOrigins = [PUBLIC_ORIGIN] }) {
+export function createApplication({ db, sendMail = async () => {}, publicOrigins = [PUBLIC_ORIGIN], demoMode = false }) {
   const origins = Array.isArray(publicOrigins) ? publicOrigins : [publicOrigins];
   return async function handle(ctx) {
     const request = ctx.request;
     try {
-      return await route(db, request, { sendMail, origins });
+      return await route(db, request, { sendMail, origins, demoMode });
     } catch (error) {
       if (error instanceof SessionRequired) return unauthorized(error.state);
       if (error instanceof AppError) {

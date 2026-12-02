@@ -6,6 +6,7 @@ import { CaFirmPortal } from '@/components/firm/CaFirmPortal';
 import { FrontendLandingPage } from '@/components/landing/FrontendLandingPage';
 import { MarketingStudio } from '@/components/marketing/MarketingStudio';
 import { ToastProvider } from '@/components/ui/Toast';
+import { MARKETING_STUDIO_ENABLED } from '@/lib/features';
 import { navigate, type Route } from '@/lib/route';
 import { isAdminSessionLive } from '@/lib/session';
 import { useAppState } from '@/state/AppStateProvider';
@@ -41,7 +42,9 @@ export function App() {
       {route.area === 'erp' ? <ErpPortal route={route} /> : null}
       {route.area === 'admin' ? <AdminArea route={route} /> : null}
       {route.area === 'firm' ? <CaFirmPortal route={route} /> : null}
-      {route.area === 'marketing' ? <MarketingStudio route={route} /> : null}
+      {MARKETING_STUDIO_ENABLED && route.area === 'marketing' ? (
+        <MarketingStudio route={route} />
+      ) : null}
     </ToastProvider>
   );
 }

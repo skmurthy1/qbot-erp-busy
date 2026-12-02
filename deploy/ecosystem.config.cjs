@@ -36,11 +36,13 @@ module.exports = {
         HOST: '172.17.0.1',
         DB_PATH: `${APP_ROOT}/data/nexora-books.db`,
         PUBLIC_DIR: `${APP_ROOT}/current/dist`,
-        APP_ORIGINS: [
-          'https://nexorasoftwares.space',
-          'https://www.nexorasoftwares.space',
-          'https://busy.189-72-183-121.sslip.io',
-        ].join(','),
+        // Set APP_ORIGINS in env.secrets (comma-separated) when the public hostnames
+        // change. No deployment address is baked in here.
+        APP_ORIGINS: process.env.APP_ORIGINS
+          || 'https://nexorasoftwares.space,https://www.nexorasoftwares.space',
+        // Demo mode is off unless env.secrets explicitly turns it on. The fixed OTP,
+        // console PIN and seeded credentials are rejected while it is off.
+        DEMO_MODE: '0',
         ...readSecrets(ENV_FILE),
       },
     },

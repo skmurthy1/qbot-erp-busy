@@ -1,12 +1,17 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import calendarCsv from '../../../marketing/content-calendar.csv?raw';
 import { parseCsv } from './csv';
 import { parseCalendarCsv, postsToCalendarCsv } from './calendar';
 import { istToIso } from './schedule';
 
 const NOW = '2026-11-17T00:00:00.000Z';
+const CALENDAR_FILE = fileURLToPath(
+  new URL('../../../marketing/content-calendar.csv', import.meta.url),
+);
+const calendarCsv = existsSync(CALENDAR_FILE) ? readFileSync(CALENDAR_FILE, 'utf8') : '';
 
-describe('the 90-day seed calendar', () => {
+describe.skipIf(!calendarCsv)('the 90-day seed calendar', () => {
   const parsed = parseCalendarCsv(calendarCsv, NOW, { prefix: 'post-seed', source: 'seed' });
 
   it('imports every data row without errors', () => {

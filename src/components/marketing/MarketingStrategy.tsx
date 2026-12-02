@@ -117,15 +117,24 @@ const PILLAR_CARDS = [
 
 export default function MarketingStrategy() {
   const { state, dispatch } = useMarketing();
-  const [docId, setDocId] = useState(DOCS[0].id);
+  const [docId, setDocId] = useState(DOCS[0]?.id ?? '');
   const [railTab, setRailTab] = useState<'documents' | 'sections' | 'blockers'>('documents');
   const contentRef = useRef<HTMLDivElement>(null);
 
   const doc = DOCS.find((item) => item.id === docId) ?? DOCS[0];
-  const headings = useMemo(() => extractHeadings(doc.body), [doc.body]);
+  const headings = useMemo(() => extractHeadings(doc?.body ?? ''), [doc?.body]);
   const openBlockers = state.blockers.filter((blocker) => !blocker.done).length;
   const hardRules = CLAIM_RULES.filter((rule) => rule.severity === 'hard');
   const softRules = CLAIM_RULES.filter((rule) => rule.severity === 'soft');
+
+  if (!doc) {
+    return (
+      <p className="rounded-sm border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+        The strategy library is not bundled in this build. Add the launch-kit files under
+        marketing/ and enable VITE_MARKETING_STUDIO to load it.
+      </p>
+    );
+  }
 
   const jump = (id: string) => {
     const element = document.getElementById(id);
