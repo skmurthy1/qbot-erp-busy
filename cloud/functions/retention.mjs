@@ -11,6 +11,7 @@
 const iso = (ms) => new Date(ms).toISOString();
 
 export const SESSION_REVOKED_GRACE_MS = 24 * 60 * 60 * 1000;
+export const LINK_REVOKED_GRACE_MS = 24 * 60 * 60 * 1000;
 export const LIMITER_RETENTION_MS = 24 * 60 * 60 * 1000;
 export const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -46,6 +47,26 @@ export async function sweep(db, now = Date.now()) {
       table: 'auth_limiter',
       reason: 'stale window',
       ok: await settled(db.from('auth_limiter').delete().lt('window_started_at', iso(now - LIMITER_RETENTION_MS))),
+    },
+    {
+      table: 'password_resets',
+      reason: 'expired link',
+      ok: await settled(db.from('password_resets').delete().lt('expires_at', iso(now))),
+    },
+    {
+      table: 'password_resets',
+      reason: 'spent link',
+      ok: await settled(db.from('password_resets').delete().lt('used_at', iso(now - LINK_REVOKED_GRACE_MS))),
+    },
+    {
+      table: 'email_verifications',
+      reason: 'expired link',
+      ok: await settled(db.from('email_verifications').delete().lt('expires_at', iso(now))),
+    },
+    {
+      table: 'email_verifications',
+      reason: 'spent link',
+      ok: await settled(db.from('email_verifications').delete().lt('used_at', iso(now - LINK_REVOKED_GRACE_MS))),
     },
   ];
 

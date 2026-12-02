@@ -4,6 +4,8 @@
 import { AppError, rows } from './http.mjs';
 
 export const SESSION_COOKIE = '__Host-app_auth.session';
+// A session is valid for twelve hours from issue. Password reset revokes every
+// session for the account and issues exactly one replacement token.
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const TOKEN_BYTES = 32;
 const MAX_COOKIE_HEADER = 8192;

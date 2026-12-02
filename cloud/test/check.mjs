@@ -1,12 +1,14 @@
 // Local rehearsal for the deployed Function. Runs the real router against the fake
-// database: accounts, sessions, origin checks, limiter, and the versioned workspace
-// document. Node only — no cloud credentials, no network.
+// database: accounts, sessions, origin checks, limiter, email verification, password
+// reset, and the versioned workspace document. Node only — no cloud credentials, no
+// network.
 //
 //   node --test test/check.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApplication } from '../functions/router.mjs';
 import { PUBLIC_ORIGIN } from '../functions/http.mjs';
+import { LIMITS } from '../functions/limiter.mjs';
 import { createFakeDb } from './fake-db.mjs';
 import { resetSweepClock } from '../functions/retention.mjs';
 import { sha256Hex } from '../functions/sessions.mjs';
@@ -17,8 +19,9 @@ const ALT = 'SecondDevice2026!';
 
 const handle = (db) => createApplication({ db });
 
-async function callWith(app, path, { method = 'GET', body, cookie, origin = PUBLIC_ORIGIN } = {}) {
+async function callWith(app, path, { method = 'GET', body, cookie, origin = PUBLIC_ORIGIN, ip } = {}) {
   const headers = { origin };
+  if (ip) headers['x-forwarded-for'] = ip;
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (cookie) headers.cookie = cookie;
   const request = new Request(`${PUBLIC_ORIGIN}/functions/v1/app${path}`, {
@@ -39,6 +42,26 @@ const sessionCookieOf = (response) => {
   assert.ok(raw, 'expected a session cookie');
   return raw.split(';')[0];
 };
+
+const registerBody = (account, password = PASSWORD, email) =>
+  (email === undefined ? { account, password } : { account, password, email });
+
+async function register(app, account = ACCOUNT, password = PASSWORD, email) {
+  return callWith(app, '/api/register', { method: 'POST', body: registerBody(account, password, email) });
+}
+
+async function signIn(app, account = ACCOUNT, password = PASSWORD, options = {}) {
+  return callWith(app, '/api/login', { method: 'POST', body: { account, password }, ...options });
+}
+
+/** Registration no longer signs in; every test that needs a session proves the password. */
+async function newSession(app, account = ACCOUNT, password = PASSWORD, email) {
+  const created = await register(app, account, password, email);
+  assert.equal(created.status, 202);
+  const login = await signIn(app, account, password);
+  assert.equal(login.status, 200, 'registration is followed by an explicit sign-in');
+  return sessionCookieOf(login);
+}
 
 const workspace = (name = 'Sharma Electronics') => ({
   schemaVersion: 9,
@@ -68,15 +91,18 @@ test('health is anonymous', async () => {
   assert.equal(result.body.service, 'nexora-books-cloud');
 });
 
-test('config reports demo mode and defaults it off', async () => {
+test('config reports demo mode and verification, and defaults both off', async () => {
   const db = createFakeDb();
   const off = await call(db, '/api/config');
   assert.equal(off.status, 200);
-  assert.deepEqual(off.body, { demoMode: false });
+  assert.deepEqual(off.body, { demoMode: false, requireEmailVerification: false });
 
   const on = await callWith(createApplication({ db, demoMode: true }), '/api/config');
   assert.equal(on.status, 200);
-  assert.deepEqual(on.body, { demoMode: true });
+  assert.deepEqual(on.body, { demoMode: true, requireEmailVerification: false });
+
+  const verify = await callWith(createApplication({ db, requireEmailVerification: true }), '/api/config');
+  assert.deepEqual(verify.body, { demoMode: false, requireEmailVerification: true });
 });
 
 test('unknown routes 404 and known routes reject the wrong method', async () => {
@@ -95,29 +121,39 @@ test('registration refuses weak accounts and passwords', async () => {
   assert.deepEqual(db.dump('users'), []);
 });
 
-test('register then me then duplicate register', async () => {
+test('registration never reveals whether an account already exists', async () => {
   const db = createFakeDb();
   const first = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT.toUpperCase(), password: PASSWORD } });
-  assert.equal(first.status, 201);
-  assert.equal(first.body.user.account, ACCOUNT, 'accounts are canonicalised to lower case');
-  const cookie = sessionCookieOf(first);
-
-  const me = await call(db, '/api/me', { cookie });
-  assert.equal(me.status, 200);
-  assert.equal(me.body.user.account, ACCOUNT);
+  assert.equal(first.status, 202);
+  assert.deepEqual(first.body, { ok: true, verificationRequired: false });
+  assert.equal(first.headers.get('set-cookie'), null, 'registration alone issues no session');
+  assert.equal(db.dump('users')[0].username, ACCOUNT, 'accounts are canonicalised to lower case');
 
   const again = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: ALT } });
-  assert.equal(again.status, 409);
-  assert.equal(again.body.error, 'account_taken');
+  assert.equal(again.status, 202);
+  assert.deepEqual(again.body, first.body, 'the reply is identical for a taken account');
+  assert.equal(again.headers.get('set-cookie'), null);
+
+  // The second attempt must not have changed the first password.
+  assert.equal((await signIn(handle(db), ACCOUNT, PASSWORD)).status, 200);
+  assert.equal((await signIn(handle(db), ACCOUNT, ALT)).status, 401);
 
   const stored = db.dump('users')[0];
   assert.ok(stored.password_hash && !JSON.stringify(stored).includes(PASSWORD), 'no plaintext password is stored');
   assert.notEqual(stored.password_hash, PASSWORD);
 });
 
+test('register then me', async () => {
+  const db = createFakeDb();
+  const cookie = await newSession(handle(db));
+  const me = await call(db, '/api/me', { cookie });
+  assert.equal(me.status, 200);
+  assert.equal(me.body.user.account, ACCOUNT);
+});
+
 test('login distinguishes bad credentials but never reveals account existence', async () => {
   const db = createFakeDb();
-  await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
+  await register(handle(db));
 
   const wrong = await call(db, '/api/login', { method: 'POST', body: { account: ACCOUNT, password: ALT } });
   assert.equal(wrong.status, 401);
@@ -134,7 +170,7 @@ test('login distinguishes bad credentials but never reveals account existence', 
 
 test('the login window caps at ten attempts and answers 429', async () => {
   const db = createFakeDb();
-  await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
+  await register(handle(db));
   let last;
   for (let attempt = 0; attempt < 10; attempt += 1) {
     last = await call(db, '/api/login', { method: 'POST', body: { account: ACCOUNT, password: ALT } });
@@ -144,6 +180,52 @@ test('the login window caps at ten attempts and answers 429', async () => {
   assert.equal(blocked.status, 429);
   assert.equal(blocked.body.error, 'rate_limited');
   assert.ok(Number(blocked.headers.get('retry-after')) > 0, 'a retry window is advertised');
+});
+
+test('one IP cannot register unbounded accounts', async () => {
+  const db = createFakeDb();
+  const ip = '203.0.113.10';
+  for (let index = 0; index < LIMITS.registerIp.maxAttempts; index += 1) {
+    const created = await callWith(handle(db), '/api/register', {
+      method: 'POST', ip, body: { account: `firm-${index}`, password: PASSWORD },
+    });
+    assert.equal(created.status, 202, `registration ${index + 1} from the first IP`);
+  }
+  assert.ok(db.dump('auth_limiter').some((row) => row.key === `registerIp:${ip}`), 'the address window is real');
+  const blocked = await callWith(handle(db), '/api/register', {
+    method: 'POST', ip, body: { account: 'firm-over', password: PASSWORD },
+  });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.body.error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+
+  const elsewhere = await callWith(handle(db), '/api/register', {
+    method: 'POST', ip: '203.0.113.11', body: { account: 'firm-elsewhere', password: PASSWORD },
+  });
+  assert.equal(elsewhere.status, 202, 'another address is not affected');
+});
+
+test('one IP cannot spend the login budget across many accounts', async () => {
+  const db = createFakeDb();
+  const ip = '203.0.113.20';
+  const now = Date.now();
+  await db.from('auth_limiter').insertIfAbsent({
+    key: `loginIp:${ip}`,
+    window_started_at: new Date(now).toISOString(),
+    attempt_count: LIMITS.loginIp.maxAttempts,
+  }, {});
+
+  const blocked = await callWith(handle(db), '/api/login', {
+    method: 'POST', ip, body: { account: 'nobody-a@nowhere.in', password: ALT },
+  });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.body.error, 'rate_limited');
+  assert.ok(Number(blocked.headers.get('retry-after')) > 0);
+
+  const elsewhere = await callWith(handle(db), '/api/login', {
+    method: 'POST', ip: '203.0.113.21', body: { account: 'nobody-b@nowhere.in', password: ALT },
+  });
+  assert.equal(elsewhere.status, 401, 'a different address still reaches the credential check');
 });
 
 test('protected routes need a session and a stale cookie is cleared', async () => {
@@ -160,8 +242,7 @@ test('protected routes need a session and a stale cookie is cleared', async () =
 
 test('logout revokes the session server-side', async () => {
   const db = createFakeDb();
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  const cookie = sessionCookieOf(registered);
+  const cookie = await newSession(handle(db));
   assert.equal((await call(db, '/api/me', { cookie })).status, 200);
   const out = await call(db, '/api/logout', { method: 'POST', cookie });
   assert.equal(out.status, 200);
@@ -171,10 +252,20 @@ test('logout revokes the session server-side', async () => {
   assert.equal(db.dump('sessions')[0].revoked_at !== null, true);
 });
 
+test('an expired session no longer authenticates', async () => {
+  const db = createFakeDb();
+  const cookie = await newSession(handle(db));
+  const digest = await sha256Hex(cookie.split('=')[1]);
+  await db.from('sessions')
+    .update({ expires_at: new Date(Date.now() - 60_000).toISOString() })
+    .eq('token_digest', digest)
+    .select('token_digest');
+  assert.equal((await call(db, '/api/me', { cookie })).status, 401);
+});
+
 test('a workspace is created once, read back, and updated by version', async () => {
   const db = createFakeDb();
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  const cookie = sessionCookieOf(registered);
+  const cookie = await newSession(handle(db));
 
   assert.equal((await call(db, '/api/workspace', { cookie })).status, 404, 'no cloud copy yet');
 
@@ -202,18 +293,17 @@ test('a workspace is created once, read back, and updated by version', async () 
 
 test('second accounts cannot reach another account workspace', async () => {
   const db = createFakeDb();
-  const owner = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  await call(db, '/api/workspace', { method: 'PUT', cookie: sessionCookieOf(owner), body: { baseVersion: 0, doc: workspace() } });
+  const owner = await newSession(handle(db));
+  await call(db, '/api/workspace', { method: 'PUT', cookie: owner, body: { baseVersion: 0, doc: workspace() } });
 
-  const other = await call(db, '/api/register', { method: 'POST', body: { account: 'second@firm.in', password: ALT } });
-  const peek = await call(db, '/api/workspace', { cookie: sessionCookieOf(other) });
+  const other = await newSession(handle(db), 'second@firm.in', ALT);
+  const peek = await call(db, '/api/workspace', { cookie: other });
   assert.equal(peek.status, 404, 'ownership is the session, not a guessable id');
 });
 
 test('the document is validated before it is stored', async () => {
   const db = createFakeDb();
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  const cookie = sessionCookieOf(registered);
+  const cookie = await newSession(handle(db));
 
   const noVersion = await call(db, '/api/workspace', { method: 'PUT', cookie, body: { baseVersion: 0, doc: { clients: [] } } });
   assert.equal(noVersion.body.error, 'invalid_document');
@@ -226,8 +316,7 @@ test('the document is validated before it is stored', async () => {
 
 test('an oversized document is refused by streamed bytes', async () => {
   const db = createFakeDb();
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  const cookie = sessionCookieOf(registered);
+  const cookie = await newSession(handle(db));
   const padded = workspace();
   padded.erpData.cli_1.narration = 'x'.repeat(2 * 1024 * 1024);
   const result = await call(db, '/api/workspace', { method: 'PUT', cookie, body: { baseVersion: 0, doc: padded } });
@@ -237,8 +326,7 @@ test('an oversized document is refused by streamed bytes', async () => {
 
 test('writes from another origin are forbidden', async () => {
   const db = createFakeDb();
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  const cookie = sessionCookieOf(registered);
+  const cookie = await newSession(handle(db));
   const forged = await call(db, '/api/workspace', {
     method: 'PUT', cookie, origin: 'https://evil.example', body: { baseVersion: 0, doc: workspace() },
   });
@@ -259,8 +347,7 @@ test('non-JSON content types are rejected', async () => {
 
 test('a lost create response is not replayed blindly', async () => {
   const db = createFakeDb({ mode: 'ok', dropTable: 'workspaces', rejectTable: null, writes: [] });
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  const cookie = sessionCookieOf(registered);
+  const cookie = await newSession(handle(db));
   const lost = await call(db, '/api/workspace', { method: 'PUT', cookie, body: { baseVersion: 0, doc: workspace() } });
   assert.equal(lost.status, 503, 'the Function refuses to claim a result it cannot see');
   const read = await call(db, '/api/workspace', { cookie });
@@ -283,7 +370,7 @@ const freshControl = () => ({ mode: 'ok', dropTable: null, rejectTable: null, wr
 test('a successful sign-in clears rows that can no longer be used', async () => {
   const control = freshControl();
   const db = createFakeDb(control);
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
+  await register(handle(db));
 
   const now = Date.now();
   await seed(db, 'sessions', [
@@ -297,7 +384,7 @@ test('a successful sign-in clears rows that can no longer be used', async () => 
   ]);
 
   resetSweepClock();
-  const signedIn = await call(db, '/api/login', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
+  const signedIn = await signIn(handle(db), ACCOUNT, PASSWORD);
   assert.equal(signedIn.status, 200);
 
   const kept = db.dump('sessions').map((row) => row.token_digest);
@@ -321,73 +408,175 @@ test('retention is throttled rather than paid for on every request', async () =>
   const control = freshControl();
   const db = createFakeDb(control);
   resetSweepClock();
-  await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
+  await register(handle(db));
   const afterFirst = control.deletes.length;
-  assert.ok(afterFirst > 0, 'the first sign-in sweeps');
+  assert.equal(afterFirst, 0, 'registration does not sweep');
 
-  await call(db, '/api/login', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  const wrong = await call(db, '/api/login', { method: 'POST', body: { account: ACCOUNT, password: ALT } });
+  await signIn(handle(db));
+  const afterLogin = control.deletes.length;
+  assert.ok(afterLogin > 0, 'the first sign-in sweeps');
+
+  const wrong = await signIn(handle(db), ACCOUNT, ALT);
   assert.equal(wrong.status, 401, 'a wrong password is still answered normally');
-  assert.equal(control.deletes.length, afterFirst, 'traffic inside the interval issues no further deletes');
+  assert.equal(control.deletes.length, afterLogin, 'traffic inside the interval issues no further deletes');
 });
 
 test('a refused delete cannot break a working password', async () => {
   const control = { ...freshControl(), rejectDeletes: true };
   const db = createFakeDb(control);
   resetSweepClock();
-  const registered = await call(db, '/api/register', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
-  assert.equal(registered.status, 201);
+  await register(handle(db));
   resetSweepClock();
-  const signedIn = await call(db, '/api/login', { method: 'POST', body: { account: ACCOUNT, password: PASSWORD } });
+  const signedIn = await signIn(handle(db), ACCOUNT, PASSWORD);
   assert.equal(signedIn.status, 200, 'housekeeping failure is not surfaced as an auth error');
   assert.ok(signedIn.headers.get('set-cookie'));
   const read = await call(db, '/api/me', { cookie: sessionCookieOf(signedIn) });
   assert.equal(read.status, 200);
 });
 
-// --- password reset ---------------------------------------------------------------
-// The reset link is emailed, so the tests watch what would have been sent and pull the
-// token out of the link, exactly as a user would from their inbox.
-const mailApp = (db, sent) => createApplication({ db, sendMail: async (message) => { sent.push(message); } });
+// --- email verification ------------------------------------------------------------
+const mailApp = (db, sent, extra = {}) => createApplication({
+  db,
+  sendMail: async (message) => { sent.push(message); },
+  ...extra,
+});
 
-const tokenFrom = (message) => {
-  const match = String(message?.link ?? '').match(/[?&]reset=([A-Za-z0-9_-]{43})\b/);
-  assert.ok(match, 'the mail carries a well-formed reset link');
+const mailOf = (sent, kind) => sent.filter((message) => message.kind === kind);
+
+const tokenFrom = (message, kind = 'reset') => {
+  const match = String(message?.link ?? '').match(new RegExp(`[?&]${kind}=([A-Za-z0-9_-]{43})\\b`));
+  assert.ok(match, `the mail carries a well-formed ${kind} link`);
   return match[1];
 };
 
+test('registration mails a single-use verification token', async () => {
+  const db = createFakeDb();
+  const sent = [];
+  const app = mailApp(db, sent);
+  const created = await register(app, 'owner', PASSWORD, 'owner@firm.in');
+  assert.equal(created.status, 202);
+
+  const mails = mailOf(sent, 'verify');
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].to, 'owner@firm.in');
+  const token = tokenFrom(mails[0], 'verify');
+  assert.equal(db.dump('users')[0].email_verified_at, null);
+
+  const verified = await callWith(app, '/api/verify/email', { method: 'POST', body: { token } });
+  assert.equal(verified.status, 200);
+  assert.equal(verified.body.ok, true);
+  assert.notEqual(db.dump('users')[0].email_verified_at, null);
+
+  const replay = await callWith(app, '/api/verify/email', { method: 'POST', body: { token } });
+  assert.equal(replay.status, 400);
+  assert.equal(replay.body.error, 'invalid_token', 'a verification link is single-use');
+});
+
+test('an expired verification token is refused', async () => {
+  const db = createFakeDb();
+  const sent = [];
+  const app = mailApp(db, sent);
+  await register(app, 'owner', PASSWORD, 'owner@firm.in');
+  const token = tokenFrom(mailOf(sent, 'verify')[0], 'verify');
+
+  await db.from('email_verifications')
+    .update({ expires_at: new Date(Date.now() - 60_000).toISOString() })
+    .eq('token_digest', db.dump('email_verifications')[0].token_digest)
+    .select('token_digest');
+
+  const expired = await callWith(app, '/api/verify/email', { method: 'POST', body: { token } });
+  assert.equal(expired.status, 400);
+  assert.equal(expired.body.error, 'invalid_token');
+  assert.equal(db.dump('users')[0].email_verified_at, null);
+});
+
+test('verification can be enforced without blocking the default signup', async () => {
+  const db = createFakeDb();
+  const sent = [];
+  const app = mailApp(db, sent, { requireEmailVerification: true });
+
+  const noEmail = await callWith(app, '/api/register', { method: 'POST', body: { account: 'handle-only', password: PASSWORD } });
+  assert.equal(noEmail.status, 400);
+  assert.equal(noEmail.body.error, 'email_required');
+
+  const created = await register(app, 'owner', PASSWORD, 'owner@firm.in');
+  assert.equal(created.status, 202);
+  assert.deepEqual(created.body, { ok: true, verificationRequired: true });
+
+  const blocked = await signIn(app, 'owner', PASSWORD);
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.body.error, 'email_unverified');
+
+  const token = tokenFrom(mailOf(sent, 'verify')[0], 'verify');
+  assert.equal((await callWith(app, '/api/verify/email', { method: 'POST', body: { token } })).status, 200);
+  assert.equal((await signIn(app, 'owner', PASSWORD)).status, 200);
+});
+
+test('resending a verification link answers the same for unknown accounts', async () => {
+  const db = createFakeDb();
+  const sent = [];
+  const app = mailApp(db, sent);
+  await register(app, 'owner', PASSWORD, 'owner@firm.in');
+  const before = mailOf(sent, 'verify').length;
+
+  const unknown = await callWith(app, '/api/verify/resend', { method: 'POST', body: { account: 'nobody@firm.in' } });
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(unknown.body, { ok: true });
+  assert.equal(mailOf(sent, 'verify').length, before, 'no mail for an unknown account');
+
+  const known = await callWith(app, '/api/verify/resend', { method: 'POST', body: { account: 'owner' } });
+  assert.equal(known.status, 200);
+  assert.deepEqual(known.body, { ok: true });
+  assert.equal(mailOf(sent, 'verify').length, before + 1);
+  tokenFrom(mailOf(sent, 'verify').at(-1), 'verify');
+});
+
+// --- password reset ---------------------------------------------------------------
 test('a reset request answers the same whether or not the account exists', async () => {
   const db = createFakeDb();
   const sent = [];
   const app = mailApp(db, sent);
-  await callWith(app, '/api/register', { method: 'POST', body: { account: 'owner', password: PASSWORD, email: 'owner@firm.in' } });
+  await register(app, 'owner', PASSWORD, 'owner@firm.in');
 
   const unknown = await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'nobody@firm.in' } });
   assert.equal(unknown.status, 200);
   assert.deepEqual(unknown.body, { ok: true });
-  assert.equal(sent.length, 0, 'no mail for an account that does not exist');
+  assert.equal(mailOf(sent, 'reset').length, 0, 'no mail for an account that does not exist');
 
   const known = await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'owner' } });
   assert.equal(known.status, 200);
   assert.deepEqual(known.body, { ok: true }, 'the reply is identical');
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].to, 'owner@firm.in', 'a handle account uses its recovery address');
-  tokenFrom(sent[0]);
+  assert.equal(mailOf(sent, 'reset').length, 1);
+  assert.equal(mailOf(sent, 'reset')[0].to, 'owner@firm.in', 'a handle account uses its recovery address');
+  tokenFrom(mailOf(sent, 'reset')[0]);
 
   const byAddress = await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'OWNER@FIRM.IN' } });
   assert.equal(byAddress.status, 200);
-  assert.equal(sent.length, 2, 'the recovery address also finds the account');
+  assert.equal(mailOf(sent, 'reset').length, 2, 'the recovery address also finds the account');
 });
 
-test('the reset link sets a new password, revokes sessions and works once', async () => {
+test('forgot-password answers 503 for every account when mail is not configured', async () => {
+  const db = createFakeDb();
+  const app = handle(db);
+  await register(app, 'owner', PASSWORD, 'owner@firm.in');
+
+  for (const account of ['owner', 'nobody@firm.in']) {
+    const result = await callWith(app, '/api/password/forgot', { method: 'POST', body: { account } });
+    assert.equal(result.status, 503, account);
+    assert.equal(result.body.error, 'mail_unavailable');
+    assert.equal(result.headers.get('set-cookie'), null, 'nothing is set');
+  }
+  assert.equal(db.dump('password_resets').length, 0, 'no dead link is stored');
+});
+
+test('the reset link sets a new password, revokes old sessions and rotates the cookie', async () => {
   const db = createFakeDb();
   const sent = [];
   const app = mailApp(db, sent);
-  const registered = await callWith(app, '/api/register', { method: 'POST', body: { account: 'owner', password: PASSWORD, email: 'owner@firm.in' } });
-  const cookie = sessionCookieOf(registered);
+  const oldCookie = await newSession(app, 'owner', PASSWORD, 'owner@firm.in');
 
   await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'owner' } });
-  const token = tokenFrom(sent[0]);
+  const token = tokenFrom(mailOf(sent, 'reset')[0]);
 
   const weak = await callWith(app, '/api/password/reset', { method: 'POST', body: { token, password: 'short1' } });
   assert.equal(weak.status, 400);
@@ -395,24 +584,55 @@ test('the reset link sets a new password, revokes sessions and works once', asyn
 
   const reset = await callWith(app, '/api/password/reset', { method: 'POST', body: { token, password: ALT } });
   assert.equal(reset.status, 200);
-  assert.deepEqual(reset.body, { ok: true });
+  assert.equal(reset.body.ok, true);
+  assert.equal(reset.body.user.account, 'owner');
+  const freshCookie = sessionCookieOf(reset);
+  assert.notEqual(freshCookie, oldCookie, 'the session token is rotated');
 
-  assert.equal((await callWith(app, '/api/me', { cookie })).status, 401, 'the old session is gone');
-  assert.equal((await callWith(app, '/api/login', { method: 'POST', body: { account: 'owner', password: PASSWORD } })).status, 401);
-  assert.equal((await callWith(app, '/api/login', { method: 'POST', body: { account: 'owner', password: ALT } })).status, 200);
+  assert.equal((await callWith(app, '/api/me', { cookie: oldCookie })).status, 401, 'the old session is gone');
+  assert.equal((await callWith(app, '/api/me', { cookie: freshCookie })).status, 200, 'the reset browser is signed in');
+  assert.equal((await signIn(app, 'owner', PASSWORD)).status, 401);
+  assert.equal((await signIn(app, 'owner', ALT)).status, 200);
 
   const again = await callWith(app, '/api/password/reset', { method: 'POST', body: { token, password: PASSWORD } });
   assert.equal(again.status, 400);
   assert.equal(again.body.error, 'invalid_token', 'a link is single-use');
 });
 
+test('only one of two concurrent resets can spend the token', async () => {
+  const db = createFakeDb();
+  const sent = [];
+  const app = mailApp(db, sent);
+  const oldCookie = await newSession(app, 'owner', PASSWORD, 'owner@firm.in');
+  await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'owner' } });
+  const token = tokenFrom(mailOf(sent, 'reset')[0]);
+
+  const [first, second] = await Promise.all([
+    callWith(app, '/api/password/reset', { method: 'POST', body: { token, password: ALT } }),
+    callWith(app, '/api/password/reset', { method: 'POST', body: { token, password: 'Concurrent2026!' } }),
+  ]);
+  const statuses = [first.status, second.status].sort();
+  assert.deepEqual(statuses, [200, 400], 'exactly one writer wins');
+  const winner = first.status === 200 ? first : second;
+  const loser = first.status === 200 ? second : first;
+  assert.equal(loser.body.error, 'invalid_token');
+
+  assert.equal((await callWith(app, '/api/me', { cookie: oldCookie })).status, 401);
+  assert.equal((await callWith(app, '/api/me', { cookie: sessionCookieOf(winner) })).status, 200);
+
+  const winnerPassword = first.status === 200 ? ALT : 'Concurrent2026!';
+  const loserPassword = first.status === 200 ? 'Concurrent2026!' : ALT;
+  assert.equal((await signIn(app, 'owner', winnerPassword)).status, 200);
+  assert.equal((await signIn(app, 'owner', loserPassword)).status, 401, 'the losing request changed nothing');
+});
+
 test('an expired or unknown reset token is refused without touching the password', async () => {
   const db = createFakeDb();
   const sent = [];
   const app = mailApp(db, sent);
-  await callWith(app, '/api/register', { method: 'POST', body: { account: 'owner', password: PASSWORD, email: 'owner@firm.in' } });
+  await register(app, 'owner', PASSWORD, 'owner@firm.in');
   await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'owner' } });
-  const token = tokenFrom(sent[0]);
+  const token = tokenFrom(mailOf(sent, 'reset')[0]);
 
   const row = db.dump('password_resets')[0];
   await db.from('password_resets')
@@ -428,20 +648,42 @@ test('an expired or unknown reset token is refused without touching the password
   const unknown = await callWith(app, '/api/password/reset', { method: 'POST', body: { token: 'A'.repeat(43), password: ALT } });
   assert.equal(unknown.status, 400);
   assert.equal(unknown.body.error, 'invalid_token');
-  assert.equal((await callWith(app, '/api/login', { method: 'POST', body: { account: 'owner', password: PASSWORD } })).status, 200);
+  assert.equal((await signIn(app, 'owner', PASSWORD)).status, 200);
 });
 
 test('reset requests are rate limited per account', async () => {
   const db = createFakeDb();
   const sent = [];
   const app = mailApp(db, sent);
-  await callWith(app, '/api/register', { method: 'POST', body: { account: 'owner', password: PASSWORD, email: 'owner@firm.in' } });
+  await register(app, 'owner', PASSWORD, 'owner@firm.in');
   for (let attempt = 0; attempt < 5; attempt += 1) {
     assert.equal((await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'owner' } })).status, 200);
   }
   const blocked = await callWith(app, '/api/password/forgot', { method: 'POST', body: { account: 'owner' } });
   assert.equal(blocked.status, 429);
   assert.equal(blocked.body.error, 'rate_limited');
+});
+
+test('reset requests are also limited per IP across accounts', async () => {
+  const db = createFakeDb();
+  const sent = [];
+  const app = mailApp(db, sent);
+  const ip = '203.0.113.30';
+  const now = Date.now();
+  await db.from('auth_limiter').insertIfAbsent({
+    key: `resetIp:${ip}`,
+    window_started_at: new Date(now).toISOString(),
+    attempt_count: LIMITS.resetIp.maxAttempts,
+  }, {});
+
+  const blocked = await callWith(app, '/api/password/forgot', { method: 'POST', ip, body: { account: 'nobody@firm.in' } });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.body.error, 'rate_limited');
+
+  const elsewhere = await callWith(app, '/api/password/forgot', {
+    method: 'POST', ip: '203.0.113.31', body: { account: 'nobody@firm.in' },
+  });
+  assert.equal(elsewhere.status, 200);
 });
 
 test('the same router answers on the self-hosted /api prefix', async () => {

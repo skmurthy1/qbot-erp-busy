@@ -11,7 +11,12 @@
 import { createSiteContext, createDatabaseClient, errorResponse } from './_qoder/backend.mjs';
 import { createApplication } from './router.mjs';
 
-const handle = createApplication({ db: createDatabaseClient() });
+const handle = createApplication({
+  db: createDatabaseClient(),
+  // Off by default: no existing signup is blocked until the operator turns it on and
+  // has SMTP configured for this Function.
+  requireEmailVerification: /^(1|true|yes|on)$/i.test(Deno.env.get('REQUIRE_EMAIL_VERIFICATION') ?? ''),
+});
 
 Deno.serve(async (request) => {
   let context;
