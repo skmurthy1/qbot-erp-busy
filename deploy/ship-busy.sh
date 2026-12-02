@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# Ship the Nexora Books ERP (SPA + cloud application) to the VPS.
+# Ship the Nexora Books ERP (SPA + cloud application) to a VPS.
 #
-#   ./deploy/ship-busy.sh            # build locally, upload, install, restart, verify
-#   ./deploy/ship-busy.sh --status   # what is running, and on which release
+#   SSH_TARGET=user@host ./deploy/ship-busy.sh            # build, upload, install, restart, verify
+#   SSH_TARGET=user@host ./deploy/ship-busy.sh --status   # what is running, and on which release
+#
+# The target is never stored in this repository: pass SSH_TARGET for every run (or keep
+# it in your shell profile). HEALTH_URL is optional and is only used for an extra
+# externally-visible check after the on-host health gate passes.
 #
 # The database is never part of a release: it lives in $APP_ROOT/data and a copy is taken
-# into $APP_ROOT/backups before the symlink flips.
+# into $APP_ROOT/backups before the symlink flips. A failed /api/health check restores
+# the previous release.
 set -euo pipefail
 
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/nexora_kvm1_ed25519}
-SSH_TARGET=${SSH_TARGET:-root@189.72.183.121}
+SSH_TARGET=${SSH_TARGET:-}
+: "${SSH_TARGET:?Set SSH_TARGET=user@host for the deployment target (e.g. SSH_TARGET=root@203.0.113.10 ./deploy/ship-busy.sh)}"
 APP_ROOT=${APP_ROOT:-/root/nexora-busy}
 KEEP_RELEASES=${KEEP_RELEASES:-5}
 PORT=${PORT:-3301}
+HEALTH_URL=${HEALTH_URL:-}
 
 cd "$(dirname "$0")/.."
 
@@ -26,7 +33,7 @@ if [ "${1:-}" = "--status" ]; then
     echo '== current =='
     readlink -f $APP_ROOT/current 2>/dev/null || true
     echo '== health =='
-    curl -s -m 5 http://172.17.0.1:$PORT/healthz || echo 'no answer'
+    curl -fsS -m 5 http://172.17.0.1:$PORT/api/health || echo 'no answer'
     echo
     echo '== database =='
     ls -l $APP_ROOT/data 2>/dev/null || true
@@ -41,7 +48,7 @@ npm run build
 echo "== collect =="
 rm -rf "server/node_modules" "server/.tmp-test"
 mkdir -p .tmp/ship
-tar --exclude=node_modules --exclude=.tmp-test -czf .tmp/ship/busy-$STAMP.tar.gz \
+tar --exclude=node_modules --exclude=.tmp-test --exclude=server/test -czf .tmp/ship/busy-$STAMP.tar.gz \
   dist server deploy/ecosystem.config.cjs
 
 echo "== upload =="
@@ -51,6 +58,7 @@ echo "== release =="
 ssh -i "$SSH_KEY" "$SSH_TARGET" "
   set -euo pipefail
   REL=$APP_ROOT/releases/$STAMP
+  PREVIOUS=\$(readlink -f $APP_ROOT/current 2>/dev/null || true)
   mkdir -p \$REL $APP_ROOT/data $APP_ROOT/logs $APP_ROOT/backups
   tar xzf /tmp/busy-$STAMP.tar.gz -C \$REL
   rm -f /tmp/busy-$STAMP.tar.gz
@@ -69,12 +77,38 @@ ssh -i "$SSH_KEY" "$SSH_TARGET" "
   pm2 startOrRestart $APP_ROOT/ecosystem.config.cjs --update-env
   pm2 save --silent || true
 
-  sleep 2
-  curl -fsS -m 5 http://172.17.0.1:$PORT/healthz >/dev/null && echo 'health: ok' || { echo 'health: FAILED'; pm2 logs nexora-busy --lines 30 --nostream; exit 1; }
+  # Health gate: the app must answer /api/health with a 2xx before this release is
+  # kept. A non-200 here is a failed deploy, not a warning.
+  healthy=0
+  health_body=\$(mktemp)
+  for attempt in \$(seq 1 15); do
+    sleep 1
+    if curl -fsS -m 5 http://172.17.0.1:$PORT/api/health -o \"\$health_body\" && grep -q '\"ok\":true' \"\$health_body\"; then
+      healthy=1
+      break
+    fi
+  done
+  rm -f \"\$health_body\"
 
-  ls -1d $APP_ROOT/releases/* | sort | head -n -$KEEP_RELEASES | xargs -r rm -rf
+  if [ \"\$healthy\" = \"1\" ]; then
+    echo 'health: ok (/api/health)'
+    ls -1d $APP_ROOT/releases/* | sort | head -n -$KEEP_RELEASES | xargs -r rm -rf
+  else
+    echo 'health: FAILED (/api/health did not return 200)'
+    pm2 logs nexora-busy --lines 40 --nostream || true
+    if [ -n \"\$PREVIOUS\" ] && [ -d \"\$PREVIOUS\" ]; then
+      echo \"rollback: \$PREVIOUS\"
+      ln -sfn \$PREVIOUS $APP_ROOT/current
+      pm2 startOrRestart $APP_ROOT/ecosystem.config.cjs --update-env || true
+    fi
+    exit 1
+  fi
 "
 
-echo "== verify =="
-curl -fsS -m 10 http://189.72.183.121:$PORT/healthz >/dev/null 2>&1 && echo 'port reachable' || true
+if [ -n "$HEALTH_URL" ]; then
+  echo "== external verify =="
+  curl -fsS -m 10 "$HEALTH_URL" >/dev/null
+  echo "external health: ok ($HEALTH_URL)"
+fi
+
 echo "released $STAMP"

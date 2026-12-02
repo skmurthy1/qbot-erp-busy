@@ -8,6 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:server": "node --test server/test/*.test.mjs",
+    "test:cloud": "node --test cloud/test/check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

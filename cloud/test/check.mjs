@@ -68,6 +68,17 @@ test('health is anonymous', async () => {
   assert.equal(result.body.service, 'nexora-books-cloud');
 });
 
+test('config reports demo mode and defaults it off', async () => {
+  const db = createFakeDb();
+  const off = await call(db, '/api/config');
+  assert.equal(off.status, 200);
+  assert.deepEqual(off.body, { demoMode: false });
+
+  const on = await callWith(createApplication({ db, demoMode: true }), '/api/config');
+  assert.equal(on.status, 200);
+  assert.deepEqual(on.body, { demoMode: true });
+});
+
 test('unknown routes 404 and known routes reject the wrong method', async () => {
   const db = createFakeDb();
   assert.equal((await call(db, '/api/nope')).status, 404);

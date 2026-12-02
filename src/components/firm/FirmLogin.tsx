@@ -7,8 +7,9 @@ import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { credentialOpens, normalizeLoginId } from '@/lib/cafirm';
-import { credentialProblems } from '@/lib/credentials';
+import { credentialProblems, isSeededCredential } from '@/lib/credentials';
 import { DEMO_FIRM_PASSWORD } from '@/lib/constants';
+import { isDemoMode } from '@/lib/demo';
 import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 
@@ -26,7 +27,8 @@ export function FirmLogin() {
   const [nextPassword, setNextPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  const demo = state.caFirms[0];
+  const demo = isDemoMode();
+  const demoFirm = state.caFirms[0];
 
   const openConsole = (firmId: string, firmName: string, changed: boolean) => {
     dispatch({ type: 'cafirm/login', caFirmId: firmId, now: Date.now() });
@@ -64,6 +66,12 @@ export function FirmLogin() {
     }
     if (!firm.active) {
       setError('This CA firm account is paused by Nexora. Contact support to reactivate it.');
+      return;
+    }
+    if (!isDemoMode() && isSeededCredential(firm, firm.loginId)) {
+      setError(
+        'This is a seeded demo firm and is disabled on this deployment. Contact Nexora to issue real firm credentials.',
+      );
       return;
     }
     if (!credentialOpens(firm, password)) {
@@ -121,9 +129,9 @@ export function FirmLogin() {
                 </div>
               ))}
             </dl>
-            {demo ? (
+            {demo && demoFirm ? (
               <p className="mt-6 rounded-sm border border-border bg-card/70 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                demo firm · {demo.loginId} · {DEMO_FIRM_PASSWORD}
+                demo firm · {demoFirm.loginId} · {DEMO_FIRM_PASSWORD}
               </p>
             ) : null}
           </div>
@@ -257,7 +265,9 @@ export function FirmLogin() {
             </div>
 
             <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
-              Demo authentication only. Firm and client credentials live in this browser.
+              {demo
+                ? 'Demo authentication only. Firm and client credentials live in this browser.'
+                : 'Firm credentials are issued by Nexora. Contact support if you cannot sign in.'}
             </p>
           </div>
         </div>

@@ -166,8 +166,8 @@ export interface NotificationSettings {
   /**
    * J-3 — the console PIN as a salted digest. The screen that changes it can no longer read the old
    * value back, which is the point: it must know it, and if it forgets, the only way in is the
-   * factory reset the same screen offers. `constants.DEMO_PIN` still opens a fresh installation
-   * because that value is published sample data, not a secret.
+   * factory reset the same screen offers. `constants.DEMO_PIN` still opens a fresh installation only
+   * while demo mode is on; a production deployment rejects that digest.
    */
   adminPinDigest: string;
   autoDeactivateExpired: boolean;
