@@ -39,6 +39,12 @@ www.{$NEXORA_DOMAIN:nexorasoftwares.space} {
 
 	@api path /api /api/*
 	handle @api {
+		# The API must not leak the console URL to third parties; set this after the
+		# proxy response so the site-wide policy above cannot overwrite it.
+		header {
+			defer
+			Referrer-Policy "no-referrer"
+		}
 		reverse_proxy {$NEXORA_UPSTREAM:172.17.0.1:3301}
 	}
 
