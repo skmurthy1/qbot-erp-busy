@@ -1,32 +1,40 @@
-import { useEffect } from 'react';
-import { AdminAuthModal } from '@/components/admin/AdminAuthModal';
-import { SuperAdminDashboard } from '@/components/admin/SuperAdminDashboard';
-import { ErpPortal } from '@/components/erp/ErpPortal';
-import { CaFirmPortal } from '@/components/firm/CaFirmPortal';
-import { FrontendLandingPage } from '@/components/landing/FrontendLandingPage';
-import { MarketingStudio } from '@/components/marketing/MarketingStudio';
+import { lazy, Suspense, useEffect } from 'react';
 import { ToastProvider } from '@/components/ui/Toast';
 import { MARKETING_STUDIO_ENABLED } from '@/lib/features';
-import { navigate, type Route } from '@/lib/route';
-import { isAdminSessionLive } from '@/lib/session';
-import { useAppState } from '@/state/AppStateProvider';
 import { useHashRoute } from '@/state/useHashRoute';
 
-function AdminArea({ route }: { route: Route }) {
-  const state = useAppState();
-  const live = isAdminSessionLive(state.adminSession, Date.now());
+const FrontendLandingPage = lazy(() =>
+  import('@/components/landing/FrontendLandingPage').then((module) => ({
+    default: module.FrontendLandingPage,
+  })),
+);
+const ErpPortal = lazy(() =>
+  import('@/components/erp/ErpPortal').then((module) => ({ default: module.ErpPortal })),
+);
+const AdminPortal = lazy(() =>
+  import('@/components/admin/AdminPortal').then((module) => ({ default: module.AdminPortal })),
+);
+const CaFirmPortal = lazy(() =>
+  import('@/components/firm/CaFirmPortal').then((module) => ({ default: module.CaFirmPortal })),
+);
+const MarketingStudio = lazy(() =>
+  import('@/components/marketing/MarketingStudio').then((module) => ({
+    default: module.MarketingStudio,
+  })),
+);
 
-  if (!live) {
-    return (
-      <AdminAuthModal
-        open
-        mode="page"
-        onClose={() => navigate({ area: 'landing' })}
-      />
-    );
-  }
-
-  return <SuperAdminDashboard adminTab={route.adminTab} />;
+function RouteFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-screen items-center justify-center bg-background"
+    >
+      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+        Loading workspace…
+      </span>
+    </div>
+  );
 }
 
 export function App() {
@@ -38,13 +46,15 @@ export function App() {
 
   return (
     <ToastProvider>
-      {route.area === 'landing' ? <FrontendLandingPage /> : null}
-      {route.area === 'erp' ? <ErpPortal route={route} /> : null}
-      {route.area === 'admin' ? <AdminArea route={route} /> : null}
-      {route.area === 'firm' ? <CaFirmPortal route={route} /> : null}
-      {MARKETING_STUDIO_ENABLED && route.area === 'marketing' ? (
-        <MarketingStudio route={route} />
-      ) : null}
+      <Suspense fallback={<RouteFallback />}>
+        {route.area === 'landing' ? <FrontendLandingPage /> : null}
+        {route.area === 'erp' ? <ErpPortal route={route} /> : null}
+        {route.area === 'admin' ? <AdminPortal route={route} /> : null}
+        {route.area === 'firm' ? <CaFirmPortal route={route} /> : null}
+        {MARKETING_STUDIO_ENABLED && route.area === 'marketing' ? (
+          <MarketingStudio route={route} />
+        ) : null}
+      </Suspense>
     </ToastProvider>
   );
 }

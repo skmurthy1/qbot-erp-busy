@@ -15,7 +15,7 @@ import { Cloud, CloudOff, LoaderCircle, LogOut, TriangleAlert } from 'lucide-rea
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
-import { cloudActive, cloudMessage, docBytes, gatesArea, idleCloud, mayPush, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
+import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
 import {
   cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudRegister, cloudResetPassword,
   cloudWorkspace,
@@ -53,6 +53,19 @@ export function CloudSync({ children }: { children: ReactNode }) {
   // exists, so opening the panel is also an explicit user action. A reset link in the
   // URL opens the panel by itself.
   const [panelOpen, setPanelOpen] = useState(() => Boolean(initialReset));
+  // Escape dismisses an automatic gate; navigating to another area raises it again.
+  const [gateDismissed, setGateDismissed] = useState(false);
+  const gateRef = useRef<HTMLDivElement>(null);
+
+  const closeGate = useCallback(() => {
+    setPanelOpen(false);
+    setGateDismissed(true);
+  }, []);
+
+  const routeKey = `${route.area}/${route.erpScreen}`;
+  useEffect(() => {
+    setGateDismissed(false);
+  }, [routeKey]);
 
   const active = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -266,10 +279,68 @@ export function CloudSync({ children }: { children: ReactNode }) {
     void push(snapshotRef.current.version, stateRef.current);
   };
 
+  const gated =
+    panelOpen ||
+    (cloud.stage === 'signed-out' &&
+      gateForRoute(route.area, route.erpScreen) &&
+      !gateDismissed);
+
+  useEffect(() => {
+    if (!gated) return;
+    const panel = gateRef.current;
+    if (!panel) return;
+
+    const previousActive =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusable = () =>
+      Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getAttribute('aria-hidden') !== 'true');
+
+    const preferred = panel.querySelector<HTMLElement>('[data-autofocus]');
+    (preferred ?? focusable()[0] ?? panel).focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeGate();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const items = focusable();
+      if (items.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+      const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+      if (event.shiftKey) {
+        if (currentIndex <= 0) {
+          event.preventDefault();
+          items[items.length - 1].focus();
+        }
+      } else if (currentIndex === -1 || currentIndex === items.length - 1) {
+        event.preventDefault();
+        items[0].focus();
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+      previousActive?.focus();
+    };
+  }, [gated, closeGate]);
+
   if (!active) return <>{children}</>;
 
-  const gated =
-    panelOpen || (cloud.stage === 'signed-out' && gatesArea(route.area));
   const tone =
     cloud.stage === 'conflict' || cloud.stage === 'unavailable'
       ? 'border-brand-amber/50 bg-highlight/70 text-brand-amber'
@@ -360,10 +431,23 @@ export function CloudSync({ children }: { children: ReactNode }) {
       </div>
 
       {gated ? (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 px-4 py-10">
-          <div className="w-[min(94vw,26rem)] rounded-sm border border-border bg-card p-6 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 px-4 py-10"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeGate();
+          }}
+        >
+          <div
+            ref={gateRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cloud-gate-title"
+            aria-describedby="cloud-gate-description"
+            tabIndex={-1}
+            className="w-[min(94vw,26rem)] rounded-sm border border-border bg-card p-6 shadow-2xl outline-none"
+          >
             <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Nexora Books cloud</p>
-            <h2 className="mt-1 text-xl font-semibold">
+            <h2 id="cloud-gate-title" className="mt-1 text-xl font-semibold">
               {mode === 'signin'
                 ? 'Sign in to your books'
                 : mode === 'register'
@@ -372,7 +456,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
                     ? 'Reset your password'
                     : 'Set a new password'}
             </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
+            <p id="cloud-gate-description" className="mt-2 text-sm text-muted-foreground">
               {mode === 'signin'
                 ? 'Signing in loads this account’s cloud books and replaces what is open in this browser.'
                 : mode === 'register'
@@ -393,6 +477,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
                     id="cloud-account"
                     name="cloud-account"
                     autoComplete="username"
+                    data-autofocus
                     value={account}
                     onChange={(event) => setAccount(event.target.value)}
                     placeholder="accounts@yourfirm.in"
@@ -528,7 +613,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
               )}
               <a
                 href="#/landing"
-                onClick={() => setPanelOpen(false)}
+                onClick={closeGate}
                 className={buttonClasses({ variant: 'ghost', size: 'sm' })}
               >
                 Back to the site

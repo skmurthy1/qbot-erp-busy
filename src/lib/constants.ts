@@ -49,7 +49,7 @@ export const DEMO_PIN = '9999';
  * digested, and shown once at the moment of issue — never on a sign-in page.
  */
 export const DEMO_FIRM_PASSWORD = 'Vidya@26';
-export const DEFAULT_TRIAL_DAYS = 14;
+export const DEFAULT_TRIAL_DAYS = 7;
 export const INVOICE_GST_RATE = 18;
 
 export const SELLER = {
@@ -63,72 +63,33 @@ export const SELLER = {
 export const DEFAULT_PLANS: PlanConfig[] = [
   {
     tier: 'starter',
-    name: 'Starter',
-    tagline: 'For owner-run shops finding their rhythm.',
-    monthlyPrice: 499,
-    yearlyPrice: 4999,
-    discountPercent: 17,
+    name: 'Individual',
+    tagline: 'For owner-run businesses keeping their own books.',
+    monthlyPrice: 500,
+    yearlyPrice: 4000,
+    discountPercent: 33,
     defaultCycle: 'monthly',
     features: [
+      'Full client-portal access',
+      'GST vouchers, day book and ledgers',
       '1 business workspace',
-      '500 vouchers a month',
-      'GST-ready sales & purchase vouchers',
-      'Day book and ledgers',
       'WhatsApp payment reminders',
     ],
     highlighted: false,
   },
   {
-    tier: 'professional',
-    name: 'Professional',
-    tagline: 'For growing businesses with a daily day book.',
-    monthlyPrice: 999,
-    yearlyPrice: 9999,
+    tier: 'ca_multi_firm',
+    name: 'CA Firm',
+    tagline: 'For practices running client books alongside their own.',
+    monthlyPrice: 2000,
+    yearlyPrice: 20000,
     discountPercent: 17,
     defaultCycle: 'monthly',
     features: [
-      '3 business workspaces',
-      'Unlimited vouchers',
-      'CGST/SGST and IGST handling',
-      'HSN-wise voucher lines',
-      'Trial balance and receivables',
-      'Priority WhatsApp support',
-    ],
-    highlighted: false,
-  },
-  {
-    tier: 'enterprise',
-    name: 'Enterprise',
-    tagline: 'For multi-branch teams and audit-heavy books.',
-    monthlyPrice: 1999,
-    yearlyPrice: 19999,
-    discountPercent: 17,
-    defaultCycle: 'yearly',
-    features: [
-      '10 business workspaces',
-      'Multi-user access',
-      'Advanced GST reconciliation',
-      'Audit trail and data export',
-      'Dedicated onboarding',
-      'Priority support',
-    ],
-    highlighted: false,
-  },
-  {
-    tier: 'ca_multi_firm',
-    name: 'CA Multi-Firm',
-    tagline: 'For practices running many client ledgers at once.',
-    monthlyPrice: 2999,
-    yearlyPrice: 29999,
-    discountPercent: 17,
-    defaultCycle: 'yearly',
-    features: [
-      'Unlimited client firms',
-      'Firm-level dashboard',
-      'Bulk voucher entry',
+      'Client portal + CA firm portal',
+      'Firm-level dashboard and client firms',
       'Client subscription controls',
-      'MCA Rule 3-aligned records',
-      'Dedicated relationship manager',
+      'Bulk voucher entry',
     ],
     highlighted: true,
   },

@@ -10,6 +10,7 @@ import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import type { BillingCycle, PlanTier } from '@/types/admin';
 import { emptyDataset } from '@/lib/dataset';
+import { cloudActive } from '@/lib/cloud';
 import { formatINR } from '@/lib/money';
 import { navigate } from '@/lib/route';
 import { INDIAN_STATES } from '@/lib/states';
@@ -46,12 +47,22 @@ export function SignupForm() {
   const [portalPassword, setPortalPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [tier, setTier] = useState<PlanTier>(
-    state.plans.find((plan) => plan.tier === 'professional')?.tier ?? state.plans[0].tier,
+    state.plans[0].tier,
   );
   const [cycle, setCycle] = useState<BillingCycle>(
-    state.plans.find((plan) => plan.tier === 'professional')?.defaultCycle ?? 'monthly',
+    state.plans[0].defaultCycle,
   );
   const [errors, setErrors] = useState<Errors>({});
+
+  const cloudWorkspace = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      cloudActive(
+        window.location.hostname,
+        new URLSearchParams(window.location.search).get('cloud'),
+      ),
+    [],
+  );
 
   const plan = useMemo(
     () => state.plans.find((entry) => entry.tier === tier) ?? state.plans[0],
@@ -130,7 +141,9 @@ export function SignupForm() {
                 Start {state.trialDays} days on Nexora Books.
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                No card. A demo workspace is created immediately with local data.
+                {cloudWorkspace
+                  ? 'No card. Create the workspace here, then sign in to the cloud workspace to keep it on every device.'
+                  : 'No card. A demo workspace is created immediately with local data.'}
               </p>
             </div>
 
@@ -330,7 +343,9 @@ export function SignupForm() {
                   Demo
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                  Credentials and data stay in this browser. Nothing is sent to a server.
+                  {cloudWorkspace
+                    ? 'This browser holds the workspace until you sign in to the cloud workspace. Nothing is sent before that.'
+                    : 'Credentials and data stay in this browser. Nothing is sent to a server.'}
                 </p>
               </div>
             </div>
@@ -338,7 +353,7 @@ export function SignupForm() {
               href="#/erp"
               className="block rounded-sm border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
-              Already onboarded? Sign in with OTP →
+              Already onboarded? Sign in →
             </a>
           </aside>
         </div>

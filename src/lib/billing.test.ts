@@ -20,7 +20,7 @@ function client(patch: Partial<TenantClient> = {}): TenantClient {
     email: 'sunrise@example.in',
     gstin: '27AABCS1429B1Z1',
     stateCode: '27',
-    planTier: 'professional',
+    planTier: 'starter',
     billingCycle: 'monthly',
     trialStartedAt: null,
     trialEndsAt: null,
@@ -37,7 +37,7 @@ function client(patch: Partial<TenantClient> = {}): TenantClient {
 }
 
 function plan(patch: Partial<PlanConfig> = {}): PlanConfig {
-  return { ...DEFAULT_PLANS[1], ...patch };
+  return { ...DEFAULT_PLANS[0], ...patch };
 }
 
 const upiMethod: SavedPaymentMethod = {
@@ -100,7 +100,7 @@ describe('buildRenewalInvoice', () => {
     expect(invoice.id).toBe('inv-cl-1-001');
     expect(invoice.periodStart).toBe('2026-11-16');
     expect(invoice.periodEnd).toBe('2026-12-15');
-    expect(invoice.total).toBe(999);
+    expect(invoice.total).toBe(500);
     expect(invoice.gatewayRef).toBe('pay_demo_20261116_1');
   });
 
@@ -115,7 +115,7 @@ describe('buildRenewalInvoice', () => {
       methodLabel: null,
     });
     expect(invoice.periodEnd).toBe('2027-11-15');
-    expect(invoice.total).toBe(9999);
+    expect(invoice.total).toBe(4000);
     expect(invoice.gatewayRef).toBeNull();
   });
 

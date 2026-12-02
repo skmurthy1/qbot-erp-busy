@@ -231,6 +231,12 @@ export function gatesArea(area: string): boolean {
   return area !== 'landing';
 }
 
+/** Signup is public: it opens the register form instead of the sign-in overlay. */
+export function gateForRoute(area: string, erpScreen?: string): boolean {
+  if (area === 'erp' && erpScreen === 'signup') return false;
+  return gatesArea(area);
+}
+
 /**
  * A brand new cloud account gets its own console PIN instead of the built-in default.
  * The PIN is this application's own confirmation step — the real boundary is the

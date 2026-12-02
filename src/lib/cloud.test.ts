@@ -10,6 +10,7 @@ import {
   cloudReducer,
   docBytes,
   gatesArea,
+  gateForRoute,
   idleCloud,
   isCloudHost,
   mayPush,
@@ -139,6 +140,12 @@ describe('account rules', () => {
   it('gates every area but the marketing page', () => {
     expect(gatesArea('landing')).toBe(false);
     for (const area of ['erp', 'admin', 'firm', 'marketing']) expect(gatesArea(area)).toBe(true);
+  });
+
+  it('lets the signup route render without the sign-in overlay', () => {
+    expect(gateForRoute('erp', 'signup')).toBe(false);
+    expect(gateForRoute('erp', 'dashboard')).toBe(true);
+    expect(gateForRoute('firm', 'login')).toBe(true);
   });
 
   it('issues a four digit console PIN that is not a lazy pattern', () => {

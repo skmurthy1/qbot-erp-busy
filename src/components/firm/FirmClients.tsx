@@ -61,7 +61,7 @@ const EMPTY_DRAFT = {
   email: '',
   gstin: '',
   stateCode: '27',
-  planTier: 'professional' as PlanTier,
+  planTier: 'starter' as PlanTier,
   loginId: '',
   password: '',
 };
