@@ -77,6 +77,9 @@ export type CloudErrorCode =
   | 'payload_too_large'
   | 'invalid_document'
   | 'invalid_token'
+  | 'email_required'
+  | 'email_unverified'
+  | 'mail_unavailable'
   | 'database_unavailable'
   | 'service_unavailable'
   | 'network_error'
@@ -97,6 +100,9 @@ const KNOWN: CloudErrorCode[] = [
   'payload_too_large',
   'invalid_document',
   'invalid_token',
+  'email_required',
+  'email_unverified',
+  'mail_unavailable',
   'database_unavailable',
   'service_unavailable',
   'network_error',
@@ -123,6 +129,9 @@ export const CLOUD_COPY: Record<CloudErrorCode, string> = {
   payload_too_large: 'These books are too large for cloud save. Export a backup and prune.',
   invalid_document: 'The saved document was rejected. Nothing was written.',
   invalid_token: 'That reset link has expired or was already used. Ask for a new one.',
+  email_required: 'This site requires an email address when you create an account.',
+  email_unverified: 'Verify your email before signing in. Check your inbox for the link.',
+  mail_unavailable: 'Password email is unavailable right now. Ask the site owner to configure mail, then try again.',
   database_unavailable: 'The database is not answering. Work continues on this device.',
   service_unavailable: 'Cloud save is busy. Try again in a moment.',
   network_error: 'No connection. Changes stay on this device until it returns.',

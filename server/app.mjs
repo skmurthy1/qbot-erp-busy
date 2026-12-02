@@ -17,7 +17,7 @@ import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApplication } from './cloud/router.mjs';
 import { createSqliteDb } from './cloud-db.mjs';
-import { sendPasswordReset } from './mail.mjs';
+import { mailReady, sendEmailVerification, sendPasswordReset } from './mail.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -81,6 +81,29 @@ function headersOf(req) {
   return headers;
 }
 
+/**
+ * Behind Caddy the socket peer is the proxy, so the right-most forwarded hop is the
+ * closest trustworthy statement about the client. Without a proxy (TRUST_PROXY=0)
+ * the socket address is used and forwarded headers are ignored, so a direct caller
+ * cannot invent an address to dodge the per-IP limiter.
+ */
+function addressOf(req, trustProxy) {
+  if (trustProxy) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(forwarded) ? forwarded.join(',') : forwarded;
+    if (typeof raw === 'string') {
+      const parts = raw.split(',');
+      for (let index = parts.length - 1; index >= 0; index -= 1) {
+        const candidate = parts[index].trim();
+        if (candidate) return candidate.slice(0, 64);
+      }
+    }
+    const real = req.headers['x-real-ip'];
+    if (typeof real === 'string' && real.trim()) return real.trim().slice(0, 64);
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
 function writeResponse(res, response, body) {
   const headers = {};
   for (const [name, value] of response.headers.entries()) {
@@ -123,6 +146,8 @@ export function createNexoraServer(options = {}) {
   const DB_PATH = resolve(options.dbPath ?? join(here, '..', 'data', 'nexora-books.db'));
   const APP_ORIGINS = parseOrigins(options.appOrigins ?? DEFAULT_APP_ORIGINS);
   const DEMO_MODE = options.demoMode === true;
+  const REQUIRE_EMAIL_VERIFICATION = options.requireEmailVerification === true;
+  const TRUST_PROXY = options.trustProxy !== false;
   const APP_ORIGIN = APP_ORIGINS[0];
 
   mkdirSync(dirname(DB_PATH), { recursive: true });
@@ -134,13 +159,23 @@ export function createNexoraServer(options = {}) {
   if (!userColumns.some((column) => column.name === 'email')) {
     db.raw.exec('ALTER TABLE users ADD COLUMN email TEXT');
   }
+  if (!userColumns.some((column) => column.name === 'email_verified_at')) {
+    db.raw.exec('ALTER TABLE users ADD COLUMN email_verified_at TEXT');
+  }
+  const resetColumns = db.raw.prepare('PRAGMA table_info(password_resets)').all();
+  if (!resetColumns.some((column) => column.name === 'used_at')) {
+    db.raw.exec('ALTER TABLE password_resets ADD COLUMN used_at TEXT');
+  }
 
   const handleApi = createApplication({
     db,
     publicOrigins: APP_ORIGINS,
     demoMode: DEMO_MODE,
-    sendMail: async ({ to, link, account, expiresMinutes }) =>
-      sendPasswordReset({ to, link, account, expiresMinutes }),
+    requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
+    mailReady: options.mailReady ?? mailReady,
+    sendMail: options.sendMail ?? (async (message) => (message?.kind === 'verify'
+      ? sendEmailVerification(message)
+      : sendPasswordReset(message))),
   });
 
   async function serveStatic(req, res, pathname) {
@@ -239,7 +274,7 @@ export function createNexoraServer(options = {}) {
           headers: headersOf(req),
           body,
         });
-        response = await handleApi({ request });
+        response = await handleApi({ request, clientIp: addressOf(req, TRUST_PROXY) });
       } catch (error) {
         console.error('[api] unhandled', error);
         sendError(res, 500, JSON.stringify({ error: 'service_unavailable' }), 'application/json');

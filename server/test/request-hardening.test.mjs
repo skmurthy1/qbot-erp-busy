@@ -102,5 +102,5 @@ test('the config route reports demo mode as off by default', async (t) => {
 
   const response = await call(port, '/api/config');
   assert.equal(response.status, 200);
-  assert.deepEqual(JSON.parse(response.body), { demoMode: false });
+  assert.deepEqual(JSON.parse(response.body), { demoMode: false, requireEmailVerification: false });
 });

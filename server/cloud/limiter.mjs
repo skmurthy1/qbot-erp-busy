@@ -8,10 +8,17 @@ import { AppError, rows } from './http.mjs';
 
 export const LIMITS = {
   login: { maxAttempts: 10, windowMs: 15 * 60 * 1000 },
+  // The account window stops one mailbox being guessed at; the address window stops
+  // one host minting hundreds of accounts so every login attempt pays PBKDF2.
+  loginIp: { maxAttempts: 30, windowMs: 15 * 60 * 1000 },
   register: { maxAttempts: 5, windowMs: 60 * 60 * 1000 },
+  registerIp: { maxAttempts: 10, windowMs: 60 * 60 * 1000 },
   // Password-reset requests are counted per account so a mailbox cannot be flooded
   // and the endpoint cannot be used to enumerate accounts by volume.
   reset: { maxAttempts: 5, windowMs: 60 * 60 * 1000 },
+  resetIp: { maxAttempts: 20, windowMs: 60 * 60 * 1000 },
+  verify: { maxAttempts: 5, windowMs: 60 * 60 * 1000 },
+  verifyIp: { maxAttempts: 10, windowMs: 60 * 60 * 1000 },
 };
 
 // Sized for "one burst can reach 2x the window cap": within budget a caller gets a

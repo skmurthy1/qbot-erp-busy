@@ -73,19 +73,30 @@ export function cloudMe() {
 }
 
 export function cloudRegister(account: string, password: string, email?: string) {
-  return request<{ user: CloudAccount }>('/api/register', {
+  return request<{ ok: true; verificationRequired: boolean }>('/api/register', {
     method: 'POST',
     body: JSON.stringify(email ? { account, password, email } : { account, password }),
   });
 }
 
-/** Always answers 200: the reply never reveals whether the account exists. */
+/** Always answers 200 when mail works; 503 when the deployment has no mail transport. */
 export function cloudForgotPassword(account: string) {
   return request<{ ok: true }>('/api/password/forgot', { method: 'POST', body: JSON.stringify({ account }) });
 }
 
+export function cloudVerifyEmail(token: string) {
+  return request<{ ok: true }>('/api/verify/email', { method: 'POST', body: JSON.stringify({ token }) });
+}
+
+export function cloudResendVerification(account: string) {
+  return request<{ ok: true }>('/api/verify/resend', { method: 'POST', body: JSON.stringify({ account }) });
+}
+
 export function cloudResetPassword(token: string, password: string) {
-  return request<{ ok: true }>('/api/password/reset', { method: 'POST', body: JSON.stringify({ token, password }) });
+  return request<{ ok: true; user: CloudAccount }>('/api/password/reset', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
 }
 
 export function cloudLogin(account: string, password: string) {

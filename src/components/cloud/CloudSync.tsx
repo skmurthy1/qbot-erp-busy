@@ -17,8 +17,8 @@ import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
 import {
-  cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudRegister, cloudResetPassword,
-  cloudWorkspace,
+  cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudRegister, cloudResendVerification,
+  cloudResetPassword, cloudVerifyEmail, cloudWorkspace,
 } from '@/services/cloud';
 import { sealConsolePin } from '@/lib/credentials';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
@@ -38,8 +38,13 @@ export function CloudSync({ children }: { children: ReactNode }) {
     const token = new URLSearchParams(window.location.search).get('reset');
     return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
   });
-  const [mode, setMode] = useState<'signin' | 'register' | 'forgot' | 'reset'>(
-    initialReset ? 'reset' : 'signin',
+  const [initialVerify] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    const token = new URLSearchParams(window.location.search).get('verify');
+    return token && /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
+  });
+  const [mode, setMode] = useState<'signin' | 'register' | 'forgot' | 'reset' | 'verify'>(
+    initialReset ? 'reset' : initialVerify ? 'verify' : 'signin',
   );
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
@@ -47,12 +52,13 @@ export function CloudSync({ children }: { children: ReactNode }) {
   const [confirm, setConfirm] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [canResendVerification, setCanResendVerification] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issuedPin, setIssuedPin] = useState<string | null>(null);
   // The chip's "Sign in" has to work on the marketing page too, where no area gate
   // exists, so opening the panel is also an explicit user action. A reset link in the
   // URL opens the panel by itself.
-  const [panelOpen, setPanelOpen] = useState(() => Boolean(initialReset));
+  const [panelOpen, setPanelOpen] = useState(() => Boolean(initialReset || initialVerify));
   // Escape dismisses an automatic gate; navigating to another area raises it again.
   const [gateDismissed, setGateDismissed] = useState(false);
   const gateRef = useRef<HTMLDivElement>(null);
@@ -104,31 +110,30 @@ export function CloudSync({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const adoptLocalState = useCallback(async () => {
+    // A first sign-in keeps the books already typed on this device, and gets a console
+    // PIN of its own instead of the built-in default.
+    const pin = rollConsolePin();
+    // J-3 — the PIN is printed once, in the panel below, and only its digest goes into state.
+    // This line used to write `adminPin: pin`, which `CloudSync` then pushed to the workspace
+    // document — the plainest readable copy of the console key anywhere in the product.
+    const adopted: PersistedState = {
+      ...stateRef.current,
+      settings: { ...stateRef.current.settings, ...sealConsolePin(pin) },
+    };
+    suppressRef.current = true;
+    dispatch({ type: 'state/replace', state: adopted });
+    setIssuedPin(pin);
+    setCloud((current) => cloudReducer(current, { type: 'empty' }));
+    await push(0, adopted);
+  }, [dispatch, push]);
+
   const loadRemote = useCallback(
-    async (signInAccount: string, adoptLocal: boolean) => {
+    async (signInAccount: string) => {
       setCloud((current) => cloudReducer({ ...current, account: signInAccount }, { type: 'loading' }));
-      if (adoptLocal) {
-        // A brand new account keeps the books already typed on this device, and gets a
-        // console PIN of its own instead of the built-in default.
-        const pin = rollConsolePin();
-        // J-3 — the PIN is printed once, in the panel below, and only its digest goes into state.
-        // This line used to write `adminPin: pin`, which `CloudSync` then pushed to the workspace
-        // document — the plainest readable copy of the console key anywhere in the product.
-        const adopted: PersistedState = {
-          ...stateRef.current,
-          settings: { ...stateRef.current.settings, ...sealConsolePin(pin) },
-        };
-        suppressRef.current = true;
-        dispatch({ type: 'state/replace', state: adopted });
-        setIssuedPin(pin);
-        setCloud((current) => cloudReducer(current, { type: 'empty' }));
-        await push(0, adopted);
-        return;
-      }
       const remote = await cloudWorkspace();
       if (remote.status === 404 && remote.error === 'no_workspace') {
-        setCloud((current) => cloudReducer(current, { type: 'empty' }));
-        await push(0, stateRef.current);
+        await adoptLocalState();
         return;
       }
       if (!remote.ok || !remote.data) {
@@ -139,7 +144,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
       dispatch({ type: 'state/replace', state: remote.data });
       setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
     },
-    [dispatch, push],
+    [adoptLocalState, dispatch],
   );
 
   useEffect(() => {
@@ -157,7 +162,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
         setCloud((current) => cloudReducer(current, { type: 'unavailable', notice: me.error ?? 'unknown' }));
         return;
       }
-      await loadRemote(me.data.user.account, false);
+      await loadRemote(me.data.user.account);
     })();
     return () => {
       cancelled = true;
@@ -202,14 +207,35 @@ export function CloudSync({ children }: { children: ReactNode }) {
     event.preventDefault();
     setFormError(null);
     setNotice(null);
+    setCanResendVerification(false);
 
     if (mode === 'forgot') {
       setBusy(true);
-      await cloudForgotPassword(account);
+      const result = await cloudForgotPassword(account);
       setBusy(false);
+      if (!result.ok) {
+        // 503 when the deployment has no mail transport; the same answer for every
+        // account, so it still does not say whether this one exists.
+        setFormError(cloudMessage(result.error ?? 'unknown'));
+        return;
+      }
       // The server answers the same way for every account, so the panel must not imply
       // that the address was found.
       setNotice('If that account has an email on file, a reset link is on its way. It expires in one hour.');
+      return;
+    }
+
+    if (mode === 'verify') {
+      setBusy(true);
+      const result = await cloudVerifyEmail(initialVerify ?? '');
+      setBusy(false);
+      if (!result.ok) {
+        setFormError(cloudMessage(result.error ?? 'unknown'));
+        return;
+      }
+      setMode('signin');
+      setNotice('Email verified. Sign in with your password.');
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
       return;
     }
 
@@ -221,25 +247,45 @@ export function CloudSync({ children }: { children: ReactNode }) {
       setBusy(true);
       const reset = await cloudResetPassword(initialReset ?? '', password);
       setBusy(false);
-      if (!reset.ok) {
+      if (!reset.ok || !reset.data) {
         setFormError(cloudMessage(reset.error ?? 'unknown'));
         return;
       }
       setPassword('');
       setConfirm('');
       setMode('signin');
-      setNotice('Password changed. Sign in with the new password.');
+      setPanelOpen(false);
       window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+      // The reset endpoint revokes every old session and issues exactly one new one.
+      await loadRemote(reset.data.user.account);
+      return;
+    }
+
+    if (mode === 'register') {
+      setBusy(true);
+      const result = await cloudRegister(account, password, email.trim() || undefined);
+      setBusy(false);
+      if (!result.ok || !result.data) {
+        setFormError(cloudMessage(result.error ?? 'unknown'));
+        return;
+      }
+      setPassword('');
+      setEmail('');
+      setMode('signin');
+      // Registration deliberately never signs in: the same 202 is returned for a new
+      // and an existing account, so the browser must prove the password separately.
+      setNotice(result.data.verificationRequired
+        ? 'Account created. Check your email to verify it, then sign in.'
+        : 'Account created. Sign in to open your cloud books.');
       return;
     }
 
     setBusy(true);
-    const result = mode === 'register'
-      ? await cloudRegister(account, password, email.trim() || undefined)
-      : await cloudLogin(account, password);
+    const result = await cloudLogin(account, password);
     setBusy(false);
     if (!result.ok || !result.data) {
       setFormError(cloudMessage(result.error ?? 'unknown'));
+      setCanResendVerification(result.error === 'email_unverified');
       return;
     }
     const signedIn = result.data.user.account;
@@ -247,7 +293,20 @@ export function CloudSync({ children }: { children: ReactNode }) {
     setPassword('');
     setEmail('');
     setPanelOpen(false);
-    await loadRemote(signedIn, mode === 'register');
+    await loadRemote(signedIn);
+  };
+
+  const resendVerification = async () => {
+    setFormError(null);
+    setNotice(null);
+    setBusy(true);
+    const result = await cloudResendVerification(account);
+    setBusy(false);
+    if (!result.ok) {
+      setFormError(cloudMessage(result.error ?? 'unknown'));
+      return;
+    }
+    setNotice('If that account still needs verification, a new link is on its way.');
   };
 
   const signOut = async () => {
@@ -454,20 +513,24 @@ export function CloudSync({ children }: { children: ReactNode }) {
                   ? 'Create your account'
                   : mode === 'forgot'
                     ? 'Reset your password'
-                    : 'Set a new password'}
+                    : mode === 'verify'
+                      ? 'Verify your email'
+                      : 'Set a new password'}
             </h2>
             <p id="cloud-gate-description" className="mt-2 text-sm text-muted-foreground">
               {mode === 'signin'
                 ? 'Signing in loads this account’s cloud books and replaces what is open in this browser.'
                 : mode === 'register'
-                  ? 'Your account gets its own database row. Whatever is on this device right now becomes the cloud copy.'
+                  ? 'Your account gets its own database row. Whatever is on this device right now becomes the cloud copy once you sign in.'
                   : mode === 'forgot'
                     ? 'Enter the account, or the email you registered with. A one-hour reset link goes to its mailbox.'
-                    : 'Choose a new password for this account. Every other signed-in device is signed out.'}
+                    : mode === 'verify'
+                      ? 'Confirm the address on this account. The link works once and expires on its own.'
+                      : 'Choose a new password for this account. Every other signed-in device is signed out.'}
             </p>
 
             <form onSubmit={submit} className="mt-4 space-y-3">
-              {mode !== 'reset' ? (
+              {mode !== 'reset' && mode !== 'verify' ? (
                 <Field
                   label={mode === 'forgot' ? 'Account or email' : 'Account'}
                   htmlFor="cloud-account"
@@ -504,7 +567,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
                 </Field>
               ) : null}
 
-              {mode !== 'forgot' ? (
+              {mode !== 'forgot' && mode !== 'verify' ? (
                 <Field
                   label={mode === 'reset' ? 'New password' : 'Password'}
                   htmlFor="cloud-password"
@@ -541,6 +604,11 @@ export function CloudSync({ children }: { children: ReactNode }) {
                   {formError}
                 </p>
               ) : null}
+              {canResendVerification && mode === 'signin' ? (
+                <Button type="button" variant="secondary" size="sm" onClick={resendVerification} disabled={busy}>
+                  Resend verification email
+                </Button>
+              ) : null}
               {notice ? (
                 <p role="status" className="text-xs text-muted-foreground">
                   {notice}
@@ -555,7 +623,9 @@ export function CloudSync({ children }: { children: ReactNode }) {
                     ? 'Create account'
                     : mode === 'forgot'
                       ? 'Email me a reset link'
-                      : 'Save new password'}
+                      : mode === 'verify'
+                        ? 'Verify my email'
+                        : 'Save new password'}
               </Button>
             </form>
 

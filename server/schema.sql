@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS users (
   password_salt TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   password_iterations INTEGER NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  email_verified_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -39,7 +40,19 @@ CREATE TABLE IF NOT EXISTS password_resets (
   token_digest TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users (id),
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  used_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS password_resets_user_idx ON password_resets (user_id);
+
+CREATE TABLE IF NOT EXISTS email_verifications (
+  token_digest TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id),
+  email TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS email_verifications_user_idx ON email_verifications (user_id);
