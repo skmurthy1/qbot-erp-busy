@@ -372,7 +372,7 @@ export function PricingPlansTab() {
       >
         <p className="text-sm leading-relaxed text-muted-foreground">
           Every tier returns to its original prices, discount, default cycle and feature list.
-          Trial length returns to 14 days. Client subscriptions are not changed.
+          Trial length returns to 7 days. Client subscriptions are not changed.
         </p>
       </Dialog>
     </div>

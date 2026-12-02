@@ -67,7 +67,7 @@ export const CLAIM_RULES: ClaimRule[] = [
     severity: 'hard',
     label: 'Pricing absolute',
     pattern: /\bfree\s+forever\b|\bno\s+hidden\s+costs?\b|\bmoney-?back\s+guarantee\b/gi,
-    suggestion: 'Use "14-day trial" and "plans from ₹499/month, GST extra".',
+    suggestion: 'Use "7-day trial" and "plans from ₹500/month, GST extra".',
   },
   {
     id: 'X-09',

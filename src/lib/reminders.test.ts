@@ -9,7 +9,7 @@ import {
   reminderAmount,
 } from './reminders';
 
-const plan: PlanConfig = DEFAULT_PLANS[1];
+const plan: PlanConfig = DEFAULT_PLANS[0];
 const settings: NotificationSettings = { ...DEFAULT_SETTINGS, autoReminders: true };
 
 function client(patch: Partial<TenantClient> = {}): TenantClient {
@@ -21,13 +21,13 @@ function client(patch: Partial<TenantClient> = {}): TenantClient {
     email: 'test@example.in',
     gstin: '27AABCS1429B1Z1',
     stateCode: '27',
-    planTier: 'professional',
+    planTier: 'starter',
     billingCycle: 'monthly',
     trialStartedAt: null,
     trialEndsAt: null,
     nextDueDate: '2026-11-19',
     lastPaidAt: null,
-    amountDue: 999,
+    amountDue: 500,
     paymentPending: false,
     autoRenew: true,
     isActive: true,
@@ -52,8 +52,8 @@ describe('evaluateReminders', () => {
     expect(candidates[0].rule.id).toBe('rule-before-3');
     expect(candidates[0].phone).toBe('919876543210');
     expect(candidates[0].message).toContain('Test Traders');
-    expect(candidates[0].message).toContain('Professional');
-    expect(candidates[0].message).toContain('₹999');
+    expect(candidates[0].message).toContain('Individual');
+    expect(candidates[0].message).toContain('₹500');
     expect(candidates[0].message).toContain('upi://pay?');
     expect(candidates[0].waUrl).toContain('https://wa.me/919876543210?text=');
   });
@@ -126,9 +126,9 @@ describe('evaluateReminders', () => {
   });
 
   it('falls back to the plan price when amount due is zero', () => {
-    expect(reminderAmount(client({ amountDue: 0 }), plan)).toBe(999);
+    expect(reminderAmount(client({ amountDue: 0 }), plan)).toBe(500);
     expect(reminderAmount(client({ amountDue: 0, billingCycle: 'yearly' }), plan)).toBe(
-      9999,
+      4000,
     );
   });
 });
@@ -145,6 +145,6 @@ describe('buildManualReminder', () => {
     expect(candidate.rule.id).toBe('manual');
     expect(candidate.dueDate).toBe('2026-11-19');
     expect(candidate.periodKey).toBe('cl-test:manual:2026-11-19');
-    expect(candidate.message).toContain('₹999');
+    expect(candidate.message).toContain('₹500');
   });
 });

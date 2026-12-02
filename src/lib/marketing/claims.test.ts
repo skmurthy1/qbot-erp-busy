@@ -64,7 +64,7 @@ describe('approved phrasing and empty input', () => {
     const approved = [
       'GST-ready vouchers and a netted summary your CA files from.',
       'Click-to-send WhatsApp reminders you review before sending.',
-      'A 14-day trial; plans from ₹499/month, GST extra.',
+      'A 7-day trial; plans from ₹500/month, GST extra.',
       'Gives your CA cleaner books to work from.',
       'Post once, review before sending, built to keep Dr = Cr.',
       'Taxable value and GST rate on every line.',

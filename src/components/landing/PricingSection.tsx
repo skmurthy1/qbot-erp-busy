@@ -38,7 +38,7 @@ export function PricingSection() {
           />
         </div>
 
-        <div className="mt-10 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-10 grid gap-4 md:grid-cols-2">
           {plans.map((plan) => {
             const price = cycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
             const savings = Math.round(
