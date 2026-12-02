@@ -55,8 +55,10 @@ www.{$NEXORA_DOMAIN:nexorasoftwares.space} {
 		file_server
 	}
 
-	# SPA routes: serve a real file when present, otherwise the shell.
+	# SPA routes: serve a real file when present, otherwise the shell. The shell and
+	# other public files revalidate; hashed /assets stay immutable above.
 	handle {
+		header Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
 	}
