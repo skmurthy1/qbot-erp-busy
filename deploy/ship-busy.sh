@@ -53,7 +53,7 @@ echo "== build =="
 npm run build
 
 echo "== collect =="
-rm -rf "server/node_modules" "server/.tmp-test"
+rm -rf "server/.tmp-test"
 mkdir -p .tmp/ship
 tar --exclude=node_modules --exclude=.tmp-test --exclude=server/test -czf .tmp/ship/busy-$STAMP.tar.gz \
   dist server deploy/ecosystem.config.cjs deploy/check-schema.mjs
