@@ -6,6 +6,7 @@ import { Table, Td, Th, THead, Tr } from '@/components/ui/Table';
 import { buttonClasses } from '@/components/ui/Button';
 import type { ISODate, PlanConfig, TenantClient } from '@/types/admin';
 import { formatShortDate, startOfMonth } from '@/lib/date';
+import { cloudActive } from '@/lib/cloud';
 import { VOUCHER_META } from '@/lib/constants';
 import { formatINR, round2 } from '@/lib/money';
 import { useAppState } from '@/state/AppStateProvider';
@@ -25,6 +26,9 @@ export function ErpDashboard({
   const dataset = datasetFor(state, client.id);
   const monthStart = startOfMonth(today);
   const [supportOpen, setSupportOpen] = useState(false);
+  const cloud =
+    typeof window !== 'undefined' &&
+    cloudActive(window.location.hostname, new URLSearchParams(window.location.search).get('cloud'));
 
   const openTickets = state.tickets.filter(
     (ticket) => ticket.clientId === client.id && ticket.status !== 'resolved',
@@ -201,7 +205,8 @@ export function ErpDashboard({
       </section>
 
       <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-        Demo workspace · {plan.name} · {client.billingCycle} billing · data stored locally
+        {cloud ? 'Cloud workspace' : 'Demo workspace'} · {plan.name} · {client.billingCycle} billing ·{' '}
+        {cloud ? 'saved to your account' : 'data stored locally'}
       </p>
 
       <SupportTicketDialog

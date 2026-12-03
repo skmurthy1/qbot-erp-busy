@@ -241,9 +241,9 @@ export function gatesArea(area: string): boolean {
   return area !== 'landing';
 }
 
-/** Signup is public: it opens the register form instead of the sign-in overlay. */
+/** The two auth screens are public: they render their own form instead of the gate. */
 export function gateForRoute(area: string, erpScreen?: string): boolean {
-  if (area === 'erp' && erpScreen === 'signup') return false;
+  if (area === 'erp' && (erpScreen === 'signup' || erpScreen === 'login')) return false;
   return gatesArea(area);
 }
 
