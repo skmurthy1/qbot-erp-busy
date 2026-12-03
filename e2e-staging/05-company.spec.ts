@@ -69,9 +69,11 @@ test('F3 company selector, creation validation, empty books and isolated switche
 
   await dialog.locator('#company-gstin').fill('27AABCM1234K1Z5');
   await dialog.locator('#company-state').selectOption('29');
+  await dialog.locator('#company-fy-start').fill('2026-04-01');
   await dialog.getByRole('button', { name: 'Create company' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'created with empty books' })).toBeVisible();
   await expect(page.getByRole('banner')).toContainText(second);
+  await expect(page.getByTitle('Financial period (Alt+F2)')).toContainText('FY 2026-27');
   await expect(page.getByText('Your day book is empty.')).toBeVisible();
   await expect(page.getByText(/0 vouchers posted/)).toBeVisible();
 
