@@ -24,7 +24,10 @@ async function signUp(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: /Create workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+  const cloudStatus = page.getByRole('button', { name: /^Cloud status:/ });
+  await cloudStatus.click();
   await expect(page.getByText(/Saved \d|Cloud copy active/)).toBeVisible({ timeout: 20_000 });
+  await cloudStatus.click();
   // The workspace-ready card appears once the first cloud copy lands; it covers the page.
   await page
     .getByRole('button', { name: 'Got it' })
