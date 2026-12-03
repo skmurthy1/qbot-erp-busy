@@ -37,6 +37,7 @@ import type {
   Gstr2bEntry,
   ImsDecisionRecord,
   InterestScheme,
+  InvoicePrintSettings,
   ItcDecisionRecord,
   LandedCost,
   LedgerAccount,
@@ -167,6 +168,7 @@ import {
   normalizePrintTemplate,
   templateErrors,
 } from '@/lib/printTemplates';
+import { normalizeInvoicePrintSettings } from '@/lib/printSettings';
 import { mirrorVoucher } from '@/lib/voucherLifecycle';
 import { unitUsage } from '@/lib/units';
 import { uid } from '@/lib/id';
@@ -682,6 +684,8 @@ export type AppAction =
   | { type: 'print/save'; clientId: string; template: PrintTemplate; actor?: string }
   | { type: 'print/delete'; clientId: string; templateId: string; actor?: string }
   | { type: 'print/duplicate'; clientId: string; templateId: string; actor?: string }
+  // Configure Sales Invoice — one settings object per workspace, saved as a whole.
+  | { type: 'print/settings'; clientId: string; settings: InvoicePrintSettings; actor?: string }
   // P-214 / P-215 — reusing one company's masters in another, and grouping companies so
   // their figures can be read together. A clone that would add nothing is refused: the
   // screen shows the preview, and an empty preview should not leave an audit line behind.
@@ -1616,6 +1620,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         interestSchemeId: incoming.interestSchemeId ?? existing.interestSchemeId,
         msmeUdyam: incoming.msmeUdyam ?? existing.msmeUdyam,
         bank: incoming.bank ?? existing.bank,
+        profile: incoming.profile ?? existing.profile,
         lastAlteredBy: actor,
         lastAlteredAt: at,
       };
@@ -3778,6 +3783,19 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         held ? 'Print template amended' : 'Print template created',
         stamped.name,
         `${stamped.types.length ? stamped.types.join(', ') : 'every voucher type'} · ${stamped.paper} · ${stamped.copies} cop${stamped.copies === 1 ? 'y' : 'ies'}`,
+      );
+      return { ...state, erpData: { ...state.erpData, [action.clientId]: dataset } };
+    }
+
+    case 'print/settings': {
+      const base = datasetOf(state, action.clientId);
+      const settings = normalizeInvoicePrintSettings(action.settings);
+      const dataset = withAudit(
+        { ...base, invoicePrint: settings },
+        action.actor ?? LIFECYCLE_ACTOR,
+        'Invoice print settings saved',
+        settings.layout.toUpperCase(),
+        `${settings.toggles.pageNo ? 'page numbers' : 'no page numbers'} · ${settings.headingMode} heading`,
       );
       return { ...state, erpData: { ...state.erpData, [action.clientId]: dataset } };
     }

@@ -444,6 +444,13 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
     return json({ doc: workspace.doc, version: workspace.version, updatedAt: workspace.updatedAt });
   }
 
+  if (path === '/api/accounts' && request.method === 'GET') {
+    const session = await requireSession(db, request);
+    const accounts = rows(await db.from('account_masters')
+      .select('*').eq('user_id', session.userId).order('name'));
+    return json({ accounts });
+  }
+
   if (path === '/api/workspace' && request.method === 'PUT') {
     const session = await requireSession(db, request);
     const body = await readJson(request, WORKSPACE_LIMIT_BYTES);
@@ -458,6 +465,7 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
 
   const known = [
     '/api/health', '/api/config', '/api/register', '/api/login', '/api/logout', '/api/me', '/api/workspace',
+    '/api/accounts',
     '/api/password/forgot', '/api/password/reset', '/api/verify/email', '/api/verify/resend',
   ];
   if (known.includes(path)) throw new AppError('method_not_allowed', 405);

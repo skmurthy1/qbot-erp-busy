@@ -60,6 +60,7 @@ test('register a workspace, sign in, raise an invoice, and export it', async ({ 
   });
   await page.locator('#voucher-party').fill('E2E Customer');
   await page.getByLabel('Service or ledger name').fill('Consulting services');
+  await page.locator('textarea[id$="-description"]').first().fill('Advisory retainer, March');
   await page.locator('input[id$="-qty"]').first().fill('1');
   await page.locator('input[id$="-rate"]').first().fill('2500');
   await page.getByRole('button', { name: 'Accept voucher' }).click();

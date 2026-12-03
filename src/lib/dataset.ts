@@ -17,6 +17,7 @@ import { voucherToLedgerEntries } from './gst';
 import { defaultCurrencies, defaultFxRates, isKnownCurrency } from './fx';
 import { round2 } from './money';
 import { defaultPrintTemplates, normalizePrintTemplate } from './printTemplates';
+import { defaultInvoicePrintSettings, normalizeInvoicePrintSettings } from './printSettings';
 import { defaultUnits } from './units';
 import { normalizeProject } from './projects';
 import { normalizeVoucherClass } from './voucherClasses';
@@ -230,6 +231,7 @@ export function emptyDataset(today: string = todayLocal()): ErpDataset {
     voucherClasses: [],
     ewaySets: [],
     printTemplates: defaultPrintTemplates(),
+    invoicePrint: defaultInvoicePrintSettings(),
     itcDecisions: [],
     imsDecisions: [],
     // P-096 / P-101 / P-106 — three registers a company builds up itself. Nothing is invented
@@ -492,6 +494,7 @@ export function normalizeDataset(
       Array.isArray(raw?.printTemplates) && raw.printTemplates.length > 0
         ? raw.printTemplates.map((template) => normalizePrintTemplate(template))
         : defaultPrintTemplates(),
+    invoicePrint: normalizeInvoicePrintSettings(raw?.invoicePrint),
     // P-126 / P-128 — the ITC board's durable decisions. A workspace saved before the workbench
     // has no rows and is not invented into any: its decisions, if it has any, are still read out
     // of the change log by `readItcDecisions`, which is why these stay optional.

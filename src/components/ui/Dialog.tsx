@@ -32,6 +32,13 @@ export function Dialog({
 }: DialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  // Keep the latest close handler in a ref: an inline `onClose` is a new function on
+  // every parent render, and putting it in the effect below would re-run the effect
+  // after each keystroke — stealing focus back to the autofocus field mid-typing.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -56,7 +63,7 @@ export function Dialog({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -85,7 +92,7 @@ export function Dialog({
       document.body.style.overflow = previousOverflow;
       previousActive?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

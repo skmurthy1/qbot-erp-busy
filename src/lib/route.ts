@@ -29,6 +29,8 @@ export type ErpScreen =
   | 'ledgers'
   | 'bills'
   | 'masters'
+  | 'accounts'
+  | 'items'
   | 'orders'
   | 'requisitions'
   | 'banking'
@@ -43,6 +45,7 @@ export type ErpScreen =
   | 'compliance'
   | 'defaults'
   | 'prints'
+  | 'print-settings'
   | 'group'
   | 'gst'
   /** P-126 — the ITC workbench sits beside the returns it feeds. */
@@ -100,6 +103,8 @@ const ERP_SCREENS: ErpScreen[] = [
   'ledgers',
   'bills',
   'masters',
+  'accounts',
+  'items',
   'orders',
   'requisitions',
   'banking',
@@ -114,6 +119,7 @@ const ERP_SCREENS: ErpScreen[] = [
   'compliance',
   'defaults',
   'prints',
+  'print-settings',
   'group',
   'gst',
   'itc',

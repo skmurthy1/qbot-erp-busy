@@ -1,4 +1,4 @@
-import { Check, Copy, Plus, Printer, TriangleAlert, Trash2 } from 'lucide-react';
+import { Check, Copy, Plus, Printer, Settings2, TriangleAlert, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
@@ -13,6 +13,7 @@ import { VOUCHER_META, VOUCHER_ORDER } from '@/lib/constants';
 import { formatDate } from '@/lib/date';
 import { companyPrintProfile, newPrintTemplate, normalizePrintTemplate, PAPERS, pickPrintTemplate, PLACEHOLDERS, TEMPLATE_FLAGS, templateErrors, unknownTokens, VALUE_CONDITIONS, COPIES_MAX, COPIES_MIN, MARGIN_MAX, MARGIN_MIN } from '@/lib/printTemplates';
 import { voucherHtml } from '@/lib/print';
+import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import type { ISODate, TenantClient } from '@/types/admin';
@@ -234,6 +235,13 @@ export function PrintDesignerView({ client, today }: { client: TenantClient; tod
           <Button variant="ghost" onClick={printSample}>
             <Printer className="mr-1 size-4" aria-hidden />
             Print preview
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => navigate({ area: 'erp', erpScreen: 'print-settings' })}
+          >
+            <Settings2 className="mr-1 size-4" aria-hidden />
+            Configure invoice
           </Button>
           <Button onClick={save} disabled={errors.length > 0}>
             <Check className="mr-1 size-4" aria-hidden />

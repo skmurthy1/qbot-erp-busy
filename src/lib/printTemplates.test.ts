@@ -219,8 +219,8 @@ describe('the printed sheet', () => {
     expect(plain).toContain('Statutory compliance');
     expect(plain).toContain('IRN: a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2 · ACK No: 18110001234567');
     expect(plain).toContain('e-Way Bill: 321654321098 · Vehicle MH12AB1234');
-    expect(plain).not.toContain('Amount in words');
-    expect(plain).not.toContain('ORIGINAL FOR');
+    expect(plain).toContain('Amount in words');
+    expect(plain).toContain('ORIGINAL FOR Mehta Garments');
     expect(plain).toContain('@page { size: A4; margin: 16mm; }');
   });
 
@@ -266,13 +266,13 @@ describe('the printed sheet', () => {
       }),
       { bank: { bankName: 'HDFC Bank', accountNo: '50210', ifsc: 'HDFC0001234' } },
     );
-    expect(html).toContain('<p class="strap">TAX INVOICE UNDER GST</p>');
+    expect(html).toContain('<p class="strap-line">TAX INVOICE UNDER GST</p>');
     expect(html).toContain('Thank you Mehta Garments. Cheque 044128.');
     expect(html).toContain('<strong>Amount in words:</strong> Five Thousand Nine Hundred Rupees Only');
     expect(html).toContain('ORIGINAL FOR Mehta Garments');
     expect(html).toContain('@page { size: A5; margin: 10mm; }');
     expect(html).toContain('color: #0055aa');
-    expect(html).not.toContain('Bank details');
+    expect(html).toContain('Bank details');
   });
 
   it('prints the bank block only when the company has an account on a ledger', () => {

@@ -13,6 +13,7 @@ const REQUIRED = [
   ['users', ['email', 'email_verified_at']],
   ['password_resets', ['used_at']],
   ['email_verifications', ['token_digest', 'user_id', 'email', 'expires_at', 'used_at']],
+  ['account_masters', ['user_id', 'client_id', 'id', 'name', 'ledger_group', 'updated_at']],
 ];
 
 const target = process.argv[2] ?? process.env.DB_PATH;

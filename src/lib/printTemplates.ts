@@ -96,6 +96,18 @@ export const DEFAULT_LAYOUT: Record<TemplateFlag, boolean> = {
   signature: true,
 };
 
+/** A counter receipt: rate and HSN stay off the 80 mm paper, and no statutory blocks print. */
+export const RETAIL_LAYOUT: Record<TemplateFlag, boolean> = {
+  ...DEFAULT_LAYOUT,
+  hsn: false,
+  rate: false,
+  gstColumn: false,
+  bankDetails: false,
+  compliance: false,
+  narration: false,
+  signature: false,
+};
+
 const KNOWN_FLAGS = new Set<string>(TEMPLATE_FLAGS.map((row) => row.flag));
 const KNOWN_VALUE_CONDITIONS = new Set<string>(VALUE_CONDITIONS.map((row) => row.key));
 
@@ -253,17 +265,8 @@ export function defaultPrintTemplates(): PrintTemplate[] {
       builtIn: true,
       types: ['sales', 'receipt'],
       heading: 'BILL OF SUPPLY',
+      flags: RETAIL_LAYOUT,
       footer: 'Goods once sold will not be taken back except for manufacturing defects. Thank you for shopping with us.',
-      flags: {
-        ...DEFAULT_LAYOUT,
-        hsn: false,
-        rate: false,
-        gstColumn: false,
-        bankDetails: false,
-        compliance: false,
-        narration: false,
-        signature: false,
-      },
     },
     {
       ...newPrintTemplate('Payment / receipt advice'),
@@ -356,6 +359,9 @@ export interface PrintExtras {
   phone?: string;
   email?: string;
   bank?: BankAccountDetail;
+  /** The selected party's billing and shipping addresses, when it carries them. */
+  billingAddress?: string;
+  shippingAddress?: string;
 }
 
 /**
@@ -373,6 +379,28 @@ export function companyPrintProfile(dataset: ErpDataset, client: TenantClient): 
     phone: client.mobile || undefined,
     email: client.email || undefined,
     bank: bank?.bank,
+  };
+}
+
+/** The company profile plus the party's billing/shipping addresses, for one print run. */
+export function voucherPrintExtras(
+  dataset: ErpDataset,
+  client: TenantClient,
+  voucher: Voucher,
+): PrintExtras {
+  const base = companyPrintProfile(dataset, client);
+  const party = dataset.accounts.find(
+    (account) => account.name.trim().toLowerCase() === voucher.partyName.trim().toLowerCase(),
+  );
+  const addressOf = (kind: 'billing' | 'shipping') => {
+    const entry = party?.addresses?.find((row) => row.kind === kind);
+    if (!entry) return undefined;
+    return [entry.line1, entry.line2, entry.city].filter(Boolean).join(', ') || undefined;
+  };
+  return {
+    ...base,
+    billingAddress: addressOf('billing') ?? party?.address,
+    shippingAddress: addressOf('shipping'),
   };
 }
 

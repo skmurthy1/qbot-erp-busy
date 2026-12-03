@@ -15,6 +15,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
+import { VoucherPrintDialog } from './VoucherPrintDialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -61,9 +62,10 @@ import { stockSummary } from '@/lib/inventory';
 import { formatINRDecimal, round2, toNumber } from '@/lib/money';
 import { documentMessage, mailtoLink } from '@/lib/delivery';
 import { partyPhone, waShareLink } from '@/lib/whatsapp';
-import { printVoucherFor } from '@/lib/print';
+import { itemRateFor, requestItemMaster } from '@/lib/itemMaster';
+import { navigate } from '@/lib/route';
 import { panFromGstin, quarterOf, TDS_SECTIONS } from '@/lib/tds';
-import { INDIAN_STATES, stateName } from '@/lib/states';
+import { INDIAN_STATES, stateCodeFromGstin, stateName } from '@/lib/states';
 import { isValidGstin } from '@/lib/validation';
 // P-071 — the class a desk is keyed under: which types it may raise and the heads it locks.
 import { classLineFor, classesFor } from '@/lib/voucherClasses';
@@ -96,6 +98,7 @@ interface QuickStockDraft {
   side: 'production' | 'consumption';
   name: string;
   sku: string;
+  description: string;
   hsn: string;
   unit: string;
   gstRate: string;
@@ -106,6 +109,8 @@ interface LineDraft {
   id: string;
   stockItemId: string;
   ledgerName: string;
+  /** The description printed under the item name; distinct from the line note. */
+  description: string;
   hsn: string;
   qty: string;
   rate: string;
@@ -189,6 +194,7 @@ function makeLine(gstRate = 18): LineDraft {
     id: uid('line'),
     stockItemId: '',
     ledgerName: '',
+    description: '',
     hsn: '',
     qty: '1',
     rate: '',
@@ -226,6 +232,7 @@ function VoucherLineRow({
   canRemove,
   hideRate = false,
   bookInfo = null,
+  priceKind = 'sales',
 }: {
   line: LineDraft;
   index: number;
@@ -241,6 +248,7 @@ function VoucherLineRow({
   canRemove: boolean;
   hideRate?: boolean;
   bookInfo?: { bookQty: number; avgRate: number } | null;
+  priceKind?: 'sales' | 'purchase';
 }) {
   const item = stockItems.find((entry) => entry.id === line.stockItemId);
   // The filter narrows what is offered, never what is already on the bill: a line carrying an
@@ -273,8 +281,9 @@ function VoucherLineRow({
               onPatch(line.id, {
                 stockItemId: event.target.value,
                 ledgerName: next?.name ?? '',
+                description: next ? next.description ?? '' : line.description,
                 hsn: next?.hsn ?? '',
-                rate: next ? String(next.openingRate) : line.rate,
+                rate: next ? String(itemRateFor(next, priceKind)) : line.rate,
                 gstRate: next ? next.gstRate : line.gstRate,
               });
             }}
@@ -447,6 +456,23 @@ function VoucherLineRow({
           </button>
         </div>
       </div>
+      <div className="mt-2">
+        <label
+          htmlFor={`${line.id}-description`}
+          className="block font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground"
+        >
+          Item description <span className="text-brand-red">*</span>
+        </label>
+        <textarea
+          id={`${line.id}-description`}
+          rows={2}
+          aria-required="true"
+          value={line.description}
+          onChange={(event) => onPatch(line.id, { description: event.target.value })}
+          placeholder="What is being sold — printed under the item name"
+          className="mt-1 w-full rounded-sm border border-border bg-card px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:outline-none"
+        />
+      </div>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-2">
         <div className="flex min-w-[14rem] flex-1 flex-wrap items-end gap-3">
           {item && bookInfo ? (
@@ -601,6 +627,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   const [gstinError, setGstinError] = useState('');
   const [formError, setFormError] = useState('');
   const [posted, setPosted] = useState<Voucher | null>(null);
+  const [printTarget, setPrintTarget] = useState<Voucher | null>(null);
   const [quickStock, setQuickStock] = useState<QuickStockDraft | null>(null);
   const [quickStockError, setQuickStockError] = useState('');
 
@@ -656,8 +683,32 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   const mayApprovePayment = can('payment.approve');
   const documentKind =
     type === 'quotation' || type === 'delivery_challan' ? type : null;
-  const intraState = placeOfSupply === client.stateCode;
-  const supplyType: SupplyType = supplyOverride || (intraState ? 'intra' : 'inter');
+  const partyAccount = useMemo(() => {
+    const name = partyName.trim().toLowerCase();
+    if (!name) return null;
+    return (
+      dataset.accounts.find((account) => account.name.trim().toLowerCase() === name) ?? null
+    );
+  }, [dataset.accounts, partyName]);
+  /**
+   * The tax mode follows the place of supply against the party's state. A GSTIN typed on
+   * the voucher wins, then the selected party's master, and only then the company's own
+   * state — so changing the place of supply, the party or its GSTIN re-splits the tax at
+   * once instead of leaving the previous mode in place.
+   */
+  const partyStateCode =
+    stateCodeFromGstin(partyGstin) ||
+    (partyAccount?.stateCode ?? '').trim() ||
+    stateCodeFromGstin(partyAccount?.gstin ?? '');
+  const autoIntraState = partyStateCode
+    ? placeOfSupply === partyStateCode
+    : placeOfSupply === client.stateCode;
+  const supplyType: SupplyType = supplyOverride || (autoIntraState ? 'intra' : 'inter');
+  const intraState = supplyType === 'intra';
+  /** A stale intra/inter override must not survive a change that re-derives the mode. */
+  const resetAutoSupply = () => {
+    setSupplyOverride((current) => (current === 'intra' || current === 'inter' ? '' : current));
+  };
   const zeroRated = supplyType === 'export' || supplyType === 'sez';
   const lutZero = zeroRated && lut;
   const isStockJournal = type === 'stock_journal';
@@ -799,6 +850,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       id: uid('line'),
       stockItemId: item?.id ?? '',
       ledgerName: item ? item.name : line.ledgerName,
+      description: line.description ?? item?.description ?? '',
       hsn: line.hsn ?? '',
       qty: qty ? String(round2(qty)) : '1',
       rate: String(line.rate ?? (item ? item.openingRate : '')),
@@ -895,6 +947,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       .filter(Boolean);
     return {
       ledgerName: item?.name ?? line.ledgerName.trim(),
+      description: line.description.trim() || item?.description?.trim() || undefined,
       taxable: round2(qty * rate),
       gstRate,
       stockItemId: item?.id,
@@ -1363,6 +1416,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       side,
       name: '',
       sku: '',
+      description: '',
       hsn: '',
       unit: unitNames[0] ?? 'Nos',
       gstRate: '18',
@@ -1375,6 +1429,11 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     const name = quickStock.name.trim();
     if (!name) {
       setQuickStockError('Item name is required.');
+      return;
+    }
+    const description = quickStock.description.trim();
+    if (!description) {
+      setQuickStockError('Item description is required — it prints on every invoice line.');
       return;
     }
     if (
@@ -1393,6 +1452,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       id: uid('item'),
       name,
       sku: quickStock.sku.trim().toUpperCase() || name.slice(0, 6).toUpperCase(),
+      description,
       hsn: quickStock.hsn.trim() || '0000',
       unit: quickStock.unit,
       gstRate: toNumber(quickStock.gstRate),
@@ -1407,6 +1467,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       patchConsumptionLine(quickStock.lineId, {
         stockItemId: item.id,
         ledgerName: item.name,
+        description,
         hsn: item.hsn,
         rate: quickStock.rate,
         gstRate: item.gstRate,
@@ -1415,6 +1476,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       patchLine(quickStock.lineId, {
         stockItemId: item.id,
         ledgerName: item.name,
+        description,
         hsn: item.hsn,
         rate: quickStock.rate,
         gstRate: item.gstRate,
@@ -1495,6 +1557,12 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         );
         return;
       }
+      if (
+        [...normalizedLines, ...normalizedConsumption].some((line) => !line.description?.trim())
+      ) {
+        setFormError('Add an item description on every consumed and produced line.');
+        return;
+      }
       if (journalConsumed <= 0 && journalProduced <= 0) {
         setFormError('A stock journal needs at least one consumed or produced item.');
         return;
@@ -1527,6 +1595,10 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       }
       if (voucherLines.some((line) => line.taxable <= 0)) {
         setFormError('Every line needs a quantity and rate above zero.');
+        return;
+      }
+      if (voucherLines.some((line) => !line.description?.trim())) {
+        setFormError('Add an item description on every line — it prints on the invoice.');
         return;
       }
     } else {
@@ -2163,7 +2235,10 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   <Select
                     id="voucher-place"
                     value={placeOfSupply}
-                    onChange={(event) => setPlaceOfSupply(event.target.value)}
+                    onChange={(event) => {
+                      resetAutoSupply();
+                      setPlaceOfSupply(event.target.value);
+                    }}
                   >
                     {INDIAN_STATES.map((entry) => (
                       <option key={entry.code} value={entry.code}>
@@ -2191,7 +2266,10 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                     id="voucher-party"
                     list="voucher-parties"
                     value={partyName}
-                    onChange={(event) => setPartyName(event.target.value)}
+                    onChange={(event) => {
+                      resetAutoSupply();
+                      setPartyName(event.target.value);
+                    }}
                     placeholder={type === 'receipt' ? 'Mehta Garments' : 'Mehta Garments'}
                   />
                 </Field>
@@ -2289,9 +2367,10 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   <Input
                     id="voucher-gstin"
                     value={partyGstin}
-                    onChange={(event) =>
-                      setPartyGstin(event.target.value.toUpperCase().slice(0, 15))
-                    }
+                    onChange={(event) => {
+                      resetAutoSupply();
+                      setPartyGstin(event.target.value.toUpperCase().slice(0, 15));
+                    }}
                     placeholder="27AABCM1234K1Z5"
                     className="font-mono text-xs uppercase"
                   />
@@ -2846,6 +2925,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                       showGst={entryMode !== 'inventory_only'}
                       showHsn
                       canRemove={lines.length > 1}
+                      priceKind={type.startsWith('purchase') ? 'purchase' : 'sales'}
                     />
                   ))
                 )}
@@ -3244,6 +3324,28 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
             <Button variant="secondary" size="sm" onClick={() => setQuickStock(null)}>
               Cancel
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                requestItemMaster({
+                  create: true,
+                  draft: {
+                    name: quickStock?.name ?? '',
+                    sku: quickStock?.sku ?? '',
+                    description: quickStock?.description ?? '',
+                    hsn: quickStock?.hsn ?? '',
+                    unit: quickStock?.unit,
+                    gstRate: quickStock?.gstRate,
+                    salesPrice: quickStock?.rate,
+                  },
+                });
+                setQuickStock(null);
+                navigate({ area: 'erp', erpScreen: 'items' });
+              }}
+            >
+              Open full item master
+            </Button>
             <Button size="sm" onClick={saveQuickStock}>
               Create &amp; add
             </Button>
@@ -3275,6 +3377,20 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   className="font-mono text-xs uppercase"
                 />
               </Field>
+              <div className="sm:col-span-2">
+                <Field label="Item description" htmlFor="quick-stock-description" hint="Required — copied to the voucher line and printed on the invoice.">
+                  <textarea
+                    id="quick-stock-description"
+                    rows={2}
+                    value={quickStock.description}
+                    onChange={(event) =>
+                      setQuickStock({ ...quickStock, description: event.target.value })
+                    }
+                    placeholder="Mens cotton full-sleeve shirt, 40s count"
+                    className="w-full rounded-sm border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:outline-none"
+                  />
+                </Field>
+              </div>
               <Field label="HSN / SAC (optional)" htmlFor="quick-stock-hsn">
                 <Input
                   id="quick-stock-hsn"
@@ -3381,7 +3497,10 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => printVoucherFor(dataset, client, posted)}
+                onClick={() => {
+                  setPrintTarget(posted);
+                  setPosted(null);
+                }}
               >
                 <Printer className="size-3.5" />
                 Print
@@ -3416,6 +3535,14 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
           </div>
         ) : null}
       </Dialog>
+
+      <VoucherPrintDialog
+        open={Boolean(printTarget)}
+        onClose={() => setPrintTarget(null)}
+        client={client}
+        dataset={dataset}
+        voucher={printTarget}
+      />
     </div>
   );
 }

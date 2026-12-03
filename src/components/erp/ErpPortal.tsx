@@ -7,6 +7,7 @@ import { isWorkable } from '@/lib/companyLifecycle';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { currentClient, planFor } from '@/state/selectors';
 import { useToday } from '@/state/useToday';
+import { AccountMasterView } from './AccountMasterView';
 import { AssetsView } from './AssetsView';
 import { AuditTrailView } from './AuditTrailView';
 import { BillsView } from './BillsView';
@@ -18,6 +19,7 @@ import { CurrencyView } from './CurrencyView';
 import { DataBackupRestoreView } from './DataBackupRestoreView';
 import { DefaultsView } from './DefaultsView';
 import { InventoryView } from './InventoryView';
+import { ItemMasterView } from './ItemMasterView';
 import { LandedCostView } from './LandedCostView';
 import { DayBook } from './DayBook';
 import { ErpDashboard } from './ErpDashboard';
@@ -31,6 +33,7 @@ import { PayrollView } from './PayrollView';
 import { ProjectsView } from './ProjectsView';
 import { PosView } from './PosView';
 import { PrintDesignerView } from './PrintDesignerView';
+import { ConfigureInvoiceView } from './ConfigureInvoiceView';
 import { CompanyGroupView } from './CompanyGroupView';
 import { ReportsView } from './ReportsView';
 import { RequisitionsView } from './RequisitionsView';
@@ -140,6 +143,8 @@ export function ErpPortal({ route }: { route: Route }) {
       {screen === 'voucher' ? <VoucherEntry client={client} today={today} /> : null}
       {screen === 'pos' ? <PosView client={client} today={today} /> : null}
       {screen === 'masters' ? <MastersView client={client} today={today} /> : null}
+      {screen === 'accounts' ? <AccountMasterView client={client} today={today} /> : null}
+      {screen === 'items' ? <ItemMasterView client={client} today={today} /> : null}
       {screen === 'orders' ? <OrdersView client={client} today={today} /> : null}
       {screen === 'requisitions' ? <RequisitionsView client={client} today={today} /> : null}
       {screen === 'banking' ? <BankingView client={client} today={today} /> : null}
@@ -156,6 +161,7 @@ export function ErpPortal({ route }: { route: Route }) {
       {screen === 'compliance' ? <ComplianceDocsView client={client} today={today} /> : null}
       {screen === 'defaults' ? <DefaultsView client={client} today={today} /> : null}
       {screen === 'prints' ? <PrintDesignerView client={client} today={today} /> : null}
+      {screen === 'print-settings' ? <ConfigureInvoiceView client={client} today={today} /> : null}
       {screen === 'group' ? <CompanyGroupView client={client} today={today} /> : null}
       {screen === 'gst' ? <GstReturnsView client={client} today={today} /> : null}
       {screen === 'itc' ? <ItcWorkbenchView client={client} today={today} /> : null}
