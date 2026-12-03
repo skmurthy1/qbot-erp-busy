@@ -19,13 +19,12 @@ import { createBackup, readBackupFile, type BackupCheck } from '@/lib/backup';
 import type { BusyParseResult } from '@/lib/busyDat';
 import { buildBusyDat, materializeBusyImport, parseBusyDat, sampleBusyDat } from '@/lib/busyDat';
 import { VOUCHER_META } from '@/lib/constants';
-import { normalizeDataset } from '@/lib/dataset';
+import { datasetForRestore } from '@/lib/restore';
 import { formatDate, nowISO } from '@/lib/date';
 import { slugify } from '@/lib/id';
 import { formatINR, formatINRDecimal } from '@/lib/money';
 import { buildTallyXml, parseTallyXml, planTallyImport, tallyImportSummary, type TallyImportResult } from '@/lib/tallyXml';
 import { downloadText, downloadWorkbook as writeWorkbook } from '@/services/adminService';
-import { backfillLegacyDataset } from '@/services/seed';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
@@ -338,13 +337,14 @@ export function DataBackupRestoreView({
       const check = readBackupFile(await file.text());
       // J-11 — an edited file never reaches the confirmation dialog. The two hashes are shown
       // instead, because "restore refused" without the evidence is not an answer anyone can act on.
-      if (check.verdict === 'invalid' || check.verdict === 'tampered' || !check.dataset) {
+      const source = check.dataset;
+      if (check.verdict === 'invalid' || check.verdict === 'tampered' || !source) {
         setRestoreError(check.reason);
         return;
       }
       setRestoreCandidate({
         filename: file.name,
-        dataset: backfillLegacyDataset(client, normalizeDataset(check.dataset, today), today),
+        dataset: datasetForRestore(client, source, check.verdict, today),
         check,
       });
     } catch {
