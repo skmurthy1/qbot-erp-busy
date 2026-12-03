@@ -16,7 +16,7 @@ export function accountPath(): string {
 }
 
 export function shotPath(name: string): string {
-  const dir = join(process.cwd(), 'test-results', 'staging-shots');
+  const dir = join(process.cwd(), 'qa-artifacts', 'screens');
   mkdirSync(dir, { recursive: true });
   return join(dir, `${name}.png`);
 }
