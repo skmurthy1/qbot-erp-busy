@@ -88,7 +88,7 @@ import {
   VOUCHER_TYPE_EVENT,
   type MasterAction,
 } from '@/lib/constants';
-import { financialYearPeriod, emptyDataset } from '@/lib/dataset';
+import { activeVouchers, financialYearPeriod, emptyDataset } from '@/lib/dataset';
 import { copyMastersInto, periodFromFinancialYear } from '@/lib/company';
 import { createTenantClient } from '@/services/adminService';
 import { CompanySelectDialog, type CompanyCreateValues } from './CompanySelectDialog';
@@ -201,6 +201,11 @@ const TITLES: Record<string, { title: string; description: string }> = {
   banking: { title: 'Banking', description: 'Bank reconciliation against imported statements and the post-dated cheque register.' },
   inventory: { title: 'Inventory', description: 'Stock summary, godowns, batch lots and serial tracking with weighted-average valuation.' },
   payroll: { title: 'Payroll', description: 'Employee master, monthly salary runs with PF and TDS, and printable payslips.' },
+  bills: { title: 'Outstanding', description: 'Bill-wise outstanding, ageing, interest and collections.' },
+  assets: { title: 'Fixed assets', description: 'Asset register, Schedule II depreciation and the disposal journal.' },
+  cost: { title: 'Cost centres', description: 'Centre utilisation, budget versus actual and cost allocation.' },
+  projects: { title: 'Projects & tasks', description: 'Project profitability, task deadlines and billable work.' },
+  tds: { title: 'TDS & TCS', description: 'Section-wise deduction, challans and the quarterly statement.' },
   currency: { title: 'Currency & forex', description: 'Standard rates by date, exchange gain or loss on settlement, and the revaluation of open foreign exposure.' },
   landed: { title: 'Landed cost', description: 'Freight, cartage, insurance and clearing spread across the items of a purchase bill, then carried to cost.' },
   compliance: { title: 'Compliance documents', description: 'e-Invoice acknowledgements and e-way bills — capture an IRN, withdraw one in time, extend a moving bill, consolidate a load.' },
@@ -211,6 +216,7 @@ const TITLES: Record<string, { title: string; description: string }> = {
     description: 'Configure Sales Invoice — heading, header blocks, 22 print switches, logo, bank details, declaration and the three layouts.',
   },
   ledgers: { title: 'Ledgers', description: 'Account balances, opening balances and entry-level detail.' },
+  group: { title: 'Company group', description: 'Consolidated group view, company comparison and cloning.' },
   gst: { title: 'GST returns', description: 'GSTR-1, GSTR-3B, 2B reconciliation and e-invoice workflow.' },
   itc: {
     title: 'ITC workbench',
@@ -742,7 +748,7 @@ export function ErpShell({
     dataset.period.label,
   ]);
 
-  const recentVouchers = dataset.vouchers
+  const recentVouchers = activeVouchers(dataset)
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, 8);

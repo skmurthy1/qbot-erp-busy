@@ -57,6 +57,7 @@ import { downloadText, downloadWorkbook } from '@/services/adminService';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
+import { activeVouchers } from '@/lib/dataset';
 
 type TabId = 'year' | 'gstr1' | 'gstr3b' | 'gstr2b' | 'gstr9' | 'hsndocs' | 'einvoice';
 
@@ -210,7 +211,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
 
   const fyOptions = useMemo(() => {
     const current = fiscalYearStartYear(today);
-    const earliest = dataset.vouchers.reduce(
+    const earliest = activeVouchers(dataset).reduce(
       (min, voucher) => Math.min(min, fiscalYearStartYear(voucher.date)),
       current,
     );
@@ -219,7 +220,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
       options.push({ startYear: year, label: fiscalYearLabel(year) });
     }
     return options;
-  }, [dataset.vouchers, today]);
+  }, [dataset, today]);
 
   const calendar = useMemo(
     () => filingCalendar(dataset, fyStart, today),

@@ -20,6 +20,7 @@ import type { BusyParseResult } from '@/lib/busyDat';
 import { buildBusyDat, materializeBusyImport, parseBusyDat, sampleBusyDat } from '@/lib/busyDat';
 import { VOUCHER_META } from '@/lib/constants';
 import { countOf } from '@/lib/count';
+import { activeVouchers } from '@/lib/dataset';
 import { datasetForRestore } from '@/lib/restore';
 import { formatDate, nowISO } from '@/lib/date';
 import { slugify } from '@/lib/id';
@@ -906,7 +907,7 @@ export function DataBackupRestoreView({
               {countOf(restoreCandidate.dataset.ledgers.length, 'ledger entry', 'ledger entries')}.
             </p>
             <p className="text-xs text-muted-foreground">
-              Currently posted: {countOf(dataset.vouchers.length, 'voucher')} ·{' '}
+              Currently posted: {countOf(activeVouchers(dataset).length, 'voucher')} ·{' '}
               {countOf(dataset.ledgers.length, 'ledger entry', 'ledger entries')}.
             </p>
           </div>

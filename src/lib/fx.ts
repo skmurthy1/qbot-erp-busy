@@ -209,11 +209,18 @@ function partyKey(name: string): string {
   return name.trim().toLowerCase();
 }
 
-/** Bills and payments that carry currency terms, oldest first. */
+/** Bills and payments that carry currency terms, oldest first. A draft or approval-pending
+ *  document has moved no money, so it cannot be open or settled exposure yet. */
 function fxVouchers(dataset: ErpDataset): Voucher[] {
   const base = baseCurrencyOf(dataset);
   return dataset.vouchers
-    .filter((voucher) => !voucher.deleted && isForeign(voucher, base))
+    .filter(
+      (voucher) =>
+        !voucher.deleted &&
+        !voucher.optional &&
+        (voucher.status === undefined || voucher.status === 'posted') &&
+        isForeign(voucher, base),
+    )
     .sort((a, b) => (a.date === b.date ? a.number.localeCompare(b.number) : a.date < b.date ? -1 : 1));
 }
 

@@ -21,6 +21,7 @@ import {
   cloudResetPassword, cloudVerifyEmail, cloudWorkspace,
 } from '@/services/cloud';
 import { sealConsolePin } from '@/lib/credentials';
+import { setCloudFlush } from '@/lib/cloudFlush';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useHashRoute } from '@/state/useHashRoute';
 import type { PersistedState } from '@/types/state';
@@ -89,17 +90,27 @@ export function CloudSync({ children }: { children: ReactNode }) {
   stateRef.current = state;
   snapshotRef.current = cloud;
 
-  const push = useCallback(async (baseVersion: number, doc: PersistedState): Promise<boolean> => {
+  const push = useCallback(async (baseVersion: number, doc: PersistedState, keepalive = false): Promise<boolean> => {
     const bytes = docBytes(doc);
     if (shouldRefusePush(bytes)) {
       pendingRef.current = false;
       setCloud((current) => cloudReducer(current, { type: 'refused', notice: 'payload_too_large' }));
       return false;
     }
-    const result = await cloudPush(baseVersion, doc);
+    const result = await cloudPush(baseVersion, doc, keepalive);
     if (result.ok && result.data) {
       pendingRef.current = false;
       const { version, updatedAt } = result.data;
+      // Reflect the confirmed version before React re-renders, so a write that follows
+      // an awaited one in the same async step uses the new base version, not a stale one.
+      snapshotRef.current = {
+        ...snapshotRef.current,
+        stage: 'live',
+        version,
+        savedAt: updatedAt,
+        queued: false,
+        notice: null,
+      };
       setCloud((current) => cloudReducer(current, { type: 'saved', version, at: updatedAt }));
       return true;
     }
@@ -117,8 +128,8 @@ export function CloudSync({ children }: { children: ReactNode }) {
   /** Keeps one write in flight at a time, so a company switch can wait for it and take the
    *  version the server just issued instead of racing it with the same base version. */
   const pushTracked = useCallback(
-    (baseVersion: number, doc: PersistedState): Promise<boolean> => {
-      const promise = push(baseVersion, doc);
+    (baseVersion: number, doc: PersistedState, keepalive = false): Promise<boolean> => {
+      const promise = push(baseVersion, doc, keepalive);
       inflightRef.current = promise;
       void promise.finally(() => {
         if (inflightRef.current === promise) inflightRef.current = null;
@@ -127,6 +138,59 @@ export function CloudSync({ children }: { children: ReactNode }) {
     },
     [push],
   );
+
+  /** Write the document as it stands now, skipping the debounce. A confirmation that the
+   *  operator can reload against must wait for this: the unload keepalive is capped at
+   *  64 KiB and a real workspace is larger, so it cannot carry the copy. */
+  const flushNow = useCallback(async (): Promise<boolean> => {
+    // The caller dispatches the change first; wait for the provider to commit it.
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    if (!mayPush(snapshotRef.current)) {
+      // No account at all is the offline demo, where the browser copy is the only copy.
+      return snapshotRef.current.account === null;
+    }
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (inflightRef.current) await inflightRef.current.catch(() => false);
+    if (!mayPush(snapshotRef.current)) {
+      return snapshotRef.current.account === null;
+    }
+    return pushTracked(snapshotRef.current.version, stateRef.current);
+  }, [pushTracked]);
+
+  useEffect(() => {
+    if (!active) {
+      setCloudFlush(null);
+      return;
+    }
+    setCloudFlush(flushNow);
+    return () => setCloudFlush(null);
+  }, [active, flushNow]);
+
+  // A debounced write only starts 2.5 s after the last keystroke. The posting paths await
+  // `flushNow` before they confirm, so that copy is safe; this listener is the best effort
+  // for every other edit. It stays deliberate: a keepalive body is capped by the browser,
+  // so a large workspace may not fit, and the local copy remains the fallback.
+  useEffect(() => {
+    if (!active) return;
+    const flush = () => {
+      if (timerRef.current === null || !mayPush(snapshotRef.current)) return;
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+      void pushTracked(snapshotRef.current.version, stateRef.current, true);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [active, pushTracked]);
 
   /**
    * One sign-out for both layers. The ERP's own button used to leave the cloud session

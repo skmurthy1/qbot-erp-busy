@@ -140,6 +140,7 @@ export function AssetsView({ client, today }: { client: TenantClient; today: ISO
   const [draft, setDraft] = useState<AssetDraft>(() => blankDraft(today));
   const [depRow, setDepRow] = useState<AssetRegisterRow | null>(null);
   const [disposeRow, setDisposeRow] = useState<AssetRegisterRow | null>(null);
+  const [deleteRow, setDeleteRow] = useState<AssetRegisterRow | null>(null);
   const [proceeds, setProceeds] = useState('');
   const [proceedsLedger, setProceedsLedger] = useState('Bank');
   const [lifeFilter, setLifeFilter] = useState('');
@@ -443,10 +444,7 @@ export function AssetsView({ client, today }: { client: TenantClient; today: ISO
                   setProceeds(String(row.wdv));
                   setProceedsLedger(paymentLedgers(dataset)[0]);
                 }}
-                onDelete={() => {
-                  dispatch({ type: 'asset/delete', clientId: client.id, assetId: row.asset.id });
-                  toast(`${row.name} removed from the register.`, 'default');
-                }}
+                onDelete={() => setDeleteRow(row)}
               />
             ))}
           </Table>
@@ -717,6 +715,41 @@ export function AssetsView({ client, today }: { client: TenantClient; today: ISO
               : 'No charge falls due for this asset in the selected year.'}
           </p>
         )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteRow)}
+        onClose={() => setDeleteRow(null)}
+        title="Delete this asset?"
+        description={
+          deleteRow
+            ? `${deleteRow.name} · cost ${formatINR(deleteRow.cost)}, written-down value ${formatINR(deleteRow.wdv)}`
+            : ''
+        }
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteRow(null)}>
+              Keep asset
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (!deleteRow) return;
+                dispatch({ type: 'asset/delete', clientId: client.id, assetId: deleteRow.asset.id });
+                toast(`${deleteRow.name} removed from the register.`, 'default');
+                setDeleteRow(null);
+              }}
+            >
+              <Trash2 className="mr-1 size-4" aria-hidden />
+              Delete asset
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          The register row and its depreciation schedule are removed. Depreciation journals already
+          posted stay in the books, so reconcile them or use Dispose instead when the asset was sold.
+        </p>
       </Dialog>
 
       <Dialog

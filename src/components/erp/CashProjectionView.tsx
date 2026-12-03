@@ -163,6 +163,13 @@ export function CashProjectionView({
   };
 
   const deletePlan = (plan: CashPlan) => {
+    if (
+      !window.confirm(
+        `Remove “${plan.name}” from the projection? Its saved assumptions are deleted; the books do not change.`,
+      )
+    ) {
+      return;
+    }
     dispatch({ type: 'cashPlan/delete', clientId: client.id, planId: plan.id, actor: operator?.name });
     toast(`${plan.name} removed from the projection`, 'default');
   };

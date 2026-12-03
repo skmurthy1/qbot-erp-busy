@@ -199,6 +199,7 @@ export function DefaultsView({ client, today }: { client: TenantClient; today: I
       toast(`${operator?.name ?? 'This role'} cannot change company settings.`, 'error');
       return;
     }
+    if (!window.confirm(`Remove the default Dr/Cr heads for ${VOUCHER_META[type].label}?`)) return;
     dispatch({ type: 'defaults/delete', clientId: client.id, voucherType: type, actor: actor() });
     toast(`${VOUCHER_META[type].label} falls back to its standard opening.`, 'default');
   };

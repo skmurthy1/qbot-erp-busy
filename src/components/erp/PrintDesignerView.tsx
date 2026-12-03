@@ -19,6 +19,7 @@ import { datasetFor } from '@/state/selectors';
 import type { ISODate, TenantClient } from '@/types/admin';
 import type { PrintTemplate, Voucher, VoucherType } from '@/types/erp';
 import { useOperator } from './OperatorContext';
+import { activeVouchers } from '@/lib/dataset';
 
 /**
  * P-217 — the print template designer.
@@ -103,8 +104,8 @@ export function PrintDesignerView({ client, today }: { client: TenantClient; tod
 
   const sample = useMemo<Voucher>(() => {
     if (sampleId === DEMO_VOUCHER.id) return DEMO_VOUCHER;
-    return dataset.vouchers.find((voucher) => voucher.id === sampleId) ?? DEMO_VOUCHER;
-  }, [dataset.vouchers, sampleId]);
+    return activeVouchers(dataset).find((voucher) => voucher.id === sampleId) ?? DEMO_VOUCHER;
+  }, [dataset, sampleId]);
 
   const held = templates.find((row) => row.id === draft.id) ?? null;
   const errors = templateErrors(draft);
@@ -157,6 +158,7 @@ export function PrintDesignerView({ client, today }: { client: TenantClient; tod
       toast('A built-in sheet is the fallback for an unconfigured voucher type, so it cannot be deleted — duplicate it instead.', 'error');
       return;
     }
+    if (!window.confirm(`Delete the sheet “${draft.name}”? Vouchers using it fall back to the standard sheet.`)) return;
     dispatch({ type: 'print/delete', clientId: client.id, templateId: draft.id, actor: operator?.name || client.ownerName });
     const next = templates.find((row) => row.id !== draft.id) ?? newPrintTemplate('Standard tax invoice');
     setSelectedId(next.id);
