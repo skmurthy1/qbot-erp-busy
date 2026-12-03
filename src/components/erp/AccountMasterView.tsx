@@ -316,6 +316,7 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
     return (
       <form
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           save(false);
