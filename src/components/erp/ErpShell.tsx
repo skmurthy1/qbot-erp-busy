@@ -88,7 +88,10 @@ import {
   VOUCHER_TYPE_EVENT,
   type MasterAction,
 } from '@/lib/constants';
-import { financialYearPeriod } from '@/lib/dataset';
+import { financialYearPeriod, emptyDataset } from '@/lib/dataset';
+import { copyMastersInto, periodFromFinancialYear } from '@/lib/company';
+import { createTenantClient } from '@/services/adminService';
+import { CompanySelectDialog, type CompanyCreateValues } from './CompanySelectDialog';
 import { mailtoLink } from '@/lib/delivery';
 import { nextVoucherNumber } from '@/lib/gst';
 import { formatINRDecimal } from '@/lib/money';
@@ -377,6 +380,58 @@ export function ErpShell({
     setCompanyOpen(false);
     navigate({ area: 'erp', erpScreen: 'dashboard' });
     toast(`Switched to ${next.businessName}`);
+  };
+
+  /**
+   * A second company in the same account. It gets its own books slice keyed by its
+   * client id, so the cloud document carries both companies while every master,
+   * voucher and print setting stays inside the company that owns it.
+   */
+  const createCompany = (values: CompanyCreateValues) => {
+    const accountOwner = state.clients[0] ?? client;
+    const draft = createTenantClient({
+      businessName: values.name,
+      ownerName: accountOwner.ownerName,
+      mobile: accountOwner.mobile,
+      email: accountOwner.email,
+      gstin: values.gstin,
+      stateCode: values.stateCode,
+      plan,
+      billingCycle: client.billingCycle,
+      trialDays: state.trialDays,
+      existingClientCount: state.clients.length,
+      today,
+      portalPassword: '',
+    });
+    const sibling: TenantClient = {
+      ...draft,
+      shortCode: values.code,
+      financialYearStart: values.fyStart,
+      address: values.address || undefined,
+      // One account, one password: the new company reuses the owner's credential and
+      // only takes a portal id and database name of its own.
+      credentials: {
+        ...draft.credentials,
+        passwordDigest: client.credentials.passwordDigest,
+        passwordSetAt: client.credentials.passwordSetAt,
+        mustChangePassword: client.credentials.mustChangePassword,
+      },
+      planTier: client.planTier,
+      billingCycle: client.billingCycle,
+      trialStartedAt: client.trialStartedAt,
+      trialEndsAt: client.trialEndsAt,
+    };
+    let dataset = emptyDataset(today);
+    dataset.period = periodFromFinancialYear(values.fyStart);
+    if (values.copyMasters) {
+      dataset = copyMastersInto(dataset, datasetFor(state, client.id));
+    }
+    dispatch({ type: 'client/create', client: sibling, dataset });
+    dispatch({ type: 'erp/login', clientId: sibling.id, impersonatedByAdmin: false });
+    setCompanyOpen(false);
+    navigate({ area: 'erp', erpScreen: 'dashboard' });
+    toast(`${sibling.businessName} created with empty books`);
+    return {};
   };
 
   const applyPeriod = () => {
@@ -741,8 +796,13 @@ export function ErpShell({
           </a>
           <p className="mt-3 truncate font-serif text-sm leading-tight">{client.businessName}</p>
           <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
-            {client.credentials.portalId} · {plan.name}
+            {client.shortCode ?? client.credentials.portalId} · {plan.name}
           </p>
+          {client.gstin ? (
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
+              GSTIN {client.gstin}
+            </p>
+          ) : null}
           {client.caFirmId ? (
             <p className="mt-1 text-[10px] leading-tight text-muted-foreground">
               Managed by{' '}
@@ -893,6 +953,7 @@ export function ErpShell({
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
                 {client.businessName}
+                {client.gstin ? ` · GSTIN ${client.gstin}` : ''}
               </p>
               <h1 className="mt-1 font-serif text-2xl leading-tight">{meta.title}</h1>
             </div>
@@ -966,84 +1027,16 @@ export function ErpShell({
       />
       <ShortcutHelpDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
-      <Dialog
+      <CompanySelectDialog
         open={companyOpen}
         onClose={() => setCompanyOpen(false)}
-        title="Select company"
-        description="F3 opens the company list, the same way Tally does. Each company is a separate workspace with its own books."
-        footer={
-          <Button variant="secondary" size="sm" onClick={() => setCompanyOpen(false)}>
-            Close
-          </Button>
-        }
-      >
-        <div className="space-y-3">
-          {state.impersonation ? (
-            <div className="rounded-sm border border-brand-amber/40 bg-brand-amber/10 px-3 py-2 text-xs">
-              Company switching is locked while an administrator is viewing this workspace. Exit
-              impersonation from the admin dashboard to switch companies.
-            </div>
-          ) : null}
-          <ul className="divide-y divide-border rounded-sm border border-border">
-            {state.clients.map((entry) => {
-              const current = entry.id === client.id;
-              const disabled = current || Boolean(state.impersonation) || !entry.isActive;
-              return (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => switchCompany(entry)}
-                    className={cn(
-                      'flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors',
-                      disabled ? 'cursor-default' : 'hover:bg-muted/60',
-                      !entry.isActive && 'opacity-60',
-                    )}
-                  >
-                    <Building2
-                      className={cn(
-                        'size-4 shrink-0',
-                        current ? 'text-primary' : 'text-muted-foreground',
-                      )}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm">{entry.businessName}</span>
-                      <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                        {entry.credentials.portalId} ·{' '}
-                        {entry.isActive
-                          ? companyStatusOf(entry) === 'active'
-                            ? 'Active'
-                            : companyStatusOf(entry) === 'shut'
-                              ? 'Shut — reopen on entry'
-                              : 'Archived — restore on entry'
-                          : 'Inactive'}
-                      </span>
-                    </span>
-                    <span
-                      className={cn(
-                        'font-mono text-[9px] uppercase tracking-[0.14em]',
-                        current ? 'text-primary' : 'text-muted-foreground',
-                      )}
-                    >
-                      {current
-                        ? 'Current'
-                        : entry.isActive
-                          ? companyStatusOf(entry) === 'active'
-                            ? 'Open'
-                            : 'Reopen'
-                          : 'Inactive'}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="text-xs text-muted-foreground">
-            Demo note: every company is stored in this browser under the same local state key. No
-            server-side company is switched.
-          </p>
-        </div>
-      </Dialog>
+        clients={state.clients}
+        currentId={client.id}
+        today={today}
+        locked={Boolean(state.impersonation)}
+        onCreate={createCompany}
+        onSwitch={switchCompany}
+      />
 
       <Dialog
         open={periodOpen}

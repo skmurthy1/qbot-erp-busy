@@ -42,6 +42,8 @@ import type {
   LandedCost,
   LedgerAccount,
   LedgerEntry,
+  LedgerGroup,
+  MasterListKind,
   OrderStatus,
   PeriodLock,
   PrintTemplate,
@@ -61,7 +63,7 @@ import type {
 } from '@/types/erp';
 import type { CompanyGroup, PersistedState } from '@/types/state';
 import type { SupportTicket, TicketMessage, TicketStatus } from '@/types/support';
-import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS, VOUCHER_META } from '@/lib/constants';
+import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS, LEDGER_GROUP_LABEL, VOUCHER_META } from '@/lib/constants';
 // J-3 — the store only ever holds a digest, so the sealing lives here rather than in whichever
 // screen happened to dispatch the change.
 import { sealCredential } from '@/lib/credentials';
@@ -74,6 +76,7 @@ import {
   type DraftViewInput,
 } from '@/lib/reportViews';
 import { mergeCashAssumptions } from '@/lib/scenarios';
+import { masterKindLabel, masterListsOf } from '@/lib/masterLists';
 // P-071 — a voucher class's rules are the ones the entry screen shows and the store enforces,
 // so both read the same three helpers.
 import {
@@ -542,6 +545,18 @@ export type AppAction =
       actor?: string;
     }
   | { type: 'godown/create'; clientId: string; name: string; actor?: string }
+  | {
+      /** A value added from a picker's "Create new…" option. */
+      type: 'master/add';
+      clientId: string;
+      kind: MasterListKind;
+      name: string;
+      /** For a custom ledger group: the base group whose reporting behaviour it inherits. */
+      base?: LedgerGroup;
+      /** Caller-supplied id so the form can select the new row before the store re-renders. */
+      id?: string;
+      actor?: string;
+    }
   | { type: 'godown/setPrimary'; clientId: string; godownId: string; actor?: string }
   | { type: 'payroll/employee-create'; clientId: string; employee: Employee; actor?: string }
   | { type: 'payroll/employee-update'; clientId: string; employee: Employee; actor?: string }
@@ -2498,6 +2513,58 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         `${mirror.number} unwinds ${target.number} on ${on} · ₹${target.total.toFixed(2)}`,
       );
       return { ...state, erpData: { ...state.erpData, [action.clientId]: dataset } };
+    }
+
+    case 'master/add': {
+      const base = datasetOf(state, action.clientId);
+      const name = action.name.trim();
+      if (!name) return state;
+      const lists = masterListsOf(base);
+      const exists = (values: string[]) =>
+        values.some((value) => value.trim().toLowerCase() === name.toLowerCase());
+      let next = lists;
+      if (action.kind === 'ledgerGroup') {
+        if (!action.base) return state;
+        if (
+          exists(lists.ledgerGroups.map((row) => row.name)) ||
+          exists(Object.values(LEDGER_GROUP_LABEL))
+        ) {
+          return state;
+        }
+        next = {
+          ...lists,
+          ledgerGroups: [
+            ...lists.ledgerGroups,
+            {
+              id: action.id?.trim() || `grp-${Date.now().toString(36)}`,
+              name,
+              base: action.base,
+            },
+          ],
+        };
+      } else {
+        const key = (
+          {
+            itemGroup: 'itemGroups',
+            taxCategory: 'taxCategories',
+            priceList: 'priceLists',
+            dealerType: 'dealerTypes',
+          } as const
+        )[action.kind];
+        if (exists(lists[key])) return state;
+        next = { ...lists, [key]: [...lists[key], name] };
+      }
+      const dataset = withAudit(
+        { ...base, masterLists: next },
+        action.actor ?? 'Workspace user',
+        'Master created',
+        name,
+        `${masterKindLabel(action.kind)} added from a picker`,
+      );
+      return {
+        ...state,
+        erpData: { ...state.erpData, [action.clientId]: dataset },
+      };
     }
 
     case 'godown/create': {

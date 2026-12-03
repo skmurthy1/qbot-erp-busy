@@ -51,7 +51,7 @@ test('create and alter a full item master, then let a voucher line pick it up', 
   await page.locator('#item-name').fill(name);
   await page.locator('#item-alias').fill('Silk scarf');
   await page.locator('#item-print-name').fill(`${name} (handloom)`);
-  await page.locator('#item-group').fill('Accessories');
+  await page.locator('#item-group').selectOption('');
   await page.locator('#item-sku').fill(sku.toLowerCase());
   await page.locator('#item-unit').selectOption('Pcs');
   await page.locator('#item-opening-qty').fill('24');
@@ -96,11 +96,11 @@ test('create and alter a full item master, then let a voucher line pick it up', 
   await page.evaluate(() => {
     window.location.hash = '#/erp/voucher';
   });
-  await expect(page.locator('select[id$="-item"]').first()).toBeVisible();
-  await page
-    .locator('select[id$="-item"]')
-    .first()
-    .selectOption({ label: `${name} (${sku}) · HSN 6214` });
+  const itemPicker = page.locator('input[id$="-item"]').first();
+  await expect(itemPicker).toBeVisible();
+  await itemPicker.click();
+  await itemPicker.fill(name);
+  await itemPicker.press('Enter');
   await expect(page.locator('textarea[id$="-description"]').first()).toHaveValue(description);
   await expect(page.locator('input[id$="-hsn"]').first()).toHaveValue('6214');
   await expect(page.locator('select[id$="-gst"]').first()).toHaveValue('12');
@@ -188,10 +188,10 @@ test('print settings apply the saved heading and layout to the voucher preview',
   await page.evaluate(() => {
     window.location.hash = '#/erp/voucher';
   });
-  await page
-    .locator('select[id$="-item"]')
-    .first()
-    .selectOption({ label: 'Linen shirts (LS-001) · HSN 6205' });
+  const itemPicker = page.locator('input[id$="-item"]').first();
+  await itemPicker.click();
+  await itemPicker.fill('Linen shirts');
+  await itemPicker.press('Enter');
   await expect(page.locator('textarea[id$="-description"]').first()).toHaveValue(
     'Mens cotton shirt, 40s',
   );

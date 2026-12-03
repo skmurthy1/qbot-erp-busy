@@ -37,6 +37,11 @@ export interface ClientUser {
 export interface TenantClient {
   id: string;
   businessName: string;
+  /** The short code the F3 company list shows; unique inside the account. */
+  shortCode?: string;
+  /** The day the company's financial year starts, as entered when it was created. */
+  financialYearStart?: ISODate;
+  address?: string;
   ownerName: string;
   mobile: string;
   email: string;

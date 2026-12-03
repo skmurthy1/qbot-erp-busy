@@ -743,6 +743,33 @@ export type LedgerGroup =
   | 'capital'
   | 'stock';
 
+/** A user-added ledger group; it inherits the reporting behaviour of its base group. */
+export interface CustomLedgerGroup {
+  id: string;
+  name: string;
+  base: LedgerGroup;
+}
+
+export type MasterListKind =
+  | 'ledgerGroup'
+  | 'itemGroup'
+  | 'taxCategory'
+  | 'priceList'
+  | 'dealerType';
+
+/**
+ * Master values a user added from a form's "Create new…" option. Kept in one slice so every
+ * picker in the workspace reads the same list, and a value created in one form is offered in
+ * every other without a reload.
+ */
+export interface MasterLists {
+  ledgerGroups: CustomLedgerGroup[];
+  itemGroups: string[];
+  taxCategories: string[];
+  priceLists: string[];
+  dealerTypes: string[];
+}
+
 export interface LedgerEntry {
   id: string;
   clientId: string;
@@ -1354,6 +1381,12 @@ export interface ErpDataset {
   ledgers: LedgerEntry[];
   accounts: LedgerAccount[];
   stockItems: StockItem[];
+  /**
+   * Values the firm added from a picker's "Create new…" option (item groups, tax categories,
+   * price lists, dealer types and custom ledger groups). Optional because a workspace saved
+   * before the pickers existed has none; `normalizeDataset` supplies an empty slice.
+   */
+  masterLists?: MasterLists;
   /** P-025 / P-158 — the unit master: statutory UQC, decimal policy, compound conversions. */
   units: UnitOfMeasure[];
   /** P-166 — brand / size / colour dimensions and the values the firm allows. */

@@ -118,7 +118,12 @@ test('the create-stock-item dialog keeps each keystroke in the field being typed
     window.location.hash = '#/erp/voucher';
   });
 
-  await page.locator('select[id$="-item"]').first().selectOption('__create__');
+  const itemPicker = page.locator('input[id$="-item"]').first();
+  await itemPicker.click();
+  await page
+    .getByRole('listbox')
+    .getByRole('button', { name: '+ Create new stock item…' })
+    .click();
   const dialog = page.getByRole('dialog', { name: 'Create stock item' });
   await expect(dialog).toBeVisible();
 

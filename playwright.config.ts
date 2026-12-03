@@ -21,7 +21,7 @@ export default defineConfig({
     url: `${BASE_URL}/api/health`,
     timeout: 120_000,
     reuseExistingServer: !process.env.CI,
-    env: { PORT: String(PORT) },
+    env: { PORT: String(PORT), NEXORA_REGISTER_IP_LIMIT: '60' },
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
 });

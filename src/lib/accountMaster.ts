@@ -155,6 +155,21 @@ export interface AccountExtraField {
   value: string;
 }
 
+/** A request from the voucher (or another screen) to open an account in the full master. */
+export const PENDING_ACCOUNT_KEY = 'nexora.pending.account';
+
+export function requestAccountMaster(target: {
+  id?: string;
+  create?: boolean;
+  draft?: Partial<AccountMasterDraft>;
+}): void {
+  try {
+    window.sessionStorage.setItem(PENDING_ACCOUNT_KEY, JSON.stringify(target));
+  } catch {
+    // Storage disabled: the screen still opens, only the prefill is lost.
+  }
+}
+
 /** The Account Master form's editable copy. Numbers are strings because they are typed. */
 export interface AccountMasterDraft {
   id?: string;
@@ -162,6 +177,8 @@ export interface AccountMasterDraft {
   alias: string;
   printName: string;
   group: LedgerGroup;
+  /** A user-created group under the flat `group`; blank for the built-in groups. */
+  subGroup: string;
   openingBalance: string;
   openingType: 'dr' | 'cr';
   previousYearBalance: string;
@@ -207,6 +224,7 @@ export const EMPTY_ACCOUNT_MASTER: AccountMasterDraft = {
   alias: '',
   printName: '',
   group: 'debtor',
+  subGroup: '',
   openingBalance: '',
   openingType: 'dr',
   previousYearBalance: '',
@@ -257,6 +275,7 @@ export function draftFromAccount(account: LedgerAccount): AccountMasterDraft {
     alias: account.alias ?? '',
     printName: profile.printName ?? '',
     group: account.group,
+    subGroup: account.subGroup ?? '',
     openingBalance: opening ? String(Math.abs(opening)) : '',
     openingType: account.openingType === 'cr' ? 'cr' : 'dr',
     previousYearBalance: profile.previousYearBalance ? String(profile.previousYearBalance) : '',
@@ -356,6 +375,7 @@ export function accountFromDraft(draft: AccountMasterDraft): LedgerAccount {
     id: draft.id ?? '',
     name: text(draft.name),
     group: draft.group,
+    subGroup: text(draft.subGroup) || undefined,
     openingBalance: money(draft.openingBalance),
     openingType: draft.openingType,
     alias: text(draft.alias) || undefined,
