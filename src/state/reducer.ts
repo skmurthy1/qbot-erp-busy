@@ -773,11 +773,6 @@ function datasetOf(state: PersistedState, clientId: string): ErpDataset {
 /** Actor used by every voucher-lifecycle and foundation action. */
 const LIFECYCLE_ACTOR = 'Owner';
 
-/** A voucher only belongs in the books if its type posts and it was not silenced. */
-function isPostingVoucherType(voucher: Voucher): boolean {
-  return isPostingVoucher(voucher.type) && voucher.posting !== false;
-}
-
 function historyEntry(
   at: ISODateTime,
   by: string,
@@ -1466,7 +1461,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
     case 'voucher/post': {
       const base = datasetOf(state, action.clientId);
       const existing = base.vouchers.find((voucher) => voucher.id === action.voucherId);
-      if (!existing || existing.deleted || !isPostingVoucherType(existing)) return state;
+      if (!existing || existing.deleted || !isPostingVoucher(existing.type)) return state;
       if (existing.status === 'posted') return state;
       const actor = action.actor ?? LIFECYCLE_ACTOR;
       const at = nowISO();
@@ -1474,6 +1469,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
       const staged = replaceVoucher(base, existing.id, (voucher) => ({
         ...voucher,
         status: 'posted',
+        posting: true,
         postedAt: at,
         history: appendHistory(
           voucher,
@@ -1538,8 +1534,9 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
       };
       const staged = replaceVoucher(base, existing.id, (voucher) => ({
         ...voucher,
-        status: isPostingVoucherType(voucher) ? 'posted' : 'draft',
-        postedAt: isPostingVoucherType(voucher) ? at : voucher.postedAt,
+        status: isPostingVoucher(voucher.type) ? 'posted' : 'draft',
+        posting: isPostingVoucher(voucher.type) ? true : voucher.posting,
+        postedAt: isPostingVoucher(voucher.type) ? at : voucher.postedAt,
         approval,
         history: appendHistory(
           voucher,

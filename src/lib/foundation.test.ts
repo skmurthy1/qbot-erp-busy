@@ -337,6 +337,27 @@ describe('voucher lifecycle actions', () => {
     );
   });
 
+  it('a draft saved without posting rights reaches the ledger when posted', () => {
+    const target = postedSales(seeded);
+    const draft: Voucher = { ...target, id: 'v-draft-operator', status: 'draft', posting: false };
+    const draftDataset: ErpDataset = { ...seeded, vouchers: [...seeded.vouchers, draft] };
+    const draftState = {
+      ...state,
+      erpData: { ...state.erpData, [client.id]: draftDataset },
+    };
+
+    const posted = reducer(draftState, {
+      type: 'voucher/post',
+      clientId: client.id,
+      voucherId: draft.id,
+    }).erpData[client.id];
+
+    const stored = posted.vouchers.find((voucher) => voucher.id === draft.id);
+    expect(stored?.status).toBe('posted');
+    expect(stored?.posting).toBe(true);
+    expect(posted.ledgers.filter((entry) => entry.voucherId === draft.id).length).toBeGreaterThan(0);
+  });
+
   it('routes rejection out of the books and approval back into them', () => {
     const target = postedSales(seeded);
     const entries = seeded.ledgers.filter((entry) => entry.voucherId === target.id);
