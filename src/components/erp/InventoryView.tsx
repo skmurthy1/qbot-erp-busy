@@ -1,4 +1,4 @@
-import { Download, Plus, Star } from 'lucide-react';
+import { Download, Package, Plus, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -18,6 +18,8 @@ import {
 } from '@/lib/inventory';
 import { formatINR, formatINRDecimal } from '@/lib/money';
 import { downloadText } from '@/services/adminService';
+import { requestItemMaster } from '@/lib/itemMaster';
+import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 
@@ -147,10 +149,23 @@ export function InventoryView({ client, today }: { client: TenantClient; today: 
                   and physical stock all flow through.
                 </p>
               </div>
-              <Button variant="secondary" size="sm" onClick={exportStock}>
-                <Download className="size-3.5" />
-                Export CSV
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    requestItemMaster({ create: true });
+                    navigate({ area: 'erp', erpScreen: 'items' });
+                  }}
+                >
+                  <Package className="size-3.5" />
+                  Item master
+                </Button>
+                <Button variant="secondary" size="sm" onClick={exportStock}>
+                  <Download className="size-3.5" />
+                  Export CSV
+                </Button>
+              </div>
             </div>
             <Table minWidth={980}>
               <THead>
@@ -177,7 +192,16 @@ export function InventoryView({ client, today }: { client: TenantClient; today: 
                   stockRows.map((row) => (
                     <Tr key={row.item.id}>
                       <Td>
-                        <p className="text-xs">{row.item.name}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            requestItemMaster({ id: row.item.id });
+                            navigate({ area: 'erp', erpScreen: 'items' });
+                          }}
+                          className="text-left text-xs transition-colors hover:text-primary hover:underline"
+                        >
+                          {row.item.name}
+                        </button>
                         <p className="mt-0.5 font-mono text-[9px] text-muted-foreground">
                           {row.item.unit}
                           {row.item.batchTracking ? ' · batch' : ''}

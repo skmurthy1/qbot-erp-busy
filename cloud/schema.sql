@@ -71,3 +71,60 @@ CREATE TABLE app.workspaces (
   version integer NOT NULL,
   updated_at timestamptz NOT NULL
 );
+
+-- Account Master projection: the workspace JSON remains the book of record, and this
+-- table is rebuilt from it on each save so a party can be queried in SQL. Name and
+-- group are the only required business fields.
+CREATE TABLE IF NOT EXISTS app.account_masters (
+  user_id uuid NOT NULL REFERENCES app.users (id),
+  client_id text NOT NULL,
+  id text NOT NULL,
+  name text NOT NULL,
+  ledger_group text NOT NULL,
+  alias text,
+  print_name text,
+  opening_balance double precision NOT NULL DEFAULT 0,
+  opening_type text NOT NULL DEFAULT 'dr',
+  previous_year_balance double precision,
+  previous_year_type text,
+  address1 text,
+  address2 text,
+  address3 text,
+  address4 text,
+  country text,
+  state text,
+  state_code text,
+  dealer_type text,
+  gstin text,
+  aadhaar_no text,
+  tin text,
+  ward text,
+  it_pan text,
+  email text,
+  mobile text,
+  whatsapp text,
+  tel text,
+  fax text,
+  contact_person text,
+  transport text,
+  station text,
+  pin_code text,
+  distance_km double precision,
+  cst_no text,
+  lst_no text,
+  lbt_no text,
+  ie_code text,
+  bank_name text,
+  bank_account_no text,
+  swift_code text,
+  ifsc_code text,
+  enable_email_query boolean NOT NULL DEFAULT false,
+  enable_sms_query boolean NOT NULL DEFAULT false,
+  notes text,
+  extra_json text,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, client_id, id)
+);
+
+CREATE INDEX account_masters_name_idx ON app.account_masters (user_id, name);

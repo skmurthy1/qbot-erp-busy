@@ -74,6 +74,7 @@ interface StockDraft {
   id?: string;
   name: string;
   sku: string;
+  description: string;
   hsn: string;
   unit: string;
   gstRate: string;
@@ -93,6 +94,7 @@ interface StockDraft {
 const EMPTY_STOCK: StockDraft = {
   name: '',
   sku: '',
+  description: '',
   hsn: '',
   unit: 'Nos',
   gstRate: '18',
@@ -313,6 +315,7 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
             id: item.id,
             name: item.name,
             sku: item.sku,
+            description: item.description ?? '',
             hsn: item.hsn,
             unit: item.unit,
             gstRate: String(item.gstRate),
@@ -395,6 +398,7 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
       id: stockDraft.id ?? uid('item'),
       name,
       sku: stockDraft.sku.trim().toUpperCase() || name.slice(0, 6).toUpperCase(),
+      description: stockDraft.description.trim() || undefined,
       hsn: stockDraft.hsn.trim() || '0000',
       unit: stockDraft.unit,
       gstRate: toNumber(stockDraft.gstRate),
@@ -1259,6 +1263,24 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
                   className="font-mono text-xs uppercase"
                 />
               </Field>
+              <div className="sm:col-span-2">
+                <Field
+                  label="Item description"
+                  htmlFor="stock-description"
+                  hint="Copied onto a voucher line when this item is picked; still editable there."
+                >
+                  <textarea
+                    id="stock-description"
+                    rows={2}
+                    value={stockDraft.description}
+                    onChange={(event) =>
+                      setStockDraft({ ...stockDraft, description: event.target.value })
+                    }
+                    placeholder="Mens cotton full-sleeve shirt, 40s count"
+                    className="w-full rounded-sm border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:outline-none"
+                  />
+                </Field>
+              </div>
               <Field label="HSN code" htmlFor="stock-hsn">
                 <Input
                   id="stock-hsn"

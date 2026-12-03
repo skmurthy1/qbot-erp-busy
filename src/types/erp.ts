@@ -38,6 +38,8 @@ export interface VoucherLine {
   rate?: number;
   unit?: string;
   hsn?: string;
+  /** The item description printed under the item name — distinct from the line note. */
+  description?: string;
   godown?: string;
   batchNumber?: string;
   mfgDate?: ISODate;
@@ -754,6 +756,48 @@ export interface LedgerEntry {
   narration: string;
 }
 
+/**
+ * The fields BUSY's "Add Account Master" screen carries besides the ledger core:
+ * statutory numbers, the second address book, contact channels and the free-form
+ * extra panel. Everything is optional, so a ledger created from a voucher still
+ * has a valid master, and a full account master simply fills in more of it.
+ */
+export interface AccountProfile {
+  printName?: string;
+  previousYearBalance?: number;
+  previousYearType?: 'dr' | 'cr';
+  address1?: string;
+  address2?: string;
+  address3?: string;
+  address4?: string;
+  country?: string;
+  state?: string;
+  dealerType?: string;
+  aadhaar?: string;
+  tin?: string;
+  ward?: string;
+  pan?: string;
+  email?: string;
+  mobile?: string;
+  whatsapp?: string;
+  tel?: string;
+  fax?: string;
+  contactPerson?: string;
+  transport?: string;
+  station?: string;
+  pinCode?: string;
+  distanceKm?: number;
+  cstNo?: string;
+  lstNo?: string;
+  lbtNo?: string;
+  ieCode?: string;
+  swiftCode?: string;
+  enableEmailQuery?: boolean;
+  enableSmsQuery?: boolean;
+  notes?: string;
+  extraFields?: { label: string; value: string }[];
+}
+
 export interface LedgerAccount {
   id: string;
   name: string;
@@ -776,6 +820,8 @@ export interface LedgerAccount {
   interestSchemeId?: string;
   msmeUdyam?: string;
   bank?: BankAccountDetail;
+  /** The Account Master screen's extended fields; absent on ledger-only rows. */
+  profile?: AccountProfile;
   lastAlteredBy?: string;
   lastAlteredAt?: ISODateTime;
 }
@@ -790,6 +836,8 @@ export interface StockItem {
   id: string;
   name: string;
   sku: string;
+  /** The master's default description, copied onto a voucher line and still editable there. */
+  description?: string;
   hsn: string;
   unit: string;
   gstRate: number;
@@ -809,6 +857,65 @@ export interface StockItem {
   orderFactor?: number;
   /** P-166 — this item's own answers, keyed by attribute dimension name (Brand → 'Arvind'). */
   attributes?: Record<string, string>;
+
+  // ---- Add Item Master (BUSY parity) ----
+  alias?: string;
+  printName?: string;
+  itemGroup?: string;
+  taxCategory?: string;
+  salesPriceList?: string;
+  salesPrice?: number;
+  purchasePrice?: number;
+  mrp?: number;
+  minSalesPrice?: number;
+  selfValuePrice?: number;
+  openingValue?: number;
+  packagingUnit?: string;
+  conversionFactor?: number;
+  packagingSalesPrice?: number;
+  packagingPurchasePrice?: number;
+  /** Packaging unit is the default unit on a sale (BUSY's "Default Unit for Sales"). */
+  defaultSalesUnit?: boolean;
+  /** Packaging unit is the default unit on a purchase. */
+  defaultPurchaseUnit?: boolean;
+  taxInclusiveSale?: boolean;
+  taxInclusivePurchase?: boolean;
+  salesAccount?: string;
+  purchaseAccount?: string;
+  saleDiscount?: number;
+  purchaseDiscount?: number;
+  saleDiscountCompound?: boolean;
+  purchaseDiscountCompound?: boolean;
+  specifySaleDiscountStructure?: boolean;
+  specifyPurchaseDiscountStructure?: boolean;
+  saleMarkup?: number;
+  purchaseMarkup?: number;
+  saleMarkupCompound?: boolean;
+  purchaseMarkupCompound?: boolean;
+  specifySaleMarkupStructure?: boolean;
+  specifyPurchaseMarkupStructure?: boolean;
+  setCriticalLevel?: boolean;
+  serialNoWise?: boolean;
+  parameterized?: boolean;
+  mrpWise?: boolean;
+  expMfgDateRequired?: boolean;
+  maintainBcn?: boolean;
+  batchWise?: boolean;
+  expiryDays?: number;
+  defaultMc?: string;
+  freezeMc?: boolean;
+  skipInGstReports?: boolean;
+  authorCount?: number;
+  maintainStockBalance?: boolean;
+  pickSizingFromDescription?: boolean;
+  defaultVendor?: string;
+  extraInfo?: string;
+  notes?: string;
+  /** Further names the item may be picked by, comma-separated in the editor. */
+  aliases?: string[];
+  /** The item picture, held as a data URL inside the workspace. */
+  image?: string;
+  optionalFields?: { label: string; value: string }[];
 }
 
 /**
@@ -1295,6 +1402,12 @@ export interface ErpDataset {
   /** P-217 — the printable sheets this firm owns: placeholders, conditionals, layout switches. */
   printTemplates: PrintTemplate[];
   /**
+   * The "Configure Sales Invoice" answers: heading, header, layout and the printing switches
+   * that drive the tax-invoice renderer. Optional because a workspace saved before the screen
+   * existed has none; `normalizeDataset` gives it the shipped defaults on load.
+   */
+  invoicePrint?: InvoicePrintSettings;
+  /**
    * P-126 — dispositions somebody has actually decided. Optional because a workspace saved
    * before the workbench existed has no rows, and its decisions (if any) live in the change log
    * that `readItcDecisions` already parses; `normalizeDataset` fills an empty list on load.
@@ -1368,6 +1481,75 @@ export interface PrintTemplate {
   builtIn?: boolean;
   createdAt: ISODateTime;
   updatedAt?: ISODateTime;
+}
+
+/** The three sheets the print screen offers: formal GST, compact retail, classic A5. */
+export type PrintLayout = 'gst' | 'retail' | 'classic';
+
+export type InvoiceHeadingMode = 'auto' | 'sale-type' | 'custom' | 'none';
+
+export type InvoiceBodyMode = 'automatic' | 'self';
+
+export type PrintLogoPosition = 'left' | 'center' | 'right';
+
+/** Every Y/N switch on the Configure Sales Invoice screen. */
+export type InvoicePrintToggle =
+  | 'outerBox'
+  | 'preAuthenticated'
+  | 'itcEligibility'
+  | 'copyTitle'
+  | 'companyPan'
+  | 'partyDetails'
+  | 'creationTime'
+  | 'gstSeparatelyRetail'
+  | 'gstSeparatelyTax'
+  | 'narration'
+  | 'quotationOrderChallan'
+  | 'userSignature'
+  | 'totalsQty'
+  | 'dailyMessage'
+  | 'fullPage'
+  | 'ejectPage'
+  | 'zeroAmountItems'
+  | 'billSundry'
+  | 'cancelledStamp'
+  | 'billingShipping'
+  | 'landscape'
+  | 'pageNo';
+
+export interface InvoicePrintLogo {
+  enabled: boolean;
+  /** A data URL from the uploaded image — never a filesystem path. */
+  dataUrl: string;
+  widthMm: number;
+  heightMm: number;
+  position: PrintLogoPosition;
+  printType: 'both' | 'logo' | 'text';
+}
+
+/**
+ * The answers behind "Configure Sales Invoice". The workspace owns one set; a print run
+ * may still pick another layout without changing these defaults.
+ */
+export interface InvoicePrintSettings {
+  layout: PrintLayout;
+  headingMode: InvoiceHeadingMode;
+  customHeading: string;
+  companyName: string;
+  companyAddress: string;
+  headerLine: string;
+  companyGstin: string;
+  companyPan: string;
+  prePrintedHeader: boolean;
+  bodyMode: InvoiceBodyMode;
+  toggles: Record<InvoicePrintToggle, boolean>;
+  logo: InvoicePrintLogo;
+  declaration: string;
+  bankDetails: string;
+  terms: string;
+  signatory: string;
+  dailyMessage: string;
+  taxType: 'gst' | 'none';
 }
 
 export interface VoucherTotals {  subtotal: number;

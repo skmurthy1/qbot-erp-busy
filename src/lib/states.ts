@@ -40,3 +40,13 @@ export const INDIAN_STATES = [
 export function stateName(code: string): string {
   return INDIAN_STATES.find((state) => state.code === code)?.name ?? 'Unknown state';
 }
+
+const GSTIN_SHAPE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/;
+
+/** The first two digits of a well-formed GSTIN, when they name a known state. */
+export function stateCodeFromGstin(value: string): string {
+  const gstin = value.trim().toUpperCase();
+  if (!GSTIN_SHAPE.test(gstin)) return '';
+  const code = gstin.slice(0, 2);
+  return INDIAN_STATES.some((state) => state.code === code) ? code : '';
+}

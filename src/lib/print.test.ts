@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Voucher } from '@/types/erp';
 import { createSeedState } from '@/services/seed';
 import { voucherHtml, withCopies } from './print';
+import { defaultInvoicePrintSettings } from './printSettings';
+import { defaultPrintTemplates } from './printTemplates';
 
 const client = createSeedState('2026-11-17').clients[0];
 
@@ -47,6 +49,179 @@ describe('voucherHtml', () => {
     });
 
     expect(html).toContain('<td class="mono">—</td>');
+  });
+});
+
+describe('invoice layouts and print settings', () => {
+  const settings = (patch: Partial<ReturnType<typeof defaultInvoicePrintSettings>> = {}) => ({
+    ...defaultInvoicePrintSettings(),
+    ...patch,
+  });
+
+  it('renders the formal GST tax invoice with heading, HSN summary, tax and signature', () => {
+    const html = voucherHtml(client, voucher, undefined, undefined, settings());
+
+    expect(html).toContain('data-layout="gst"');
+    expect(html).toContain('TAX INVOICE');
+    expect(html).toContain('HSN / SAC');
+    expect(html).toContain('<td>CGST</td>');
+    expect(html).toContain('<td>SGST</td>');
+    expect(html).toContain('Amount in words:');
+    expect(html).toContain('Authorised Signatory');
+    expect(html).toContain('HSN / SAC</th>');
+  });
+
+  it('renders the compact retail sheet and the classic A5 sheet from the same voucher', () => {
+    const retail = voucherHtml(client, voucher, undefined, undefined, settings({ layout: 'retail' }));
+    const classic = voucherHtml(client, voucher, undefined, undefined, settings({ layout: 'classic' }));
+
+    expect(retail).toContain('data-layout="retail"');
+    expect(retail).toContain('size: 80mm auto');
+    expect(retail).toContain('Consulting services');
+
+    expect(classic).toContain('data-layout="classic"');
+    expect(classic).toContain('Georgia');
+    expect(classic).toContain('SAL/2026-27/0099');
+  });
+
+  it('splits tax per line by supply type', () => {
+    const intra = voucherHtml(
+      client,
+      voucher,
+      undefined,
+      undefined,
+      settings({ toggles: { ...defaultInvoicePrintSettings().toggles, gstSeparatelyTax: true } }),
+    );
+    const interVoucher: Voucher = { ...voucher, cgst: 0, sgst: 0, igst: 900 };
+    const inter = voucherHtml(
+      client,
+      interVoucher,
+      undefined,
+      undefined,
+      settings({ toggles: { ...defaultInvoicePrintSettings().toggles, gstSeparatelyTax: true } }),
+    );
+
+    expect(intra).toContain('<th class="num">CGST</th>');
+    expect(intra).toContain('<th class="num">SGST</th>');
+    expect(inter).toContain('<th class="num">IGST</th>');
+    expect(inter).not.toContain('<th class="num">CGST</th>');
+    expect(inter).toContain('<td>IGST</td>');
+  });
+
+  it('honours the print switches and the tax type', () => {
+    const off = voucherHtml(
+      client,
+      { ...voucher, narration: 'Against work order MGR-44' },
+      undefined,
+      undefined,
+      settings({
+        toggles: {
+          ...defaultInvoicePrintSettings().toggles,
+          partyDetails: false,
+          narration: false,
+          copyTitle: false,
+          dailyMessage: false,
+        },
+      }),
+    );
+    expect(off).not.toContain('Billed to');
+    expect(off).not.toContain('Against work order');
+    expect(off).not.toContain('ORIGINAL FOR');
+
+    const daily = voucherHtml(
+      client,
+      voucher,
+      undefined,
+      undefined,
+      settings({
+        dailyMessage: 'Thank you for your business',
+        toggles: { ...defaultInvoicePrintSettings().toggles, dailyMessage: true },
+      }),
+    );
+    expect(daily).toContain('Thank you for your business');
+
+    const paged = voucherHtml(
+      client,
+      voucher,
+      undefined,
+      undefined,
+      settings({ toggles: { ...defaultInvoicePrintSettings().toggles, pageNo: true } }),
+    );
+    expect(paged).toContain('Page 1 of 1');
+
+    const noTax = voucherHtml(client, voucher, undefined, undefined, settings({ taxType: 'none' }));
+    expect(noTax).not.toContain('<td>CGST</td>');
+    expect(noTax).not.toContain('<th class="num">GST</th>');
+  });
+
+  it('drops zero-amount lines when the switch is off', () => {
+    const withFreeLine: Voucher = {
+      ...voucher,
+      lines: [
+        ...voucher.lines,
+        { ledgerName: 'Free sample', taxable: 0, gstRate: 0, quantity: 1, rate: 0 },
+      ],
+    };
+
+    expect(voucherHtml(client, withFreeLine, undefined, undefined, settings())).toContain('Free sample');
+    expect(
+      voucherHtml(
+        client,
+        withFreeLine,
+        undefined,
+        undefined,
+        settings({ toggles: { ...defaultInvoicePrintSettings().toggles, zeroAmountItems: false } }),
+      ),
+    ).not.toContain('Free sample');
+  });
+
+  it('prints the line description on the GST and retail sheets', () => {
+    const described: Voucher = {
+      ...voucher,
+      lines: [
+        {
+          ...voucher.lines[0],
+          description: '40s combed cotton, 63 inch width, dyed lot 22-B',
+        },
+      ],
+    };
+
+    const gst = voucherHtml(client, described, undefined, undefined, settings());
+    const retail = voucherHtml(client, described, undefined, undefined, settings({ layout: 'retail' }));
+
+    expect(gst).toContain('40s combed cotton, 63 inch width, dyed lot 22-B');
+    expect(retail).toContain('40s combed cotton, 63 inch width, dyed lot 22-B');
+  });
+
+  it('prints custom headings and leaves the header blank for pre-printed stationery', () => {
+    const custom = voucherHtml(
+      client,
+      voucher,
+      undefined,
+      undefined,
+      settings({ headingMode: 'custom', customHeading: 'CASH MEMO' }),
+    );
+    expect(custom).toContain('CASH MEMO');
+
+    const prePrinted = voucherHtml(
+      client,
+      voucher,
+      undefined,
+      undefined,
+      settings({ prePrintedHeader: true }),
+    );
+    expect(prePrinted).toContain('doc-title');
+    expect(prePrinted).not.toContain('<h1>');
+  });
+
+  it('lets the saved sheet win over a legacy template heading and footer', () => {
+    const retailTemplate = defaultPrintTemplates().find((row) => row.id === 'tpl-retail');
+    const html = voucherHtml(client, voucher, retailTemplate, undefined, settings());
+
+    expect(html).toContain('TAX INVOICE');
+    expect(html).not.toContain('BILL OF SUPPLY');
+    expect(html).not.toContain('Thank you for shopping with us.');
+    expect(html).toContain('HSN / SAC');
   });
 });
 
@@ -119,15 +294,15 @@ describe('copy counts', () => {
 
   it('repeats the page body once per copy with a page break between them', () => {
     const three = withCopies(html, 3);
-    expect(three.match(/page-break-after: always/g) ?? []).toHaveLength(2);
-    expect(three.indexOf('<body>')).toBe(html.indexOf('<body>'));
+    expect(three.match(/<div style="page-break-after: always"><\/div>/g) ?? []).toHaveLength(2);
+    expect(three.indexOf('<body')).toBe(html.indexOf('<body'));
     expect(three).toContain('SAL/2026-27/0099');
-    expect(three.match(/<body>/g) ?? []).toHaveLength(1);
+    expect(three.match(/<body[^>]*>/g) ?? []).toHaveLength(1);
     expect(three.match(/<\/body>/g) ?? []).toHaveLength(1);
     expect(three.endsWith('</html>')).toBe(true);
   });
 
   it('caps the run at six sheets', () => {
-    expect(withCopies(html, 40).match(/page-break-after: always/g) ?? []).toHaveLength(5);
+    expect(withCopies(html, 40).match(/<div style="page-break-after: always"><\/div>/g) ?? []).toHaveLength(5);
   });
 });
