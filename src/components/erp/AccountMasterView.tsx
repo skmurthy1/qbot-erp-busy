@@ -1,6 +1,7 @@
 import { BookUser, CheckCircle2, Pencil, Plus, Search, Trash2, XCircle } from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CreatableSelect } from '@/components/ui/CreatableSelect';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -14,8 +15,16 @@ import { LEDGER_GROUPS, LEDGER_GROUP_LABEL } from '@/lib/constants';
 import { uid } from '@/lib/id';
 import { formatINRDecimal } from '@/lib/money';
 import {
+  customGroup,
+  customGroupValue,
+  ledgerGroupChoices,
+  masterListsOf,
+  uniqueNames,
+} from '@/lib/masterLists';
+import {
   EMPTY_ACCOUNT_MASTER,
   INDIAN_STATES,
+  PENDING_ACCOUNT_KEY,
   accountFromDraft,
   draftFromAccount,
   gstinError,
@@ -98,6 +107,15 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
   const dataset = datasetFor(state, client.id);
   const { operator, can } = useOperator();
   const mayManage = can('masters.manage');
+  const lists = useMemo(() => masterListsOf(dataset), [dataset]);
+  const groupChoices = useMemo(
+    () =>
+      ledgerGroupChoices(
+        lists,
+        LEDGER_GROUPS.map((group) => ({ value: group, label: LEDGER_GROUP_LABEL[group] })),
+      ),
+    [lists],
+  );
 
   const [draft, setDraft] = useState<AccountMasterDraft | null>(null);
   const [errors, setErrors] = useState<AccountFieldErrors>({});
@@ -171,6 +189,50 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
     setErrors({});
     setGstinCheck(null);
     setDraft(draftFromAccount(account));
+  };
+
+  useEffect(() => {
+    const stored = window.sessionStorage.getItem(PENDING_ACCOUNT_KEY);
+    if (!stored) return;
+    window.sessionStorage.removeItem(PENDING_ACCOUNT_KEY);
+    try {
+      const target = JSON.parse(stored) as {
+        id?: string;
+        create?: boolean;
+        draft?: Partial<AccountMasterDraft>;
+      };
+      if (target.id) {
+        const account = dataset.accounts.find((row) => row.id === target.id);
+        if (account) openExisting(account);
+      } else {
+        setErrors({});
+        setGstinCheck(null);
+        setDraft({
+          ...EMPTY_ACCOUNT_MASTER,
+          stateCode: client.stateCode || '',
+          ...target.draft,
+        });
+      }
+    } catch {
+      // A malformed request leaves the list open; there is nothing to restore.
+    }
+    // The request is read once on arrival, like the item master's pending hand-off.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const chooseGroup = (value: string) => {
+    if (value.startsWith('custom:')) {
+      const found = customGroup(lists, value);
+      // A group created a moment ago is already in the draft; the store catch-up follows.
+      if (!found) return;
+      setDraft((current) =>
+        current ? { ...current, group: found.base, subGroup: found.name } : current,
+      );
+      return;
+    }
+    setDraft((current) =>
+      current ? { ...current, group: value as LedgerGroup, subGroup: '' } : current,
+    );
   };
 
   const checkGstin = () => {
@@ -254,6 +316,7 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
     return (
       <form
         className="space-y-4"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
           save(false);
@@ -320,35 +383,93 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
                   />
                 </Field>
                 <Field label="Group *" htmlFor="account-group" error={errors.group}>
-                  <Select
+                  <CreatableSelect
                     id="account-group"
-                    value={draft.group}
-                    onChange={(event) => update('group', event.target.value as LedgerGroup)}
-                  >
-                    {LEDGER_GROUPS.map((group) => (
-                      <option key={group} value={group}>
-                        {LEDGER_GROUP_LABEL[group]}
-                      </option>
-                    ))}
-                  </Select>
+                    value={
+                      draft.subGroup
+                        ? (() => {
+                            const saved = lists.ledgerGroups.find(
+                              (group) => group.name === draft.subGroup,
+                            );
+                            return saved ? customGroupValue(saved) : draft.group;
+                          })()
+                        : draft.group
+                    }
+                    onChange={chooseGroup}
+                    options={groupChoices}
+                    createLabel="+ Create new group…"
+                    create={{
+                      title: 'Create ledger group',
+                      description:
+                        'The new group inherits the balance side and reporting line of the group you choose.',
+                      nameLabel: 'Group name',
+                      namePlaceholder: 'Delhi debtors',
+                      baseLabel: 'Under group',
+                      baseOptions: LEDGER_GROUPS.map((group) => ({
+                        value: group,
+                        label: LEDGER_GROUP_LABEL[group],
+                      })),
+                      baseDefault: draft.group,
+                      existingNames: [
+                        ...LEDGER_GROUPS.map((group) => LEDGER_GROUP_LABEL[group]),
+                        ...lists.ledgerGroups.map((group) => group.name),
+                      ],
+                      onCreate: ({ name, base }) => {
+                        const id = uid('grp');
+                        dispatch({
+                          type: 'master/add',
+                          clientId: client.id,
+                          kind: 'ledgerGroup',
+                          name,
+                          base: base as LedgerGroup,
+                          id,
+                          actor: operator?.name || client.ownerName,
+                        });
+                        setDraft((current) =>
+                          current
+                            ? { ...current, group: base as LedgerGroup, subGroup: name }
+                            : current,
+                        );
+                        toast(`Group “${name}” added`, 'success');
+                        return { value: customGroupValue({ id, name, base: base as LedgerGroup }) };
+                      },
+                    }}
+                  />
                 </Field>
                 <Field
                   label="Type of dealer"
                   htmlFor="account-dealer-type"
                   hint="BUSY records the trade character here."
                 >
-                  <Input
+                  <CreatableSelect
                     id="account-dealer-type"
-                    list="account-dealer-types"
                     value={draft.dealerType}
-                    onChange={(event) => update('dealerType', event.target.value)}
-                    placeholder="Wholesaler"
+                    onChange={(value) => update('dealerType', value)}
+                    options={[
+                      { value: '', label: '— not set —' },
+                      ...uniqueNames(DEALER_TYPES, lists.dealerTypes).map((type) => ({
+                        value: type,
+                        label: type,
+                      })),
+                    ]}
+                    createLabel="+ Create new dealer type…"
+                    create={{
+                      title: 'Create dealer type',
+                      nameLabel: 'Dealer type',
+                      namePlaceholder: 'Franchisee',
+                      existingNames: uniqueNames(DEALER_TYPES, lists.dealerTypes),
+                      onCreate: ({ name }) => {
+                        dispatch({
+                          type: 'master/add',
+                          clientId: client.id,
+                          kind: 'dealerType',
+                          name,
+                          actor: operator?.name || client.ownerName,
+                        });
+                        return { value: name };
+                      },
+                    }}
                   />
-                  <datalist id="account-dealer-types">
-                    {DEALER_TYPES.map((type) => (
-                      <option key={type} value={type} />
-                    ))}
-                  </datalist>
                 </Field>
               </div>
             </div>
@@ -969,6 +1090,7 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
                   <Td>
                     <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                       {LEDGER_GROUP_LABEL[account.group]}
+                      {account.subGroup ? ` · ${account.subGroup}` : ''}
                     </span>
                   </Td>
                   <Td mono>{account.gstin ?? <span className="text-muted-foreground">—</span>}</Td>

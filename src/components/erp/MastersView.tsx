@@ -1,6 +1,7 @@
 import { AlertTriangle, BookOpen, Package, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CreatableSelect } from '@/components/ui/CreatableSelect';
 import { Dialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
@@ -36,6 +37,7 @@ import {
   attributeValueFor,
   dimensionErrors,
   filterByAttributes,
+  isKnownUqc,
   toBase,
   unitErrors,
   unitNameOptions,
@@ -43,6 +45,7 @@ import {
   uqcFor,
   uqcLabel,
 } from '@/lib/units';
+import { customGroup, ledgerGroupChoices, masterListsOf } from '@/lib/masterLists';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
@@ -53,6 +56,7 @@ interface AccountDraft {
   id?: string;
   name: string;
   group: LedgerGroup;
+  subGroup: string;
   openingBalance: string;
   openingType: 'dr' | 'cr';
   gstin: string;
@@ -63,6 +67,7 @@ interface AccountDraft {
 const EMPTY_ACCOUNT: AccountDraft = {
   name: '',
   group: 'debtor',
+  subGroup: '',
   openingBalance: '',
   openingType: 'dr',
   gstin: '',
@@ -218,6 +223,15 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
    * unit can still save an item.
    */
   const unitNames = useMemo(() => unitNameOptions(dataset.units), [dataset.units]);
+  const lists = useMemo(() => masterListsOf(dataset), [dataset]);
+  const groupChoices = useMemo(
+    () =>
+      ledgerGroupChoices(
+        lists,
+        LEDGER_GROUPS.map((group) => ({ value: group, label: LEDGER_GROUP_LABEL[group] })),
+      ),
+    [lists],
+  );
 
   const needle = query.trim().toLowerCase();
   const accountRows = balances.filter(
@@ -256,6 +270,7 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
             id: account.id,
             name: account.name,
             group: account.group,
+            subGroup: account.subGroup ?? '',
             openingBalance: account.openingBalance ? String(account.openingBalance) : '',
             openingType: account.openingType,
             gstin: account.gstin ?? '',
@@ -288,6 +303,7 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
       id: accountDraft.id ?? uid('acc'),
       name,
       group: accountDraft.group,
+      subGroup: accountDraft.subGroup.trim() || undefined,
       openingBalance: round2(Math.abs(toNumber(accountDraft.openingBalance))),
       openingType: accountDraft.openingType,
       gstin: accountDraft.gstin.trim().toUpperCase() || undefined,
@@ -1135,22 +1151,70 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
                 />
               </Field>
               <Field label="Under group" htmlFor="account-group">
-                <Select
+                <CreatableSelect
                   id="account-group"
-                  value={accountDraft.group}
-                  onChange={(event) =>
+                  value={
+                    accountDraft.subGroup
+                      ? (() => {
+                          const saved = lists.ledgerGroups.find(
+                            (group) => group.name === accountDraft.subGroup,
+                          );
+                          return saved ? `custom:${saved.id}` : accountDraft.group;
+                        })()
+                      : accountDraft.group
+                  }
+                  onChange={(value) => {
+                    if (value.startsWith('custom:')) {
+                      const found = customGroup(lists, value);
+                      if (!found) return;
+                      setAccountDraft({
+                        ...accountDraft,
+                        group: found.base,
+                        subGroup: found.name,
+                      });
+                      return;
+                    }
                     setAccountDraft({
                       ...accountDraft,
-                      group: event.target.value as LedgerGroup,
-                    })
-                  }
-                >
-                  {LEDGER_GROUPS.map((group) => (
-                    <option key={group} value={group}>
-                      {LEDGER_GROUP_LABEL[group]}
-                    </option>
-                  ))}
-                </Select>
+                      group: value as LedgerGroup,
+                      subGroup: '',
+                    });
+                  }}
+                  options={groupChoices}
+                  createLabel="+ Create new group…"
+                  create={{
+                    title: 'Create ledger group',
+                    nameLabel: 'Group name',
+                    baseLabel: 'Under group',
+                    baseOptions: LEDGER_GROUPS.map((group) => ({
+                      value: group,
+                      label: LEDGER_GROUP_LABEL[group],
+                    })),
+                    baseDefault: accountDraft.group,
+                    existingNames: [
+                      ...LEDGER_GROUPS.map((group) => LEDGER_GROUP_LABEL[group]),
+                      ...lists.ledgerGroups.map((group) => group.name),
+                    ],
+                    onCreate: ({ name, base }) => {
+                      const id = uid('grp');
+                      dispatch({
+                        type: 'master/add',
+                        clientId: client.id,
+                        kind: 'ledgerGroup',
+                        name,
+                        base: base as LedgerGroup,
+                        id,
+                        actor: workingAs?.name || client.ownerName,
+                      });
+                      setAccountDraft({
+                        ...accountDraft,
+                        group: base as LedgerGroup,
+                        subGroup: name,
+                      });
+                      return { value: `custom:${id}` };
+                    },
+                  }}
+                />
               </Field>
               <Field label="Opening balance ₹" htmlFor="account-opening">
                 <Input
@@ -1304,17 +1368,35 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
                     : undefined
                 }
               >
-                <Select
+                <CreatableSelect
                   id="stock-unit"
                   value={stockDraft.unit}
-                  onChange={(event) => setStockDraft({ ...stockDraft, unit: event.target.value })}
-                >
-                  {unitNames.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {unit}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={(unit) => setStockDraft({ ...stockDraft, unit })}
+                  options={unitNames.map((unit) => ({ value: unit, label: unit }))}
+                  createLabel="+ Create new unit…"
+                  create={{
+                    title: 'Create unit of measure',
+                    nameLabel: 'Unit name',
+                    namePlaceholder: 'Carton',
+                    codeLabel: 'GST unit code',
+                    codePlaceholder: 'CTN',
+                    codeHint: 'NOS, KGS, MTR… leave blank to use OTH.',
+                    existingNames: unitNames,
+                    onCreate: ({ name, code }) => {
+                      const uqc = code.trim().toUpperCase() || 'OTH';
+                      if (!isKnownUqc(uqc)) {
+                        return { error: `“${uqc}” is not a GST unit code.` };
+                      }
+                      dispatch({
+                        type: 'unit/save',
+                        clientId: client.id,
+                        unit: { id: uid('unit'), name, uqc, decimals: 0 },
+                        actor: workingAs?.name || client.ownerName,
+                      });
+                      return { value: name };
+                    },
+                  }}
+                />
               </Field>
               <Field label="GST rate" htmlFor="stock-gst">
                 <Select
@@ -1332,19 +1414,28 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
                 </Select>
               </Field>
               <Field label="Godown" htmlFor="stock-godown">
-                <Select
+                <CreatableSelect
                   id="stock-godown"
                   value={stockDraft.godown || godownNames[0]}
-                  onChange={(event) =>
-                    setStockDraft({ ...stockDraft, godown: event.target.value })
-                  }
-                >
-                  {godownNames.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={(godown) => setStockDraft({ ...stockDraft, godown })}
+                  options={godownNames.map((name) => ({ value: name, label: name }))}
+                  createLabel="+ Create new godown…"
+                  create={{
+                    title: 'Create godown',
+                    nameLabel: 'Godown name',
+                    namePlaceholder: 'Warehouse 2',
+                    existingNames: godownNames,
+                    onCreate: ({ name }) => {
+                      dispatch({
+                        type: 'godown/create',
+                        clientId: client.id,
+                        name,
+                        actor: workingAs?.name || client.ownerName,
+                      });
+                      return { value: name };
+                    },
+                  }}
+                />
               </Field>
               <Field label="Tracking" htmlFor="stock-tracking">
                 <div className="flex h-9 items-center gap-4 text-xs text-foreground">

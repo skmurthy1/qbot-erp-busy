@@ -14,15 +14,19 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, buttonClasses } from '@/components/ui/Button';
+import { CreatableSelect } from '@/components/ui/CreatableSelect';
 import { Dialog } from '@/components/ui/Dialog';
 import { VoucherPrintDialog } from './VoucherPrintDialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
+import { MasterCombobox } from '@/components/ui/MasterCombobox';
 import { Select } from '@/components/ui/Select';
 import { useToast } from '@/components/ui/Toast';
 import type { ISODate, TenantClient } from '@/types/admin';
 import type {
   ErpOrder,
+  LedgerAccount,
+  LedgerGroup,
   StockItem,
   SupplyType,
   Voucher,
@@ -37,6 +41,8 @@ import { addDays, nowISO } from '@/lib/date';
 import {
   PENDING_VOUCHER_ALTER_KEY,
   PENDING_VOUCHER_KEY,
+  LEDGER_GROUPS,
+  LEDGER_GROUP_LABEL,
   VOUCHER_ALTER_EVENT,
   VOUCHER_META,
   VOUCHER_ORDER,
@@ -63,6 +69,8 @@ import { formatINRDecimal, round2, toNumber } from '@/lib/money';
 import { documentMessage, mailtoLink } from '@/lib/delivery';
 import { partyPhone, waShareLink } from '@/lib/whatsapp';
 import { itemRateFor, requestItemMaster } from '@/lib/itemMaster';
+import { requestAccountMaster } from '@/lib/accountMaster';
+import { ledgerGroupChoices, masterListsOf, customGroup } from '@/lib/masterLists';
 import { navigate } from '@/lib/route';
 import { panFromGstin, quarterOf, TDS_SECTIONS } from '@/lib/tds';
 import { INDIAN_STATES, stateCodeFromGstin, stateName } from '@/lib/states';
@@ -71,6 +79,7 @@ import { isValidGstin } from '@/lib/validation';
 import { classLineFor, classesFor } from '@/lib/voucherClasses';
 import {
   filterByAttributes,
+  isKnownUqc,
   unitNameOptions,
   usedAttributeValues,
   uqcFor,
@@ -227,6 +236,7 @@ function VoucherLineRow({
   onPatch,
   onRemove,
   onQuickCreate,
+  onCreateGodown,
   showGst,
   showHsn,
   canRemove,
@@ -243,6 +253,7 @@ function VoucherLineRow({
   onPatch: (id: string, patch: Partial<LineDraft>) => void;
   onRemove: () => void;
   onQuickCreate: () => void;
+  onCreateGodown: (name: string) => void;
   showGst: boolean;
   showHsn: boolean;
   canRemove: boolean;
@@ -269,17 +280,36 @@ function VoucherLineRow({
           >
             Item {index + 1}
           </label>
-          <Select
+          <MasterCombobox
             id={`${line.id}-item`}
-            value={line.stockItemId}
-            onChange={(event) => {
-              if (event.target.value === '__create__') {
-                onQuickCreate();
+            ariaLabel={`Item ${index + 1}`}
+            value={item?.name ?? ''}
+            options={[
+              { value: '', label: 'Service / ledger line' },
+              ...optionList.map((entry) => ({
+                value: entry.id,
+                label: `${entry.name} (${entry.sku}) · HSN ${entry.hsn}`,
+                keywords: `${entry.name} ${entry.sku} ${entry.alias ?? ''} ${(entry.aliases ?? []).join(' ')} ${entry.hsn}`,
+              })),
+            ]}
+            placeholder="Search item or service"
+            className="mt-1 text-sm"
+            onChange={() => {
+              // Typing filters the list; the line only changes when a row is taken.
+            }}
+            onSelect={(option) => {
+              if (!option.value) {
+                onPatch(line.id, {
+                  stockItemId: '',
+                  ledgerName: '',
+                  hsn: '',
+                  gstRate: line.gstRate,
+                });
                 return;
               }
-              const next = stockItems.find((entry) => entry.id === event.target.value);
+              const next = stockItems.find((entry) => entry.id === option.value);
               onPatch(line.id, {
-                stockItemId: event.target.value,
+                stockItemId: option.value,
                 ledgerName: next?.name ?? '',
                 description: next ? next.description ?? '' : line.description,
                 hsn: next?.hsn ?? '',
@@ -287,16 +317,9 @@ function VoucherLineRow({
                 gstRate: next ? next.gstRate : line.gstRate,
               });
             }}
-            className="mt-1 text-sm"
-          >
-            <option value="">Service / ledger line</option>
-            {optionList.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.name} ({entry.sku}) · HSN {entry.hsn}
-              </option>
-            ))}
-            <option value="__create__">+ Create new stock item…</option>
-          </Select>
+            createLabel="+ Create new stock item…"
+            onCreateSelect={onQuickCreate}
+          />
           {stockItems.length === 0 ? (
             <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
               No stock items yet — choose “Create new stock item”
@@ -356,18 +379,24 @@ function VoucherLineRow({
             >
               Godown
             </label>
-            <Select
+            <CreatableSelect
               id={`${line.id}-godown`}
               value={line.godown || item?.godown || godowns[0]}
-              onChange={(event) => onPatch(line.id, { godown: event.target.value })}
+              onChange={(godown) => onPatch(line.id, { godown })}
+              options={godowns.map((name) => ({ value: name, label: name }))}
               className="mt-1 h-10 text-xs"
-            >
-              {godowns.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Select>
+              createLabel="+ Create new godown…"
+              create={{
+                title: 'Create godown',
+                nameLabel: 'Godown name',
+                namePlaceholder: 'Warehouse 2',
+                existingNames: godowns,
+                onCreate: ({ name }) => {
+                  onCreateGodown(name);
+                  return { value: name };
+                },
+              }}
+            />
           </div>
         ) : null}
         {item?.batchTracking ? (
@@ -575,6 +604,18 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   // P-025 — the unit a quick item is created in comes from the company's unit master, so a firm
   // that bills in "Carton" can create the item in Carton instead of being handed seven words.
   const unitNames = useMemo(() => unitNameOptions(dataset.units), [dataset.units]);
+  const masterLists = useMemo(() => masterListsOf(dataset), [dataset.masterLists]);
+  const accountGroupOptions = useMemo(
+    () =>
+      ledgerGroupChoices(
+        masterLists,
+        LEDGER_GROUPS.map((group) => ({
+          value: group,
+          label: LEDGER_GROUP_LABEL[group],
+        })),
+      ),
+    [masterLists],
+  );
   // P-166 — brand / size / colour narrow the item pick list while a bill is being typed, which
   // is what an operator with four thousand SKUs actually wants at 8 pm.
   const [attributeFilter, setAttributeFilter] = useState<Record<string, string>>({});
@@ -1279,12 +1320,27 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   ]);
 
   const partyOptions = useMemo(() => {
-    const names = new Set<string>();
+    const seen = new Set<string>();
+    const rows: { value: string; label: string; keywords?: string }[] = [];
     for (const account of dataset.accounts) {
-      if (account.group === 'debtor' || account.group === 'creditor') names.add(account.name);
+      const key = account.name.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      rows.push({
+        value: account.name,
+        label: `${account.name} · ${LEDGER_GROUP_LABEL[account.group]}`,
+        keywords: `${account.alias ?? ''} ${account.gstin ?? ''} ${account.stateCode ?? ''}`,
+      });
     }
-    for (const voucher of dataset.vouchers) names.add(voucher.partyName);
-    return Array.from(names).sort();
+    // Parties that only exist on an old voucher stay selectable, exactly as the free-text
+    // field allowed before the picker became searchable.
+    for (const voucher of dataset.vouchers) {
+      const name = voucher.partyName?.trim();
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      rows.push({ value: name, label: name });
+    }
+    return rows;
   }, [dataset.accounts, dataset.vouchers]);
 
   const accountOptions = useMemo(
@@ -1422,6 +1478,49 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       gstRate: '18',
       rate: '',
     });
+  };
+
+  const createAccountFromPicker = ({ name, base }: { name: string; base: string }) => {
+    const existing = dataset.accounts.find(
+      (account) => account.name.trim().toLowerCase() === name.toLowerCase(),
+    );
+    if (existing) {
+      setPartyName(existing.name);
+      setPartyGstin(existing.gstin ?? '');
+      resetAutoSupply();
+      return { value: existing.name };
+    }
+    const custom = customGroup(masterLists, base);
+    const group: LedgerGroup = custom
+      ? custom.base
+      : (LEDGER_GROUPS as string[]).includes(base)
+        ? (base as LedgerGroup)
+        : 'debtor';
+    const debitGroups: LedgerGroup[] = ['debtor', 'asset', 'expense', 'bank', 'cash', 'stock'];
+    const account: LedgerAccount = {
+      id: uid('acc'),
+      name,
+      group,
+      subGroup: custom?.name,
+      openingBalance: 0,
+      openingType: debitGroups.includes(group) ? 'dr' : 'cr',
+    };
+    dispatch({
+      type: 'account/create',
+      clientId: client.id,
+      account,
+      actor: workingAs?.name,
+    });
+    setPartyName(name);
+    setPartyGstin('');
+    resetAutoSupply();
+    toast(`${name} added to ledgers`, 'success');
+    return { value: name };
+  };
+
+  const createGodown = (name: string) => {
+    dispatch({ type: 'godown/create', clientId: client.id, name, actor: workingAs?.name });
+    toast(`${name} godown created`, 'success');
   };
 
   const saveQuickStock = () => {
@@ -2261,16 +2360,51 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   htmlFor="voucher-party"
                   error={partyError}
                 >
-                  <Input
-                    data-autofocus
+                  <MasterCombobox
+                    dataAutofocus
                     id="voucher-party"
-                    list="voucher-parties"
+                    datalistId="voucher-parties"
+                    ariaLabel={type === 'receipt' ? 'Received from' : type === 'payment' ? 'Paid to' : 'Party name'}
                     value={partyName}
-                    onChange={(event) => {
+                    options={partyOptions}
+                    freeText
+                    placeholder="Mehta Garments"
+                    onChange={(text) => {
                       resetAutoSupply();
-                      setPartyName(event.target.value);
+                      setPartyName(text);
+                      setPartyError('');
                     }}
-                    placeholder={type === 'receipt' ? 'Mehta Garments' : 'Mehta Garments'}
+                    onSelect={(option) => {
+                      resetAutoSupply();
+                      setPartyError('');
+                      setPartyName(option.value);
+                      const account = dataset.accounts.find(
+                        (entry) => entry.name === option.value,
+                      );
+                      setPartyGstin(account?.gstin ?? '');
+                    }}
+                    createLabel="+ Create new account…"
+                    create={{
+                      title: 'Create account',
+                      description:
+                        'A ledger for this party. The full Account Master holds credit limits, addresses and the rest.',
+                      nameLabel: 'Account name',
+                      namePlaceholder: 'Mehta Garments',
+                      baseLabel: 'Group',
+                      baseOptions: accountGroupOptions,
+                      baseDefault:
+                        type === 'purchase' || type === 'payment' || type === 'expense_report'
+                          ? 'creditor'
+                          : 'debtor',
+                      submitLabel: 'Create & select',
+                      existingNames: dataset.accounts.map((account) => account.name),
+                      linkLabel: 'Open full Account Master',
+                      onLink: ({ name }) => {
+                        requestAccountMaster({ create: true, draft: { name } });
+                        navigate({ area: 'erp', erpScreen: 'accounts' });
+                      },
+                      onCreate: createAccountFromPicker,
+                    }}
                   />
                 </Field>
               ) : null}
@@ -2811,6 +2945,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                           setLines((previous) => previous.filter((entry) => entry.id !== line.id))
                         }
                         onQuickCreate={() => openQuickStock(line.id)}
+                        onCreateGodown={createGodown}
                         showGst={false}
                         showHsn={false}
                         canRemove={lines.length > 1}
@@ -2852,6 +2987,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                           )
                         }
                         onQuickCreate={() => openQuickStock(line.id, 'consumption')}
+                        onCreateGodown={createGodown}
                         showGst={false}
                         showHsn={false}
                         canRemove={consumptionLines.length > 1}
@@ -2890,6 +3026,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                           )
                         }
                         onQuickCreate={() => openQuickStock(line.id)}
+                        onCreateGodown={createGodown}
                         showGst={false}
                         showHsn={false}
                         canRemove={lines.length > 1}
@@ -2922,6 +3059,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                         setLines((previous) => previous.filter((entry) => entry.id !== line.id));
                       }}
                       onQuickCreate={() => openQuickStock(line.id)}
+                      onCreateGodown={createGodown}
                       showGst={entryMode !== 'inventory_only'}
                       showHsn
                       canRemove={lines.length > 1}
@@ -3303,11 +3441,6 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         </aside>
       </div>
 
-      <datalist id="voucher-parties">
-        {partyOptions.map((option) => (
-          <option key={option} value={option} />
-        ))}
-      </datalist>
       <datalist id="voucher-accounts">
         {accountOptions.map((option) => (
           <option key={option} value={option} />
@@ -3411,19 +3544,37 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                 htmlFor="quick-stock-unit"
                 hint={`GST return prints ${uqcFor(quickStock.unit, dataset.units)}`}
               >
-                <Select
+                <CreatableSelect
                   id="quick-stock-unit"
                   value={quickStock.unit}
-                  onChange={(event) =>
-                    setQuickStock({ ...quickStock, unit: event.target.value })
-                  }
-                >
-                  {unitNames.map((unit) => (
-                    <option key={unit} value={unit}>
-                      {unit}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={(unit) => setQuickStock({ ...quickStock, unit })}
+                  options={unitNames.map((unit) => ({ value: unit, label: unit }))}
+                  createLabel="+ Create new unit…"
+                  create={{
+                    title: 'Create unit of measure',
+                    description: 'The GST code is what GSTR-1 prints for this unit.',
+                    nameLabel: 'Unit name',
+                    namePlaceholder: 'Carton',
+                    codeLabel: 'GST unit code',
+                    codePlaceholder: 'CTN',
+                    codeHint: 'NOS, KGS, MTR… leave blank to use OTH.',
+                    existingNames: unitNames,
+                    onCreate: ({ name, code }) => {
+                      const uqc = code.trim().toUpperCase() || 'OTH';
+                      if (!isKnownUqc(uqc)) {
+                        return { error: `“${uqc}” is not a GST unit code.` };
+                      }
+                      dispatch({
+                        type: 'unit/save',
+                        clientId: client.id,
+                        unit: { id: uid('unit'), name, uqc, decimals: 0 },
+                        actor: workingAs?.name || client.ownerName,
+                      });
+                      setQuickStock({ ...quickStock, unit: name });
+                      return { value: name };
+                    },
+                  }}
+                />
               </Field>
               <Field label="GST rate" htmlFor="quick-stock-gst">
                 <Select

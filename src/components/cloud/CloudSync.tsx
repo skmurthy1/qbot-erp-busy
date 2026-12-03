@@ -85,22 +85,23 @@ export function CloudSync({ children }: { children: ReactNode }) {
   const suppressRef = useRef(false);
   const pendingRef = useRef(false);
   const timerRef = useRef<number | null>(null);
+  const inflightRef = useRef<Promise<boolean> | null>(null);
   stateRef.current = state;
   snapshotRef.current = cloud;
 
-  const push = useCallback(async (baseVersion: number, doc: PersistedState) => {
+  const push = useCallback(async (baseVersion: number, doc: PersistedState): Promise<boolean> => {
     const bytes = docBytes(doc);
     if (shouldRefusePush(bytes)) {
       pendingRef.current = false;
       setCloud((current) => cloudReducer(current, { type: 'refused', notice: 'payload_too_large' }));
-      return;
+      return false;
     }
     const result = await cloudPush(baseVersion, doc);
     if (result.ok && result.data) {
       pendingRef.current = false;
       const { version, updatedAt } = result.data;
       setCloud((current) => cloudReducer(current, { type: 'saved', version, at: updatedAt }));
-      return;
+      return true;
     }
     pendingRef.current = true;
     setCloud((current) =>
@@ -110,7 +111,22 @@ export function CloudSync({ children }: { children: ReactNode }) {
         version: result.serverVersion ?? undefined,
       }),
     );
+    return false;
   }, []);
+
+  /** Keeps one write in flight at a time, so a company switch can wait for it and take the
+   *  version the server just issued instead of racing it with the same base version. */
+  const pushTracked = useCallback(
+    (baseVersion: number, doc: PersistedState): Promise<boolean> => {
+      const promise = push(baseVersion, doc);
+      inflightRef.current = promise;
+      void promise.finally(() => {
+        if (inflightRef.current === promise) inflightRef.current = null;
+      });
+      return promise;
+    },
+    [push],
+  );
 
   /**
    * One sign-out for both layers. The ERP's own button used to leave the cloud session
@@ -123,14 +139,14 @@ export function CloudSync({ children }: { children: ReactNode }) {
       timerRef.current = null;
     }
     if (snapshotRef.current.account && mayPush(snapshotRef.current)) {
-      await push(snapshotRef.current.version, { ...stateRef.current, erpSession: null });
+      await pushTracked(snapshotRef.current.version, { ...stateRef.current, erpSession: null });
     }
     await cloudLogout();
     setIssuedPin(null);
     setWelcome(null);
     setPanelOpen(false);
     setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
-  }, [push]);
+  }, [pushTracked]);
 
   useEffect(() => {
     if (!active) return;
@@ -173,15 +189,49 @@ export function CloudSync({ children }: { children: ReactNode }) {
       setPanelOpen(true);
     };
 
+    // A company switch changes which client is open inside the same document, so the
+    // previous company would come back on any reload that beat the 2.5 s debounce. Write
+    // the switched session now, wait for the row version, then let the shell move.
+    const onSwitchCompany = (event: Event) => {
+      const detail = (event as CustomEvent<{ clientId?: string; done?: (saved: boolean) => void }>)
+        .detail;
+      if (!detail?.clientId || !detail.done) return;
+      const done = detail.done;
+      void (async () => {
+        if (!mayPush(snapshotRef.current)) {
+          done(false);
+          return;
+        }
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+        if (inflightRef.current) await inflightRef.current.catch(() => false);
+        if (!mayPush(snapshotRef.current)) {
+          done(false);
+          return;
+        }
+        const saved = await pushTracked(snapshotRef.current.version, {
+          ...stateRef.current,
+          erpSession: { clientId: detail.clientId!, impersonatedByAdmin: false },
+        });
+        // The shell dispatches erp/login next; that document is already stored.
+        if (saved) suppressRef.current = true;
+        done(saved);
+      })();
+    };
+
     window.addEventListener('nexora:cloud-session', onSession);
     window.addEventListener('nexora:cloud-signout', onSignOut);
     window.addEventListener('nexora:cloud-open', onOpen);
+    window.addEventListener('nexora:cloud-switch', onSwitchCompany);
     return () => {
       window.removeEventListener('nexora:cloud-session', onSession);
       window.removeEventListener('nexora:cloud-signout', onSignOut);
       window.removeEventListener('nexora:cloud-open', onOpen);
+      window.removeEventListener('nexora:cloud-switch', onSwitchCompany);
     };
-  }, [active, handleCloudSignOut]);
+  }, [active, handleCloudSignOut, pushTracked]);
 
   const adoptLocalState = useCallback(async () => {
     // A first sign-in keeps the books already typed on this device, and gets a console
@@ -259,22 +309,22 @@ export function CloudSync({ children }: { children: ReactNode }) {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      void push(snapshotRef.current.version, stateRef.current);
+      void pushTracked(snapshotRef.current.version, stateRef.current);
     }, SAVE_DEBOUNCE_MS);
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     };
-  }, [state, active, push]);
+  }, [state, active, pushTracked]);
 
   // A write that failed on the network is retried without the operator touching anything.
   useEffect(() => {
     if (!active) return;
     const id = window.setInterval(() => {
       if (!pendingRef.current || !mayPush(snapshotRef.current)) return;
-      void push(snapshotRef.current.version, stateRef.current);
+      void pushTracked(snapshotRef.current.version, stateRef.current);
     }, RETRY_MS);
     return () => window.clearInterval(id);
-  }, [active, push]);
+  }, [active, pushTracked]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

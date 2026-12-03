@@ -19,6 +19,7 @@ import { round2 } from './money';
 import { defaultPrintTemplates, normalizePrintTemplate } from './printTemplates';
 import { defaultInvoicePrintSettings, normalizeInvoicePrintSettings } from './printSettings';
 import { defaultUnits } from './units';
+import { normalizeMasterLists } from './masterLists';
 import { normalizeProject } from './projects';
 import { normalizeVoucherClass } from './voucherClasses';
 
@@ -198,6 +199,7 @@ export function emptyDataset(today: string = todayLocal()): ErpDataset {
     ledgers: [],
     accounts: systemAccounts(),
     stockItems: [],
+    masterLists: normalizeMasterLists(),
     // P-025 — a company starts with the units the item screen has always offered, already
     // carrying their GST codes, so the master opens on something editable rather than empty.
     units: defaultUnits(),
@@ -310,6 +312,7 @@ export function normalizeDataset(
             item.attributes && typeof item.attributes === 'object' ? item.attributes : undefined,
         }))
       : [],
+    masterLists: normalizeMasterLists(raw?.masterLists),
     // P-025 — a workspace saved before the unit master gets the built-in list, so the item
     // dropdown and the HSN UQC column behave the same on an old file and a new one. A company
     // that deleted every unit is not a company, so the fallback costs nothing.

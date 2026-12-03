@@ -20,3 +20,8 @@ test-results/
 *.db-wal
 *.log
 data/
+
+# Staging QA credentials and reusable session
+e2e-staging/.account.json
+e2e-staging/.session.json
+qa-artifacts/

@@ -172,8 +172,10 @@ export function BillsView({ client, today }: { client: TenantClient; today: ISOD
       ageBuckets(bills, today, DEFAULT_AGEING_BANDS, {
         direction: tab === 'payable' ? 'payable' : 'receivable',
         creditLimits: creditLimitsOf(dataset),
-      }),
-    [bills, tab, today, dataset],
+      }).filter((row) =>
+        query.trim() ? row.partyName.toLowerCase().includes(query.trim().toLowerCase()) : true,
+      ),
+    [bills, tab, today, dataset, query],
   );
   const bandKeys = [...bandKeysFor(DEFAULT_AGEING_BANDS), 'Not due'];
 

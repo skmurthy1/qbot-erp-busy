@@ -42,6 +42,8 @@ import type {
   LandedCost,
   LedgerAccount,
   LedgerEntry,
+  LedgerGroup,
+  MasterListKind,
   OrderStatus,
   PeriodLock,
   PrintTemplate,
@@ -61,7 +63,8 @@ import type {
 } from '@/types/erp';
 import type { CompanyGroup, PersistedState } from '@/types/state';
 import type { SupportTicket, TicketMessage, TicketStatus } from '@/types/support';
-import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS, VOUCHER_META } from '@/lib/constants';
+import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS, LEDGER_GROUP_LABEL, VOUCHER_META } from '@/lib/constants';
+import { countOf } from '@/lib/count';
 // J-3 — the store only ever holds a digest, so the sealing lives here rather than in whichever
 // screen happened to dispatch the change.
 import { sealCredential } from '@/lib/credentials';
@@ -74,6 +77,7 @@ import {
   type DraftViewInput,
 } from '@/lib/reportViews';
 import { mergeCashAssumptions } from '@/lib/scenarios';
+import { masterKindLabel, masterListsOf } from '@/lib/masterLists';
 // P-071 — a voucher class's rules are the ones the entry screen shows and the store enforces,
 // so both read the same three helpers.
 import {
@@ -542,6 +546,18 @@ export type AppAction =
       actor?: string;
     }
   | { type: 'godown/create'; clientId: string; name: string; actor?: string }
+  | {
+      /** A value added from a picker's "Create new…" option. */
+      type: 'master/add';
+      clientId: string;
+      kind: MasterListKind;
+      name: string;
+      /** For a custom ledger group: the base group whose reporting behaviour it inherits. */
+      base?: LedgerGroup;
+      /** Caller-supplied id so the form can select the new row before the store re-renders. */
+      id?: string;
+      actor?: string;
+    }
   | { type: 'godown/setPrimary'; clientId: string; godownId: string; actor?: string }
   | { type: 'payroll/employee-create'; clientId: string; employee: Employee; actor?: string }
   | { type: 'payroll/employee-update'; clientId: string; employee: Employee; actor?: string }
@@ -757,11 +773,6 @@ function datasetOf(state: PersistedState, clientId: string): ErpDataset {
 
 /** Actor used by every voucher-lifecycle and foundation action. */
 const LIFECYCLE_ACTOR = 'Owner';
-
-/** A voucher only belongs in the books if its type posts and it was not silenced. */
-function isPostingVoucherType(voucher: Voucher): boolean {
-  return isPostingVoucher(voucher.type) && voucher.posting !== false;
-}
 
 function historyEntry(
   at: ISODateTime,
@@ -1306,7 +1317,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         action.actor ?? 'Workspace user',
         'Data imported',
         'BUSY migration',
-        `${action.vouchers.length} vouchers imported with balanced ledgers`,
+        `${countOf(action.vouchers.length, 'voucher')} imported with balanced ledgers`,
       );
       return {
         ...state,
@@ -1327,7 +1338,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         action.actor ?? 'Workspace user',
         'Tally data imported',
         'Tally migration',
-        `${action.accounts.length} ledgers · ${action.stockItems.length} stock items · ${action.vouchers.length} vouchers appended from Tally XML`,
+        `${countOf(action.accounts.length, 'ledger')} · ${countOf(action.stockItems.length, 'stock item')} · ${countOf(action.vouchers.length, 'voucher')} appended from Tally XML`,
       );
       return {
         ...state,
@@ -1342,7 +1353,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         action.actor ?? 'Workspace user',
         'Books restored',
         'JSON backup',
-        `${action.dataset.vouchers.length} vouchers replaced (${previous.vouchers.length} before)`,
+        `${countOf(action.dataset.vouchers.length, 'voucher')} replaced (${countOf(previous.vouchers.length, 'voucher')} before)`,
       );
       return {
         ...state,
@@ -1451,7 +1462,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
     case 'voucher/post': {
       const base = datasetOf(state, action.clientId);
       const existing = base.vouchers.find((voucher) => voucher.id === action.voucherId);
-      if (!existing || existing.deleted || !isPostingVoucherType(existing)) return state;
+      if (!existing || existing.deleted || !isPostingVoucher(existing.type)) return state;
       if (existing.status === 'posted') return state;
       const actor = action.actor ?? LIFECYCLE_ACTOR;
       const at = nowISO();
@@ -1459,6 +1470,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
       const staged = replaceVoucher(base, existing.id, (voucher) => ({
         ...voucher,
         status: 'posted',
+        posting: true,
         postedAt: at,
         history: appendHistory(
           voucher,
@@ -1523,8 +1535,9 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
       };
       const staged = replaceVoucher(base, existing.id, (voucher) => ({
         ...voucher,
-        status: isPostingVoucherType(voucher) ? 'posted' : 'draft',
-        postedAt: isPostingVoucherType(voucher) ? at : voucher.postedAt,
+        status: isPostingVoucher(voucher.type) ? 'posted' : 'draft',
+        posting: isPostingVoucher(voucher.type) ? true : voucher.posting,
+        postedAt: isPostingVoucher(voucher.type) ? at : voucher.postedAt,
         approval,
         history: appendHistory(
           voucher,
@@ -2498,6 +2511,58 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         `${mirror.number} unwinds ${target.number} on ${on} · ₹${target.total.toFixed(2)}`,
       );
       return { ...state, erpData: { ...state.erpData, [action.clientId]: dataset } };
+    }
+
+    case 'master/add': {
+      const base = datasetOf(state, action.clientId);
+      const name = action.name.trim();
+      if (!name) return state;
+      const lists = masterListsOf(base);
+      const exists = (values: string[]) =>
+        values.some((value) => value.trim().toLowerCase() === name.toLowerCase());
+      let next = lists;
+      if (action.kind === 'ledgerGroup') {
+        if (!action.base) return state;
+        if (
+          exists(lists.ledgerGroups.map((row) => row.name)) ||
+          exists(Object.values(LEDGER_GROUP_LABEL))
+        ) {
+          return state;
+        }
+        next = {
+          ...lists,
+          ledgerGroups: [
+            ...lists.ledgerGroups,
+            {
+              id: action.id?.trim() || `grp-${Date.now().toString(36)}`,
+              name,
+              base: action.base,
+            },
+          ],
+        };
+      } else {
+        const key = (
+          {
+            itemGroup: 'itemGroups',
+            taxCategory: 'taxCategories',
+            priceList: 'priceLists',
+            dealerType: 'dealerTypes',
+          } as const
+        )[action.kind];
+        if (exists(lists[key])) return state;
+        next = { ...lists, [key]: [...lists[key], name] };
+      }
+      const dataset = withAudit(
+        { ...base, masterLists: next },
+        action.actor ?? 'Workspace user',
+        'Master created',
+        name,
+        `${masterKindLabel(action.kind)} added from a picker`,
+      );
+      return {
+        ...state,
+        erpData: { ...state.erpData, [action.clientId]: dataset },
+      };
     }
 
     case 'godown/create': {

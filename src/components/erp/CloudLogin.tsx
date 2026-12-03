@@ -61,10 +61,13 @@ export function CloudLogin() {
       return;
     }
 
-    // The account's own company is the one registered under this email; an older demo
-    // workspace with no matching address falls back to its first active company.
+    // The company last opened in this account wins, so a reload — or a fresh sign-in
+    // after switching companies — opens the same books. The email match is the first
+    // company the account ever created; it is the fallback for an older workspace.
     const clients = remote.data.clients;
+    const sessionId = remote.data.erpSession?.clientId ?? '';
     const client =
+      clients.find((entry) => entry.id === sessionId && entry.isActive) ??
       clients.find((entry) => (entry.email ?? '').trim().toLowerCase() === account) ??
       clients.find((entry) => entry.isActive) ??
       clients[0];

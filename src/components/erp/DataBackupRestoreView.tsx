@@ -19,13 +19,13 @@ import { createBackup, readBackupFile, type BackupCheck } from '@/lib/backup';
 import type { BusyParseResult } from '@/lib/busyDat';
 import { buildBusyDat, materializeBusyImport, parseBusyDat, sampleBusyDat } from '@/lib/busyDat';
 import { VOUCHER_META } from '@/lib/constants';
-import { normalizeDataset } from '@/lib/dataset';
+import { countOf } from '@/lib/count';
+import { datasetForRestore } from '@/lib/restore';
 import { formatDate, nowISO } from '@/lib/date';
 import { slugify } from '@/lib/id';
 import { formatINR, formatINRDecimal } from '@/lib/money';
 import { buildTallyXml, parseTallyXml, planTallyImport, tallyImportSummary, type TallyImportResult } from '@/lib/tallyXml';
 import { downloadText, downloadWorkbook as writeWorkbook } from '@/services/adminService';
-import { backfillLegacyDataset } from '@/services/seed';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
@@ -140,7 +140,7 @@ export function DataBackupRestoreView({
       entries: materialized.ledgers,
     });
     setImported({ count: materialized.vouchers.length, duplicates: materialized.duplicates });
-    toast(`${materialized.vouchers.length} vouchers imported from BUSY`, 'success');
+    toast(`${countOf(materialized.vouchers.length, 'voucher')} imported from BUSY`, 'success');
   };
 
   const downloadBusy = () => {
@@ -324,7 +324,7 @@ export function DataBackupRestoreView({
       vouchers: tallyPlan.vouchers,
     });
     toast(
-      `${tallyPlan.accounts.length} ledgers · ${tallyPlan.stockItems.length} items · ${tallyPlan.vouchers.length} vouchers imported from Tally`,
+      `${countOf(tallyPlan.accounts.length, 'ledger')} · ${countOf(tallyPlan.stockItems.length, 'item')} · ${countOf(tallyPlan.vouchers.length, 'voucher')} imported from Tally`,
       'success',
     );
     setTally(null);
@@ -338,13 +338,14 @@ export function DataBackupRestoreView({
       const check = readBackupFile(await file.text());
       // J-11 — an edited file never reaches the confirmation dialog. The two hashes are shown
       // instead, because "restore refused" without the evidence is not an answer anyone can act on.
-      if (check.verdict === 'invalid' || check.verdict === 'tampered' || !check.dataset) {
+      const source = check.dataset;
+      if (check.verdict === 'invalid' || check.verdict === 'tampered' || !source) {
         setRestoreError(check.reason);
         return;
       }
       setRestoreCandidate({
         filename: file.name,
-        dataset: backfillLegacyDataset(client, normalizeDataset(check.dataset, today), today),
+        dataset: datasetForRestore(client, source, check.verdict, today),
         check,
       });
     } catch {
@@ -455,7 +456,7 @@ export function DataBackupRestoreView({
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-                  <span>{result.drafts.length} vouchers</span>
+                  <span>{countOf(result.drafts.length, 'voucher')}</span>
                   <span>{result.skipped} skipped</span>
                   <span>{result.masterRows} master rows</span>
                   <span className={result.ok ? 'text-brand-green' : 'text-brand-amber'}>
@@ -468,7 +469,7 @@ export function DataBackupRestoreView({
                 <p className="flex items-start gap-2 rounded-sm border border-brand-green/30 bg-brand-green/[0.06] px-3 py-2 text-xs">
                   <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" aria-hidden />
                   <span>
-                    Imported {imported.count} vouchers with balanced ledgers.
+                    Imported {countOf(imported.count, 'voucher')} with balanced ledgers.
                     {imported.duplicates
                       ? ` ${imported.duplicates} duplicate voucher${imported.duplicates === 1 ? '' : 's'} skipped.`
                       : ''}{' '}
@@ -614,7 +615,8 @@ export function DataBackupRestoreView({
               <div>
                 <p className="text-sm">BUSY .DAT export</p>
                 <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-                  {dataset.vouchers.length} vouchers · {dataset.ledgers.length} ledger entries
+                  {countOf(dataset.vouchers.length, 'voucher')} ·{' '}
+                  {countOf(dataset.ledgers.length, 'ledger entry', 'ledger entries')}
                 </p>
               </div>
               <Button variant="secondary" size="sm" onClick={downloadBusy} disabled={!mayExport} title={mayExport ? undefined : 'Needs the "Export and back up" right (Alt+O)'}>
@@ -639,7 +641,7 @@ export function DataBackupRestoreView({
                 <p className="text-sm">TallyPrime XML</p>
                 <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
                   {dataset.accounts.length} ledgers · {dataset.stockItems.length} items ·{' '}
-                  {dataset.vouchers.filter((voucher) => !voucher.deleted).length} vouchers
+                  {countOf(dataset.vouchers.filter((voucher) => !voucher.deleted).length, 'voucher')}
                 </p>
               </div>
               <Button variant="secondary" size="sm" onClick={downloadTallyXml} disabled={!mayExport} title={mayExport ? undefined : 'Needs the "Export and back up" right (Alt+O)'}>
@@ -858,7 +860,7 @@ export function DataBackupRestoreView({
                   dataset: restoreCandidate.dataset,
                 });
                 toast(
-                  `Restored ${restoreCandidate.dataset.vouchers.length} vouchers from ${restoreCandidate.filename}`,
+                  `Restored ${countOf(restoreCandidate.dataset.vouchers.length, 'voucher')} from ${restoreCandidate.filename}`,
                   'success',
                 );
                 setRestoreCandidate(null);
@@ -900,11 +902,12 @@ export function DataBackupRestoreView({
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
-              Incoming: {restoreCandidate.dataset.vouchers.length} vouchers ·{' '}
-              {restoreCandidate.dataset.ledgers.length} ledger entries.
+              Incoming: {countOf(restoreCandidate.dataset.vouchers.length, 'voucher')} ·{' '}
+              {countOf(restoreCandidate.dataset.ledgers.length, 'ledger entry', 'ledger entries')}.
             </p>
             <p className="text-xs text-muted-foreground">
-              Currently posted: {dataset.vouchers.length} vouchers · {dataset.ledgers.length} entries.
+              Currently posted: {countOf(dataset.vouchers.length, 'voucher')} ·{' '}
+              {countOf(dataset.ledgers.length, 'ledger entry', 'ledger entries')}.
             </p>
           </div>
         ) : null}

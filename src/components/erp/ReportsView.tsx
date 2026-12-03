@@ -37,6 +37,7 @@ import {
   type CashFlowMethod,
 } from '@/lib/cashflow';
 import { financialYearLabel, formatDate, formatShortDate, startOfMonth } from '@/lib/date';
+import { countOf } from '@/lib/count';
 import { formatINR, formatINRDecimal } from '@/lib/money';
 import { waShareLink } from '@/lib/whatsapp';
 import { gstSummary, profitAndLoss, voucherRegister } from '@/lib/reports';
@@ -315,7 +316,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
           name: `${registerType === 'sales' ? 'Sales' : 'Purchase'} register`,
           headerRow: 4,
           rows: registerRows(),
-          note: `${register.length} vouchers · computed from posted vouchers, nothing typed in`,
+          note: `${countOf(register.length, 'voucher')} · computed from posted vouchers, nothing typed in`,
         },
         { name: 'Profit and loss', headerRow: 4, rows: pnlRows(), note: 'Only revenue and purchases; indirect heads are on the ledger screen.' },
         { name: 'Cash flow', headerRow: 2, rows: cashFlowCsv(cash), note: cash.exportable ? 'Ties to the closing bank and cash balances.' : 'Does not tie — check the postings before filing.' },
@@ -723,7 +724,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
               ))}
               <Tr className="bg-muted/40 font-medium">
                 <Td>Total</Td>
-                <Td>{register.length} vouchers</Td>
+                <Td>{countOf(register.length, 'voucher')}</Td>
                 <Td />
                 <Td align="right" mono>{formatINRDecimal(registerTotals.taxable)}</Td>
                 <Td align="right" mono>{formatINRDecimal(registerTotals.tax)}</Td>

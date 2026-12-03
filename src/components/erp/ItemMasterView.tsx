@@ -1,6 +1,7 @@
 import { Check, ImagePlus, Package, Plus, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { CreatableSelect } from '@/components/ui/CreatableSelect';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -22,7 +23,8 @@ import {
   lookupHsn,
   type ItemDraft,
 } from '@/lib/itemMaster';
-import { unitNameOptions } from '@/lib/units';
+import { unitNameOptions, isKnownUqc } from '@/lib/units';
+import { masterListsOf, uniqueNames } from '@/lib/masterLists';
 import { formatINRDecimal } from '@/lib/money';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
@@ -147,8 +149,36 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
   const [panel, setPanel] = useState<'notes' | 'optional' | 'aliases' | 'image' | null>(null);
   const [hsnOpen, setHsnOpen] = useState(false);
 
-  const unitNames = useMemo(() => unitNameOptions(dataset.units), [dataset.units]);
-  const groups = useMemo(() => itemGroups(dataset.stockItems), [dataset.stockItems]);
+  const unitNames = useMemo(
+    () => uniqueNames(unitNameOptions(dataset.units), draft?.unit ? [draft.unit] : []),
+    [dataset.units, draft?.unit],
+  );
+  const lists = useMemo(() => masterListsOf(dataset), [dataset]);
+  const groups = useMemo(
+    () => uniqueNames(itemGroups(dataset.stockItems), lists.itemGroups),
+    [dataset.stockItems, lists.itemGroups],
+  );
+  const taxCategories = useMemo(
+    () =>
+      uniqueNames(
+        dataset.stockItems.map((item) => item.taxCategory ?? ''),
+        lists.taxCategories,
+      ),
+    [dataset.stockItems, lists.taxCategories],
+  );
+  const priceLists = useMemo(
+    () =>
+      uniqueNames(
+        PRICE_LISTS,
+        lists.priceLists,
+        dataset.stockItems.map((item) => item.salesPriceList ?? ''),
+      ),
+    [dataset.stockItems, lists.priceLists],
+  );
+  const godownNames = useMemo(
+    () => uniqueNames(['Main godown'], dataset.godowns.map((godown) => godown.name)),
+    [dataset.godowns],
+  );
   const rows = useMemo(
     () =>
       dataset.stockItems
@@ -544,19 +574,38 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
                     onChange={(value) => patch({ printName: value })}
                     hint="Blank prints the name."
                   />
-                  <TextField
-                    id="item-group"
+                  <Field
                     label="Group"
-                    value={draft.itemGroup}
-                    onChange={(value) => patch({ itemGroup: value })}
-                    list="item-group-list"
-                    hint="Pick an existing group or type a new one."
-                  />
-                  <datalist id="item-group-list">
-                    {groups.map((group) => (
-                      <option key={group} value={group} />
-                    ))}
-                  </datalist>
+                    htmlFor="item-group"
+                    hint="Pick an existing group or create a new one."
+                  >
+                    <CreatableSelect
+                      id="item-group"
+                      value={draft.itemGroup}
+                      onChange={(value) => patch({ itemGroup: value })}
+                      options={[
+                        { value: '', label: '— no group —' },
+                        ...groups.map((group) => ({ value: group, label: group })),
+                      ]}
+                      createLabel="+ Create new group…"
+                      create={{
+                        title: 'Create item group',
+                        nameLabel: 'Group name',
+                        namePlaceholder: 'Accessories',
+                        existingNames: groups,
+                        onCreate: ({ name }) => {
+                          dispatch({
+                            type: 'master/add',
+                            clientId: client.id,
+                            kind: 'itemGroup',
+                            name,
+                            actor: operator?.name || client.ownerName,
+                          });
+                          return { value: name };
+                        },
+                      }}
+                    />
+                  </Field>
                   <TextField
                     id="item-sku"
                     label="SKU / code"
@@ -571,32 +620,62 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
               <Section title="Main unit details">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Unit" htmlFor="item-unit">
-                    <Select
+                    <CreatableSelect
                       id="item-unit"
                       value={draft.unit}
-                      onChange={(event) => patch({ unit: event.target.value })}
-                    >
-                      {unitNames.map((unit) => (
-                        <option key={unit} value={unit}>
-                          {unit}
-                        </option>
-                      ))}
-                    </Select>
+                      onChange={(value) => patch({ unit: value })}
+                      options={unitNames.map((unit) => ({ value: unit, label: unit }))}
+                      createLabel="+ Create new unit…"
+                      create={{
+                        title: 'Create unit of measure',
+                        description:
+                          'The GST code is what GSTR-1 and the HSN summary print for this unit.',
+                        nameLabel: 'Unit name',
+                        namePlaceholder: 'Carton',
+                        codeLabel: 'GST unit code',
+                        codePlaceholder: 'CTN',
+                        codeHint: 'NOS, KGS, MTR… leave blank to use OTH.',
+                        existingNames: unitNames,
+                        onCreate: ({ name, code }) => {
+                          const uqc = code.trim().toUpperCase() || 'OTH';
+                          if (!isKnownUqc(uqc)) {
+                            return { error: `“${uqc}” is not a GST unit code.` };
+                          }
+                          dispatch({
+                            type: 'unit/save',
+                            clientId: client.id,
+                            unit: { id: uid('unit'), name, uqc, decimals: 0 },
+                            actor: operator?.name || client.ownerName,
+                          });
+                          return { value: name };
+                        },
+                      }}
+                    />
                   </Field>
-                  <TextField
-                    id="item-godown"
-                    label="Godown"
-                    value={draft.godown}
-                    onChange={(value) => patch({ godown: value })}
-                    list="item-godown-list"
-                  />
-                  <datalist id="item-godown-list">
-                    {Array.from(new Set(['Main godown', ...dataset.godowns.map((row) => row.name)])).map(
-                      (name) => (
-                        <option key={name} value={name} />
-                      ),
-                    )}
-                  </datalist>
+                  <Field label="Godown" htmlFor="item-godown">
+                    <CreatableSelect
+                      id="item-godown"
+                      value={draft.godown}
+                      onChange={(value) => patch({ godown: value })}
+                      options={godownNames.map((name) => ({ value: name, label: name }))}
+                      createLabel="+ Create new godown…"
+                      create={{
+                        title: 'Create godown',
+                        nameLabel: 'Godown name',
+                        namePlaceholder: 'Warehouse 2',
+                        existingNames: godownNames,
+                        onCreate: ({ name }) => {
+                          dispatch({
+                            type: 'godown/create',
+                            clientId: client.id,
+                            name,
+                            actor: operator?.name || client.ownerName,
+                          });
+                          return { value: name };
+                        },
+                      }}
+                    />
+                  </Field>
                   <NumberField
                     id="item-opening-qty"
                     label="Opening stock qty"
@@ -636,13 +715,37 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
 
               <Section title="Tax">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <TextField
-                    id="item-tax-category"
-                    label="Tax category"
-                    value={draft.taxCategory}
-                    onChange={(value) => patch({ taxCategory: value })}
-                    placeholder="GST 18%"
-                  />
+                  <Field label="Tax category" htmlFor="item-tax-category">
+                    <CreatableSelect
+                      id="item-tax-category"
+                      value={draft.taxCategory}
+                      onChange={(value) => patch({ taxCategory: value })}
+                      options={[
+                        { value: '', label: '— no category —' },
+                        ...taxCategories.map((category) => ({
+                          value: category,
+                          label: category,
+                        })),
+                      ]}
+                      createLabel="+ Create new tax category…"
+                      create={{
+                        title: 'Create tax category',
+                        nameLabel: 'Tax category',
+                        namePlaceholder: 'GST 18% · services',
+                        existingNames: taxCategories,
+                        onCreate: ({ name }) => {
+                          dispatch({
+                            type: 'master/add',
+                            clientId: client.id,
+                            kind: 'taxCategory',
+                            name,
+                            actor: operator?.name || client.ownerName,
+                          });
+                          return { value: name };
+                        },
+                      }}
+                    />
+                  </Field>
                   <Field label="GST rate" htmlFor="item-gst-rate">
                     <Select
                       id="item-gst-rate"
@@ -710,19 +813,38 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
 
               <Section title="Item price info">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <TextField
-                    id="item-sales-price-list"
+                  <Field
                     label="Sales price applied on"
-                    value={draft.salesPriceList}
-                    onChange={(value) => patch({ salesPriceList: value })}
-                    list="item-price-list"
+                    htmlFor="item-sales-price-list"
                     hint="The price list a sale starts from."
-                  />
-                  <datalist id="item-price-list">
-                    {PRICE_LISTS.map((list) => (
-                      <option key={list} value={list} />
-                    ))}
-                  </datalist>
+                  >
+                    <CreatableSelect
+                      id="item-sales-price-list"
+                      value={draft.salesPriceList}
+                      onChange={(value) => patch({ salesPriceList: value })}
+                      options={[
+                        { value: '', label: '— no price list —' },
+                        ...priceLists.map((list) => ({ value: list, label: list })),
+                      ]}
+                      createLabel="+ Create new price list…"
+                      create={{
+                        title: 'Create price list',
+                        nameLabel: 'Price list name',
+                        namePlaceholder: 'Project rates',
+                        existingNames: priceLists,
+                        onCreate: ({ name }) => {
+                          dispatch({
+                            type: 'master/add',
+                            clientId: client.id,
+                            kind: 'priceList',
+                            name,
+                            actor: operator?.name || client.ownerName,
+                          });
+                          return { value: name };
+                        },
+                      }}
+                    />
+                  </Field>
                   <NumberField
                     id="item-sales-price"
                     label="Sales price"

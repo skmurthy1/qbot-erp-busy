@@ -9,6 +9,26 @@ const sizes = {
   lg: 'max-w-3xl',
 };
 
+/**
+ * A compact prompt can open on top of a full-screen form that is itself a dialog. Only the
+ * topmost dialog should answer Escape and trap Tab, or closing the prompt would close the
+ * form behind it.
+ */
+const dialogStack: string[] = [];
+
+function pushDialog(id: string) {
+  dialogStack.push(id);
+}
+
+function popDialog(id: string) {
+  const index = dialogStack.lastIndexOf(id);
+  if (index >= 0) dialogStack.splice(index, 1);
+}
+
+function isTopDialog(id: string): boolean {
+  return dialogStack[dialogStack.length - 1] === id;
+}
+
 interface DialogProps {
   open: boolean;
   onClose: () => void;
@@ -44,6 +64,7 @@ export function Dialog({
     if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
+    pushDialog(titleId);
 
     const previousActive =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -61,6 +82,7 @@ export function Dialog({
     (preferred ?? focusable()[0] ?? panel).focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!isTopDialog(titleId)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
@@ -89,10 +111,11 @@ export function Dialog({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      popDialog(titleId);
       document.body.style.overflow = previousOverflow;
       previousActive?.focus();
     };
-  }, [open]);
+  }, [open, titleId]);
 
   if (!open) return null;
 

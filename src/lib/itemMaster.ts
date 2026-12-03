@@ -471,7 +471,15 @@ export function itemGroups(items: StockItem[]): string[] {
 export function itemMatches(item: StockItem, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [item.name, item.sku, item.alias, item.itemGroup, item.hsn, item.description]
+  return [
+    item.name,
+    item.sku,
+    item.alias,
+    ...(item.aliases ?? []),
+    item.itemGroup,
+    item.hsn,
+    item.description,
+  ]
     .filter(Boolean)
     .some((value) => String(value).toLowerCase().includes(needle));
 }

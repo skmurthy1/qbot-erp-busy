@@ -28,6 +28,7 @@ import { useToast } from '@/components/ui/Toast';
 import type { ISODate, TenantClient } from '@/types/admin';
 import type { Permission, Voucher, VoucherType } from '@/types/erp';
 import { addDays, formatDate, formatShortDate } from '@/lib/date';
+import { countOf } from '@/lib/count';
 import {
   ERP_FILTER_EVENT,
   ERP_VIEW_EVENT,
@@ -416,8 +417,8 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
         </button>
         <p className="ml-auto flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
           <Filter className="size-3" />
-          {rows.length} vouchers
-          {documents > 0 ? ` · ${documents} documents` : ''} · {formatINR(total)}
+          {countOf(rows.length, 'voucher')}
+          {documents > 0 ? ` · ${countOf(documents, 'document')}` : ''} · {formatINR(total)}
         </p>
       </div>
 
@@ -672,7 +673,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
           <tfoot>
             <tr className="bg-muted/50">
               <Td className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-                {rows.length} vouchers
+                {countOf(rows.length, 'voucher')}
               </Td>
               <Td />
               <Td />
