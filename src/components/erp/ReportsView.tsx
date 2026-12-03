@@ -238,6 +238,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
 
   const deleteView = (viewId: string) => {
     const victim = savedViews.find((row) => row.id === viewId);
+    if (!window.confirm(`Delete the saved view${victim ? ` "${victim.name}"` : ''}? The books are not touched.`)) return;
     dispatch({ type: 'report/delete-view', clientId: client.id, viewId, actor: operator?.name });
     if (appliedViewId === viewId) setAppliedViewId(null);
     toast(victim ? `View "${victim.name}" deleted` : 'View deleted', 'default');

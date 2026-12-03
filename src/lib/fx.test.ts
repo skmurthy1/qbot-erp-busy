@@ -225,6 +225,20 @@ describe('conversion and voucher terms', () => {
 });
 
 describe('realisation', () => {
+  it('leaves a draft or approval-pending bill out of exposure and settlement', () => {
+    const ds = dataset({
+      vouchers: [
+        foreignBill('bill', 'sales', '2026-06-10', 2000, 83.2),
+        { ...foreignBill('draft', 'sales', '2026-06-11', 900, 83.2), status: 'draft' },
+        { ...foreignBill('queue', 'sales', '2026-06-12', 800, 83.2), status: 'approval' },
+        foreignBill('recv', 'receipt', '2026-08-10', 2000, 84.45),
+      ],
+    });
+    expect(settlements(ds)).toHaveLength(1);
+    expect(fxOverview(ds, PERIOD, TODAY).bills).toBe(2);
+    expect(revaluationReport(ds, TODAY).rows.map((row) => row.voucherId)).toEqual([]);
+  });
+
   it('gains when rupees are worth more at settlement than at booking', () => {
     const ds = dataset({
       vouchers: [

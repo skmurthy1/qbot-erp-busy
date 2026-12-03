@@ -12,7 +12,7 @@ import { Table, Td, Th, THead, Tr } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/date';
-import { financialYearPeriod } from '@/lib/dataset';
+import { activeVouchers, financialYearPeriod } from '@/lib/dataset';
 import {
   ADDITIONAL_COST_LEDGERS,
   LANDED_BASES,
@@ -129,8 +129,8 @@ export function LandedCostView({ client, today }: { client: TenantClient; today:
   /** Bills that actually brought stock in — a services purchase has nothing to carry cost. */
   const bills = useMemo(
     () =>
-      dataset.vouchers
-        .filter((voucher) => !voucher.deleted && voucher.type === 'purchase' && Number(voucher.total) > 0)
+      activeVouchers(dataset)
+        .filter((voucher) => voucher.type === 'purchase' && Number(voucher.total) > 0)
         .filter((voucher) => billItems(dataset, voucher).length > 0)
         .sort((a, b) => (a.date < b.date ? 1 : -1)),
     [dataset],
@@ -302,6 +302,7 @@ export function LandedCostView({ client, today }: { client: TenantClient; today:
       toast('A posted pool stays in the register — delete its journals from the voucher list first.', 'error');
       return;
     }
+    if (!window.confirm(`Delete landed-cost pool ${record?.number ?? ''}? Its allocation rows are removed.`)) return;
     dispatch({ type: 'landed/delete', clientId: client.id, recordId, actor });
     if (openRecordId === recordId) setOpenRecordId(null);
     toast(`${record?.number ?? 'The pool'} removed.`, 'success');

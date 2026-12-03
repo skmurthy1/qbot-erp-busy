@@ -165,6 +165,13 @@ export function ScenarioControls({ client, today }: { client: TenantClient; toda
   };
 
   const remove = (scenario: ScenarioView) => {
+    if (
+      !window.confirm(
+        `Delete the “${scenario.name}” basis? Saved views that use it fall back to the books as posted.`,
+      )
+    ) {
+      return;
+    }
     dispatch({ type: 'scenario/delete', clientId: client.id, scenarioId: scenario.id, actor: operator?.name });
     const orphans = (live.reportViews ?? []).filter((row) => row.scenarioId === scenario.id).length;
     toast(

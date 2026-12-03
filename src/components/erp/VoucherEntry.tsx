@@ -3,6 +3,7 @@ import {
   Copy,
   FileText,
   Link2,
+  LoaderCircle,
   Mail,
   MessageCircle,
   Paperclip,
@@ -38,6 +39,7 @@ import type {
 } from '@/types/erp';
 import { cn } from '@/lib/cn';
 import { addDays, nowISO } from '@/lib/date';
+import { flushCloudWithin } from '@/lib/cloudFlush';
 import {
   PENDING_VOUCHER_ALTER_KEY,
   PENDING_VOUCHER_KEY,
@@ -668,6 +670,8 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   const [gstinError, setGstinError] = useState('');
   const [formError, setFormError] = useState('');
   const [posted, setPosted] = useState<Voucher | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [printTarget, setPrintTarget] = useState<Voucher | null>(null);
   const [quickStock, setQuickStock] = useState<QuickStockDraft | null>(null);
   const [quickStockError, setQuickStockError] = useState('');
@@ -1585,7 +1589,22 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setQuickStock(null);
   };
 
-  const accept = () => {
+  /** A posted voucher is only announced after the cloud row holds it, so a reload in the
+   *  next moment cannot take it back. The save keeps retrying in the background if the
+   *  request fails; the local copy is already the operator's. */
+  const saveBeforeConfirm = async () => {
+    const stored = await flushCloudWithin();
+    if (!stored) {
+      toast(
+        'The cloud copy did not answer — the entry is kept on this device and will retry.',
+        'error',
+      );
+    }
+    return stored;
+  };
+
+  const accept = async () => {
+    if (savingRef.current) return;
     setPartyError('');
     setGstinError('');
     setFormError('');
@@ -1840,6 +1859,8 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
 
     if (alterTarget) {
       const statedReason = alterReason.trim();
+      savingRef.current = true;
+      setSaving(true);
       dispatch({
         type: 'voucher/alter',
         clientId: client.id,
@@ -1847,16 +1868,21 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         actor: workingAs?.name || client.ownerName || 'Author',
         reason: statedReason || undefined,
       });
+      await saveBeforeConfirm();
+      setPosted(voucher);
       toast(
         `${voucher.number} altered · alteration #${alterationCount(alterTarget) + 1}${
           reApproval ? ' · back for re-approval' : ''
         }${statedReason ? ` · reason on record` : ' · no reason recorded, so it shows up as unexplained (UI-353)'}`,
         statedReason ? 'success' : 'default',
       );
-      setPosted(voucher);
+      setSaving(false);
+      savingRef.current = false;
       return;
     }
 
+    savingRef.current = true;
+    setSaving(true);
     dispatch({
       type: 'voucher/create',
       clientId: client.id,
@@ -1865,6 +1891,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       order,
       actor: workingAs?.name || client.ownerName || 'Author',
     });
+    await saveBeforeConfirm();
     setPosted(voucher);
     toast(
       needsPaymentApproval
@@ -1880,6 +1907,8 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
             : `${voucher.number} saved as ${meta.label.toLowerCase()}`,
       'success',
     );
+    setSaving(false);
+    savingRef.current = false;
   };
 
   useEffect(() => {
@@ -3411,9 +3440,19 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   </span>
                 </p>
               ) : null}
-              <Button className="w-full" onClick={accept} disabled={!maySave}>
-                {documentKind ? <FileText className="size-3.5" /> : <Check className="size-3.5" />}
-                {documentKind ? `Save ${meta.label.toLowerCase()}` : 'Accept voucher'}
+              <Button className="w-full" onClick={accept} disabled={!maySave || saving}>
+                {saving ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : documentKind ? (
+                  <FileText className="size-3.5" />
+                ) : (
+                  <Check className="size-3.5" />
+                )}
+                {saving
+                  ? 'Saving…'
+                  : documentKind
+                    ? `Save ${meta.label.toLowerCase()}`
+                    : 'Accept voucher'}
               </Button>
               <a
                 href={documentKind ? '#/erp/orders' : '#/erp/daybook'}

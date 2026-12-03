@@ -40,7 +40,10 @@ test('auth: signup, session reload, logout, wrong password, duplicate email, log
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible({
     timeout: 30_000,
   });
+  const cloudStatus = page.getByRole('button', { name: /^Cloud status:/ });
+  await cloudStatus.click();
   await expect(page.getByText(/Saved \d|Cloud copy active/)).toBeVisible({ timeout: 30_000 });
+  await cloudStatus.click();
   saveAccount(account);
   await expectNoPageOverflow(page, 'dashboard 1440');
   await expectNoPageOverflow(page, 'dashboard 1280');
@@ -53,6 +56,7 @@ test('auth: signup, session reload, logout, wrong password, duplicate email, log
   });
 
   // Sign out returns to the cloud sign-in screen.
+  await cloudStatus.click();
   await page.getByRole('button', { name: 'Sign out' }).first().click();
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 900 });

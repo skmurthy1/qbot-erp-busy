@@ -43,6 +43,7 @@ import {
 } from '@/lib/interest';
 import type { ISODate, TenantClient } from '@/types/admin';
 import type { ErpDataset, Voucher } from '@/types/erp';
+import { activeVouchers } from '@/lib/dataset';
 
 /**
  * Bill-wise outstanding workspace (blueprint §20, parity P-013 / P-015 / P-067 /
@@ -197,7 +198,7 @@ export function BillsView({ client, today }: { client: TenantClient; today: ISOD
   const interest = useMemo(() => {
     if (!interestBill) return null;
     const profile = profileForLedger(dataset, interestBill);
-    const movements = dataset.vouchers
+    const movements = activeVouchers(dataset)
       .filter(
         (voucher) =>
           !voucher.deleted &&

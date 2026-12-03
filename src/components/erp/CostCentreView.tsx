@@ -556,6 +556,19 @@ export function CostCentreView({ client, today }: { client: TenantClient; today:
                     size="sm"
                     aria-label={`Delete ${row.name}`}
                     onClick={() => {
+                      const used = dataset.vouchers.filter(
+                        (voucher) =>
+                          !voucher.deleted &&
+                          voucher.lines.some((line) => line.costCentreId === row.id),
+                      ).length;
+                      if (used > 0) {
+                        toast(
+                          `${row.name} carries ${used} voucher${used === 1 ? '' : 's'}; untag them before deleting the centre.`,
+                          'error',
+                        );
+                        return;
+                      }
+                      if (!window.confirm(`Delete cost centre ${row.name}?`)) return;
                       dispatch({ type: 'costcentre/delete', clientId: client.id, costCentreId: row.id });
                       toast(`${row.name} removed.`, 'default');
                     }}
@@ -810,6 +823,7 @@ export function CostCentreView({ client, today }: { client: TenantClient; today:
                         size="sm"
                         aria-label={`Delete ${row.name}`}
                         onClick={() => {
+                          if (!window.confirm(`Delete budget ${row.name}? The spend itself stays in the books.`)) return;
                           dispatch({
                             type: 'budget/delete',
                             clientId: client.id,

@@ -424,6 +424,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
       toast(`${row.number} has been ${requisitionStatusLabel(row.status).toLowerCase()}, so it cannot be thrown away — cancel it and the reason stays on file.`, 'error');
       return;
     }
+    if (!window.confirm(`Delete draft indent ${row.number}? Its number stays retired and is not reused.`)) return;
     dispatch({ type: 'requisition/delete', clientId: client.id, requisitionId: row.id, actor: actor() });
     toast(`${row.number} deleted. Its number is retired, not reused.`, 'default');
   };

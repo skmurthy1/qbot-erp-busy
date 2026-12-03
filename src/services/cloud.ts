@@ -129,9 +129,10 @@ export async function cloudWorkspace(): Promise<CloudResponse<PersistedState> & 
   return { ok: true, status: 200, data: hydrated, error: null, serverVersion: null, version: result.data.version };
 }
 
-export function cloudPush(baseVersion: number, doc: PersistedState) {
+export function cloudPush(baseVersion: number, doc: PersistedState, keepalive = false) {
   return request<{ version: number; created: boolean; updatedAt: string }>('/api/workspace', {
     method: 'PUT',
     body: JSON.stringify({ baseVersion, doc }),
+    keepalive,
   });
 }

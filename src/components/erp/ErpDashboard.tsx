@@ -9,6 +9,7 @@ import { formatShortDate, startOfMonth } from '@/lib/date';
 import { countOf } from '@/lib/count';
 import { cloudActive } from '@/lib/cloud';
 import { VOUCHER_META } from '@/lib/constants';
+import { activeVouchers } from '@/lib/dataset';
 import { formatINR, round2 } from '@/lib/money';
 import { useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
@@ -35,7 +36,7 @@ export function ErpDashboard({
     (ticket) => ticket.clientId === client.id && ticket.status !== 'resolved',
   ).length;
 
-  const monthVouchers = dataset.vouchers.filter((voucher) => voucher.date >= monthStart);
+  const monthVouchers = activeVouchers(dataset).filter((voucher) => voucher.date >= monthStart);
   const sales = round2(
     monthVouchers.filter((voucher) => voucher.type === 'sales').reduce((sum, voucher) => sum + voucher.total, 0),
   );
@@ -59,7 +60,7 @@ export function ErpDashboard({
   );
   const gstPayable = round2(outputTax - inputTax);
 
-  const recent = dataset.vouchers
+  const recent = activeVouchers(dataset)
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, 6);
@@ -110,7 +111,7 @@ export function ErpDashboard({
             <BookOpenCheck className="size-4 text-muted-foreground" />
           </div>
           <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-            {countOf(dataset.vouchers.length, 'voucher')} posted
+            {countOf(activeVouchers(dataset).length, 'voucher')} posted
           </p>
         </a>
         <a

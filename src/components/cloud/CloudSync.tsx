@@ -21,6 +21,7 @@ import {
   cloudResetPassword, cloudVerifyEmail, cloudWorkspace,
 } from '@/services/cloud';
 import { sealConsolePin } from '@/lib/credentials';
+import { setCloudFlush } from '@/lib/cloudFlush';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useHashRoute } from '@/state/useHashRoute';
 import type { PersistedState } from '@/types/state';
@@ -63,6 +64,8 @@ export function CloudSync({ children }: { children: ReactNode }) {
   const [panelOpen, setPanelOpen] = useState(() => Boolean(initialReset || initialVerify));
   // Escape dismisses an automatic gate; navigating to another area raises it again.
   const [gateDismissed, setGateDismissed] = useState(false);
+  // The status badge stays a small, out-of-the-way button; details open on demand.
+  const [statusOpen, setStatusOpen] = useState(false);
   const gateRef = useRef<HTMLDivElement>(null);
 
   const closeGate = useCallback(() => {
@@ -89,17 +92,27 @@ export function CloudSync({ children }: { children: ReactNode }) {
   stateRef.current = state;
   snapshotRef.current = cloud;
 
-  const push = useCallback(async (baseVersion: number, doc: PersistedState): Promise<boolean> => {
+  const push = useCallback(async (baseVersion: number, doc: PersistedState, keepalive = false): Promise<boolean> => {
     const bytes = docBytes(doc);
     if (shouldRefusePush(bytes)) {
       pendingRef.current = false;
       setCloud((current) => cloudReducer(current, { type: 'refused', notice: 'payload_too_large' }));
       return false;
     }
-    const result = await cloudPush(baseVersion, doc);
+    const result = await cloudPush(baseVersion, doc, keepalive);
     if (result.ok && result.data) {
       pendingRef.current = false;
       const { version, updatedAt } = result.data;
+      // Reflect the confirmed version before React re-renders, so a write that follows
+      // an awaited one in the same async step uses the new base version, not a stale one.
+      snapshotRef.current = {
+        ...snapshotRef.current,
+        stage: 'live',
+        version,
+        savedAt: updatedAt,
+        queued: false,
+        notice: null,
+      };
       setCloud((current) => cloudReducer(current, { type: 'saved', version, at: updatedAt }));
       return true;
     }
@@ -117,8 +130,8 @@ export function CloudSync({ children }: { children: ReactNode }) {
   /** Keeps one write in flight at a time, so a company switch can wait for it and take the
    *  version the server just issued instead of racing it with the same base version. */
   const pushTracked = useCallback(
-    (baseVersion: number, doc: PersistedState): Promise<boolean> => {
-      const promise = push(baseVersion, doc);
+    (baseVersion: number, doc: PersistedState, keepalive = false): Promise<boolean> => {
+      const promise = push(baseVersion, doc, keepalive);
       inflightRef.current = promise;
       void promise.finally(() => {
         if (inflightRef.current === promise) inflightRef.current = null;
@@ -127,6 +140,59 @@ export function CloudSync({ children }: { children: ReactNode }) {
     },
     [push],
   );
+
+  /** Write the document as it stands now, skipping the debounce. A confirmation that the
+   *  operator can reload against must wait for this: the unload keepalive is capped at
+   *  64 KiB and a real workspace is larger, so it cannot carry the copy. */
+  const flushNow = useCallback(async (): Promise<boolean> => {
+    // The caller dispatches the change first; wait for the provider to commit it.
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    if (!mayPush(snapshotRef.current)) {
+      // No account at all is the offline demo, where the browser copy is the only copy.
+      return snapshotRef.current.account === null;
+    }
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (inflightRef.current) await inflightRef.current.catch(() => false);
+    if (!mayPush(snapshotRef.current)) {
+      return snapshotRef.current.account === null;
+    }
+    return pushTracked(snapshotRef.current.version, stateRef.current);
+  }, [pushTracked]);
+
+  useEffect(() => {
+    if (!active) {
+      setCloudFlush(null);
+      return;
+    }
+    setCloudFlush(flushNow);
+    return () => setCloudFlush(null);
+  }, [active, flushNow]);
+
+  // A debounced write only starts 2.5 s after the last keystroke. The posting paths await
+  // `flushNow` before they confirm, so that copy is safe; this listener is the best effort
+  // for every other edit. It stays deliberate: a keepalive body is capped by the browser,
+  // so a large workspace may not fit, and the local copy remains the fallback.
+  useEffect(() => {
+    if (!active) return;
+    const flush = () => {
+      if (timerRef.current === null || !mayPush(snapshotRef.current)) return;
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+      void pushTracked(snapshotRef.current.version, stateRef.current, true);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [active, pushTracked]);
 
   /**
    * One sign-out for both layers. The ERP's own button used to leave the cloud session
@@ -568,38 +634,69 @@ export function CloudSync({ children }: { children: ReactNode }) {
           </div>
         ) : null}
 
-        <div className={cn('pointer-events-auto flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs shadow-sm', tone)}>
-          {cloud.stage === 'checking' || cloud.stage === 'loading' ? (
-            <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-          ) : cloud.stage === 'live' && !cloud.queued ? (
-            <Cloud className="size-3.5 text-primary" aria-hidden />
-          ) : (
-            <CloudOff className="size-3.5" aria-hidden />
+        <div
+          className={cn(
+            'pointer-events-auto flex size-9 items-center justify-center rounded-sm border shadow-sm',
+            tone,
           )}
-          <span className="font-mono uppercase tracking-wider">{stageLabel(cloud)}</span>
-          {cloud.account ? <span className="text-muted-foreground">· {cloud.account}</span> : null}
-          {cloud.account ? (
-            <button
-              type="button"
-              onClick={signOut}
-              className="ml-1 inline-flex items-center gap-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-            >
-              <LogOut className="size-3" aria-hidden />
-              Sign out
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
-                setPanelOpen(true);
-              }}
-              className="ml-1 text-primary underline-offset-4 hover:underline"
-            >
-              Sign in
-            </button>
-          )}
+        >
+          <button
+            type="button"
+            aria-label={`Cloud status: ${stageLabel(cloud)}${
+              cloud.account ? ` · ${cloud.account}` : ''
+            }`}
+            aria-expanded={statusOpen}
+            title={`${stageLabel(cloud)}${cloud.account ? ` · ${cloud.account}` : ''}`}
+            onClick={() => setStatusOpen((open) => !open)}
+            className="flex size-full items-center justify-center"
+          >
+            {cloud.stage === 'checking' || cloud.stage === 'loading' ? (
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+            ) : cloud.stage === 'live' && !cloud.queued ? (
+              <Cloud className="size-3.5 text-primary" aria-hidden />
+            ) : (
+              <CloudOff className="size-3.5" aria-hidden />
+            )}
+          </button>
         </div>
+        {statusOpen ? (
+          <div className="pointer-events-auto w-[min(92vw,22rem)] rounded-sm border border-border bg-card px-3 py-2 text-sm shadow-lg">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              Cloud workspace
+            </p>
+            <p className="mt-1 font-medium">
+              {stageLabel(cloud)}
+              {cloud.account ? (
+                <span className="text-muted-foreground"> · {cloud.account}</span>
+              ) : null}
+            </p>
+            {cloud.notice ? (
+              <p className="mt-1 text-xs text-brand-amber">{cloudMessage(cloud.notice)}</p>
+            ) : null}
+            {cloud.account ? (
+              <button
+                type="button"
+                onClick={signOut}
+                className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                <LogOut className="size-3" aria-hidden />
+                Sign out
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
+                  setPanelOpen(true);
+                  setStatusOpen(false);
+                }}
+                className="mt-2 text-xs text-primary underline-offset-4 hover:underline"
+              >
+                Sign in
+              </button>
+            )}
+          </div>
+        ) : null}
         {cloud.notice && cloud.stage !== 'conflict' ? (
           <p className="pointer-events-none max-w-[16rem] rounded-sm bg-card/90 px-2 py-1 text-right text-[11px] text-muted-foreground">
             {cloudMessage(cloud.notice)}

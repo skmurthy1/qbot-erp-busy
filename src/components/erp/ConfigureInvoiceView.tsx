@@ -25,6 +25,7 @@ import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
+import { activeVouchers } from '@/lib/dataset';
 
 /**
  * "Configure Sales Invoice" — the BUSY print-settings screen.
@@ -122,9 +123,9 @@ export function ConfigureInvoiceView({ client }: { client: TenantClient; today: 
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
 
   const sample = useMemo(() => {
-    const posted = dataset.vouchers.find((voucher) => voucher.type === 'sales' && !voucher.deleted);
+    const posted = activeVouchers(dataset).find((voucher) => voucher.type === 'sales');
     return posted ?? DEMO_BILL;
-  }, [dataset.vouchers]);
+  }, [dataset]);
 
   const extras = useMemo(
     () => voucherPrintExtras(dataset, client, sample),

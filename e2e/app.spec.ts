@@ -42,12 +42,16 @@ test('register a workspace, sign in, raise an invoice, and export it', async ({ 
   // cloud sign-up gate and no portal ID to hunt for.
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByText('Workspace ready')).toBeVisible();
+  const cloudStatus = page.getByRole('button', { name: /^Cloud status:/ });
+  await cloudStatus.click();
   await expect(page.getByText(/Saved \d|Cloud copy active/)).toBeVisible({ timeout: 20_000 });
+  await cloudStatus.click();
 
   await expect.poll(() => portalIdFor(page, data.businessName)).not.toBeNull();
   const portalId = await portalIdFor(page, data.businessName);
   expect(portalId).toMatch(/^NX-\d{4}$/);
 
+  await cloudStatus.click();
   await page.getByRole('button', { name: 'Sign out' }).first().click();
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await page.getByLabel('Email').fill(data.cloudAccount);
@@ -102,6 +106,7 @@ test('a password-reset request never reveals whether the account exists', async 
   await page.getByRole('button', { name: /Create workspace/ }).click();
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
 
+  await page.getByRole('button', { name: /^Cloud status:/ }).click();
   await page.getByRole('button', { name: 'Sign out' }).first().click();
   await page.getByRole('button', { name: 'Forgot password?' }).click();
   const dialog = page.getByRole('dialog');

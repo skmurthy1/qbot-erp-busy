@@ -165,6 +165,7 @@ export function CompanyGroupView({ client, today }: { client: TenantClient; toda
 
   const deleteGroup = () => {
     if (!guard() || !group) return;
+    if (!window.confirm(`Delete the group “${group.name}”? The companies and their books stay untouched.`)) return;
     dispatch({ type: 'group/delete', groupId: group.id });
     setGroupId('');
     toast(`“${group.name}” is no longer a group. The companies and their books are untouched.`, 'default');

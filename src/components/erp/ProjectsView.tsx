@@ -269,6 +269,7 @@ export function ProjectsView({ client, today }: { client: TenantClient; today: I
       );
       return;
     }
+    if (!window.confirm(`Delete project ${project.name}? No vouchers are tagged to it.`)) return;
     dispatch({ type: 'project/delete', clientId: client.id, id: project.id, actor: actor() });
     toast(`${project.name} deleted.`, 'default');
   }

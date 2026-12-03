@@ -169,13 +169,19 @@ export function defaultPeriodLock(): PeriodLock {
  * instead of touching `dataset.vouchers` directly.
  */
 export function activeVouchers(dataset: ErpDataset): Voucher[] {
-  return dataset.vouchers.filter((voucher) => !voucher.deleted && !voucher.optional);
+  return dataset.vouchers.filter(
+    (voucher) =>
+      !voucher.deleted &&
+      !voucher.optional &&
+      (voucher.status === undefined || voucher.status === 'posted'),
+  );
 }
 
 /**
  * What the operator may still see: tombstones apart, including the optional
  * entries that carry a number but move nothing. The day book and the number
- * series read this; the accounts read `activeVouchers`.
+ * series read this; the accounts read `activeVouchers`, which is narrower still:
+ * a draft, an approval-pending or a reversed document moves no money or stock.
  */
 export function visibleVouchers(dataset: ErpDataset): Voucher[] {
   return dataset.vouchers.filter((voucher) => !voucher.deleted);
@@ -188,9 +194,9 @@ export function visibleVouchers(dataset: ErpDataset): Voucher[] {
  * their own copy of the maths.
  */
 export function datasetLedgersFor(dataset: ErpDataset): LedgerEntry[] {
-  return activeVouchers(dataset)
-    .filter((voucher) => voucher.status === undefined || voucher.status === 'posted')
-    .flatMap((voucher) => voucherToLedgerEntries(voucher, dataset.accounts));
+  return activeVouchers(dataset).flatMap((voucher) =>
+    voucherToLedgerEntries(voucher, dataset.accounts),
+  );
 }
 
 export function emptyDataset(today: string = todayLocal()): ErpDataset {

@@ -28,6 +28,7 @@ import { useToast } from '@/components/ui/Toast';
 import type { ISODate, TenantClient } from '@/types/admin';
 import type { Permission, Voucher, VoucherType } from '@/types/erp';
 import { addDays, formatDate, formatShortDate } from '@/lib/date';
+import { flushCloudWithin } from '@/lib/cloudFlush';
 import { countOf } from '@/lib/count';
 import {
   ERP_FILTER_EVENT,
@@ -267,7 +268,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
     );
   };
 
-  const confirmRemove = () => {
+  const confirmRemove = async () => {
     if (!removing) return;
     if (!can('voucher.delete')) {
       toast(
@@ -293,6 +294,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
       voucherId: voucher.id,
       reason: removing.mode === 'void' ? `Void · ${reason.trim()}` : reason.trim(),
     });
+    await flushCloudWithin();
     toast(
       removing.mode === 'void'
         ? `${voucher.number} voided — the number stays in the document register with its reason (§17.3 void)`
@@ -304,7 +306,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
     setSelectedId(null);
   };
 
-  const decide = (voucher: Voucher, decision: 'approved' | 'rejected') => {
+  const decide = async (voucher: Voucher, decision: 'approved' | 'rejected') => {
     if (!canApprove) {
       toast(
         `${workingAs?.name ?? 'This operator'} holds no approval right — only a role with voucher.approve may accept or send back (§17.3 approved).`,
@@ -315,6 +317,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
     const by = workingAs?.name || client.ownerName || 'Approver';
     if (decision === 'approved') {
       dispatch({ type: 'voucher/approve', clientId: client.id, voucherId: voucher.id, by, comment: comment.trim() || undefined });
+      await flushCloudWithin();
       toast(`${voucher.number} approved by ${by} — it now counts in the books and in the return (§17.3 approved)`, 'success');
     } else {
       if (!comment.trim()) {
@@ -322,6 +325,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
         return;
       }
       dispatch({ type: 'voucher/reject', clientId: client.id, voucherId: voucher.id, by, comment: comment.trim() });
+      await flushCloudWithin();
       toast(`${voucher.number} sent back to ${voucher.partyName || 'the author'} as a draft with your note (TC-062)`, 'success');
       setRejecting(null);
     }
@@ -329,7 +333,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
     setSelectedId(null);
   };
 
-  const flipPosting = (voucher: Voucher, next: 'post' | 'unpost') => {
+  const flipPosting = async (voucher: Voucher, next: 'post' | 'unpost') => {
     if (!can('voucher.post')) {
       toast(
         `${workingAs?.name ?? 'This operator'} may not ${next === 'post' ? 'post to the ledger' : 'withdraw a posting'} — the entry stays as it is (P-210).`,
@@ -344,9 +348,11 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
         return;
       }
       dispatch({ type: 'voucher/post', clientId: client.id, voucherId: voucher.id });
+      await flushCloudWithin();
       toast(`${voucher.number} posted — ledgers regenerated (§17.3 saved)`, 'success');
     } else {
       dispatch({ type: 'voucher/unpost', clientId: client.id, voucherId: voucher.id });
+      await flushCloudWithin();
       toast(`${voucher.number} unposted — its ledger entries are withdrawn, the document stays visible (UI-300 region A)`, 'success');
     }
     setSelectedId(null);

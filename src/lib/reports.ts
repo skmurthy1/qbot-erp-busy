@@ -142,7 +142,7 @@ export function voucherRegister(
   from: ISODate,
   to: ISODate,
 ): Voucher[] {
-  return dataset.vouchers
+  return activeVouchers(dataset)
     .filter((voucher) => voucher.type === type && inRange(voucher, from, to))
     .slice()
     .sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
