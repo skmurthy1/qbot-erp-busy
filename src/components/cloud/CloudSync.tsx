@@ -64,6 +64,8 @@ export function CloudSync({ children }: { children: ReactNode }) {
   const [panelOpen, setPanelOpen] = useState(() => Boolean(initialReset || initialVerify));
   // Escape dismisses an automatic gate; navigating to another area raises it again.
   const [gateDismissed, setGateDismissed] = useState(false);
+  // The status badge stays a small, out-of-the-way button; details open on demand.
+  const [statusOpen, setStatusOpen] = useState(false);
   const gateRef = useRef<HTMLDivElement>(null);
 
   const closeGate = useCallback(() => {
@@ -632,38 +634,69 @@ export function CloudSync({ children }: { children: ReactNode }) {
           </div>
         ) : null}
 
-        <div className={cn('pointer-events-auto flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs shadow-sm', tone)}>
-          {cloud.stage === 'checking' || cloud.stage === 'loading' ? (
-            <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
-          ) : cloud.stage === 'live' && !cloud.queued ? (
-            <Cloud className="size-3.5 text-primary" aria-hidden />
-          ) : (
-            <CloudOff className="size-3.5" aria-hidden />
+        <div
+          className={cn(
+            'pointer-events-auto flex size-9 items-center justify-center rounded-sm border shadow-sm',
+            tone,
           )}
-          <span className="font-mono uppercase tracking-wider">{stageLabel(cloud)}</span>
-          {cloud.account ? <span className="text-muted-foreground">· {cloud.account}</span> : null}
-          {cloud.account ? (
-            <button
-              type="button"
-              onClick={signOut}
-              className="ml-1 inline-flex items-center gap-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-            >
-              <LogOut className="size-3" aria-hidden />
-              Sign out
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
-                setPanelOpen(true);
-              }}
-              className="ml-1 text-primary underline-offset-4 hover:underline"
-            >
-              Sign in
-            </button>
-          )}
+        >
+          <button
+            type="button"
+            aria-label={`Cloud status: ${stageLabel(cloud)}${
+              cloud.account ? ` · ${cloud.account}` : ''
+            }`}
+            aria-expanded={statusOpen}
+            title={`${stageLabel(cloud)}${cloud.account ? ` · ${cloud.account}` : ''}`}
+            onClick={() => setStatusOpen((open) => !open)}
+            className="flex size-full items-center justify-center"
+          >
+            {cloud.stage === 'checking' || cloud.stage === 'loading' ? (
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+            ) : cloud.stage === 'live' && !cloud.queued ? (
+              <Cloud className="size-3.5 text-primary" aria-hidden />
+            ) : (
+              <CloudOff className="size-3.5" aria-hidden />
+            )}
+          </button>
         </div>
+        {statusOpen ? (
+          <div className="pointer-events-auto w-[min(92vw,22rem)] rounded-sm border border-border bg-card px-3 py-2 text-sm shadow-lg">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              Cloud workspace
+            </p>
+            <p className="mt-1 font-medium">
+              {stageLabel(cloud)}
+              {cloud.account ? (
+                <span className="text-muted-foreground"> · {cloud.account}</span>
+              ) : null}
+            </p>
+            {cloud.notice ? (
+              <p className="mt-1 text-xs text-brand-amber">{cloudMessage(cloud.notice)}</p>
+            ) : null}
+            {cloud.account ? (
+              <button
+                type="button"
+                onClick={signOut}
+                className="mt-2 inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                <LogOut className="size-3" aria-hidden />
+                Sign out
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setCloud((current) => cloudReducer(current, { type: 'signed-out' }));
+                  setPanelOpen(true);
+                  setStatusOpen(false);
+                }}
+                className="mt-2 text-xs text-primary underline-offset-4 hover:underline"
+              >
+                Sign in
+              </button>
+            )}
+          </div>
+        ) : null}
         {cloud.notice && cloud.stage !== 'conflict' ? (
           <p className="pointer-events-none max-w-[16rem] rounded-sm bg-card/90 px-2 py-1 text-right text-[11px] text-muted-foreground">
             {cloudMessage(cloud.notice)}

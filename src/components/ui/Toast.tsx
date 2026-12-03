@@ -56,7 +56,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={item.id}
             role="status"
             className={cn(
-              'pointer-events-auto rounded-sm border border-border border-l-2 bg-card px-3.5 py-2.5 text-sm shadow-lg',
+              'pointer-events-none rounded-sm border border-border border-l-2 bg-card px-3.5 py-2.5 text-sm shadow-lg',
               toneStyles[item.tone],
             )}
           >
