@@ -64,6 +64,7 @@ import type {
 import type { CompanyGroup, PersistedState } from '@/types/state';
 import type { SupportTicket, TicketMessage, TicketStatus } from '@/types/support';
 import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS, LEDGER_GROUP_LABEL, VOUCHER_META } from '@/lib/constants';
+import { countOf } from '@/lib/count';
 // J-3 — the store only ever holds a digest, so the sealing lives here rather than in whichever
 // screen happened to dispatch the change.
 import { sealCredential } from '@/lib/credentials';
@@ -1316,7 +1317,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         action.actor ?? 'Workspace user',
         'Data imported',
         'BUSY migration',
-        `${action.vouchers.length} vouchers imported with balanced ledgers`,
+        `${countOf(action.vouchers.length, 'voucher')} imported with balanced ledgers`,
       );
       return {
         ...state,
@@ -1337,7 +1338,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         action.actor ?? 'Workspace user',
         'Tally data imported',
         'Tally migration',
-        `${action.accounts.length} ledgers · ${action.stockItems.length} stock items · ${action.vouchers.length} vouchers appended from Tally XML`,
+        `${countOf(action.accounts.length, 'ledger')} · ${countOf(action.stockItems.length, 'stock item')} · ${countOf(action.vouchers.length, 'voucher')} appended from Tally XML`,
       );
       return {
         ...state,
@@ -1352,7 +1353,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         action.actor ?? 'Workspace user',
         'Books restored',
         'JSON backup',
-        `${action.dataset.vouchers.length} vouchers replaced (${previous.vouchers.length} before)`,
+        `${countOf(action.dataset.vouchers.length, 'voucher')} replaced (${countOf(previous.vouchers.length, 'voucher')} before)`,
       );
       return {
         ...state,

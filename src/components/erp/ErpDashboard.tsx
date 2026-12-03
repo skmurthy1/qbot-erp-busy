@@ -6,6 +6,7 @@ import { Table, Td, Th, THead, Tr } from '@/components/ui/Table';
 import { buttonClasses } from '@/components/ui/Button';
 import type { ISODate, PlanConfig, TenantClient } from '@/types/admin';
 import { formatShortDate, startOfMonth } from '@/lib/date';
+import { countOf } from '@/lib/count';
 import { cloudActive } from '@/lib/cloud';
 import { VOUCHER_META } from '@/lib/constants';
 import { formatINR, round2 } from '@/lib/money';
@@ -69,12 +70,12 @@ export function ErpDashboard({
         <KpiCard
           label="Sales · MTD"
           value={formatINR(sales)}
-          note={`${monthVouchers.filter((voucher) => voucher.type === 'sales').length} sales vouchers`}
+          note={countOf(monthVouchers.filter((voucher) => voucher.type === 'sales').length, 'sales voucher')}
         />
         <KpiCard
           label="Purchases · MTD"
           value={formatINR(purchases)}
-          note={`${monthVouchers.filter((voucher) => voucher.type === 'purchase').length} purchase vouchers`}
+          note={countOf(monthVouchers.filter((voucher) => voucher.type === 'purchase').length, 'purchase voucher')}
         />
         <KpiCard label="Receivables" value={formatINR(receivables)} note="Debtor ledger balance" />
         <KpiCard
@@ -109,7 +110,7 @@ export function ErpDashboard({
             <BookOpenCheck className="size-4 text-muted-foreground" />
           </div>
           <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-            {dataset.vouchers.length} vouchers posted
+            {countOf(dataset.vouchers.length, 'voucher')} posted
           </p>
         </a>
         <a

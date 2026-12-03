@@ -15,6 +15,10 @@ function num(value: string | undefined) {
   return Number((value ?? '').replace(/,/g, ''));
 }
 
+function count(value: number, singular: string, plural = `${singular}s`) {
+  return `${value} ${value === 1 ? singular : plural}`;
+}
+
 async function ensureBaseCompany(page: Page) {
   const account = readAccount();
   if (
@@ -45,17 +49,17 @@ async function exportCounts(page: Page): Promise<BackupCounts> {
   const busy =
     (await card
       .locator('p')
-      .filter({ hasText: /vouchers · .*ledger entries/ })
+      .filter({ hasText: /vouchers? · .*ledger entr(?:y|ies)/ })
       .first()
       .textContent()) ?? '';
   const tally =
     (await card
       .locator('p')
-      .filter({ hasText: /ledgers · .*items · .*vouchers/ })
+      .filter({ hasText: /ledgers? · .*items? · .*vouchers?/ })
       .first()
       .textContent()) ?? '';
-  const a = busy.match(/([\d,]+)\s+vouchers\s+·\s+([\d,]+)\s+ledger entries/);
-  const b = tally.match(/([\d,]+)\s+ledgers\s+·\s+([\d,]+)\s+items\s+·\s+([\d,]+)\s+vouchers/);
+  const a = busy.match(/([\d,]+)\s+vouchers?\s+·\s+([\d,]+)\s+ledger entr(?:y|ies)/);
+  const b = tally.match(/([\d,]+)\s+ledgers?\s+·\s+([\d,]+)\s+items?\s+·\s+([\d,]+)\s+vouchers?/);
   expect(a, `voucher counts not found in "${busy}"`).toBeTruthy();
   expect(b, `tally counts not found in "${tally}"`).toBeTruthy();
   return {
@@ -242,12 +246,12 @@ test('JSON backup exports, restores masters with opening stock and balances, and
   const confirm = page.getByRole('dialog', { name: "Replace this workspace's books?" });
   await expect(confirm).toBeVisible();
   await expect(confirm.getByText(/Manifest intact · SHA-256/)).toBeVisible();
-  await expect(confirm.getByText(`Incoming: ${snapshot.vouchers} vouchers`)).toBeVisible();
-  await expect(confirm.getByText(`Currently posted: ${mutated.vouchers} vouchers`)).toBeVisible();
+  await expect(confirm.getByText(`Incoming: ${count(snapshot.vouchers, 'voucher')}`)).toBeVisible();
+  await expect(confirm.getByText(`Currently posted: ${count(mutated.vouchers, 'voucher')}`)).toBeVisible();
   await confirm.getByRole('button', { name: 'Replace books' }).click();
   await expect(confirm).toBeHidden();
   await expect(
-    page.getByRole('status').filter({ hasText: new RegExp(`Restored ${snapshot.vouchers} vouchers from`) }).last(),
+    page.getByRole('status').filter({ hasText: new RegExp(`Restored ${count(snapshot.vouchers, 'voucher')} from`) }).last(),
   ).toBeVisible();
 
   // Counts come back to the exported snapshot, and the restored masters carry the exported
@@ -291,7 +295,7 @@ test('JSON backup exports, restores masters with opening stock and balances, and
     window.location.hash = '#/erp/daybook';
   });
   await expect(page.getByText(buyer)).toHaveCount(0);
-  await expect(page.getByText(/vouchers · ₹/i)).toBeVisible();
+  await expect(page.getByText(/vouchers? · ₹/i)).toBeVisible();
 
   // The restored books survive the round-trip to the workspace API.
   await page.waitForTimeout(3500);
