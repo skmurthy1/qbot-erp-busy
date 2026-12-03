@@ -289,7 +289,7 @@ function VoucherLineRow({
               ...optionList.map((entry) => ({
                 value: entry.id,
                 label: `${entry.name} (${entry.sku}) · HSN ${entry.hsn}`,
-                keywords: `${entry.name} ${entry.sku} ${entry.alias ?? ''} ${entry.hsn}`,
+                keywords: `${entry.name} ${entry.sku} ${entry.alias ?? ''} ${(entry.aliases ?? []).join(' ')} ${entry.hsn}`,
               })),
             ]}
             placeholder="Search item or service"

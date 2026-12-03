@@ -210,9 +210,15 @@ describe('itemGroups and itemMatches', () => {
   });
 
   it('finds an item by any searchable field', () => {
-    const row = item({ alias: 'Grey cloth', itemGroup: 'Fabric', description: '40s count' });
+    const row = item({
+      alias: 'Grey cloth',
+      aliases: ['Greige cloth', 'Lot fabric'],
+      itemGroup: 'Fabric',
+      description: '40s count',
+    });
     expect(itemMatches(row, '')).toBe(true);
     expect(itemMatches(row, 'greige')).toBe(true);
+    expect(itemMatches(row, 'lot fabric')).toBe(true);
     expect(itemMatches(row, '5208')).toBe(true);
     expect(itemMatches(row, '40s')).toBe(true);
     expect(itemMatches(row, 'silk')).toBe(false);
