@@ -1,4 +1,4 @@
-import { Building2, Plus, Search } from 'lucide-react';
+import { Building2, LoaderCircle, Plus, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -34,6 +34,7 @@ interface CompanySelectDialogProps {
   currentId: string;
   today: ISODate;
   locked: boolean;
+  switchingId?: string | null;
   onCreate: (values: CompanyCreateValues) => { error?: string };
   onSwitch: (client: TenantClient) => void;
 }
@@ -57,6 +58,7 @@ export function CompanySelectDialog({
   currentId,
   today,
   locked,
+  switchingId = null,
   onCreate,
   onSwitch,
 }: CompanySelectDialogProps) {
@@ -296,7 +298,8 @@ export function CompanySelectDialog({
         <ul className="divide-y divide-border rounded-sm border border-border">
           {filtered.map((entry) => {
             const current = entry.id === currentId;
-            const disabled = current || locked || !entry.isActive;
+            const switching = entry.id === switchingId;
+            const disabled = current || locked || !entry.isActive || Boolean(switchingId);
             return (
               <li key={entry.id}>
                 <button
@@ -324,11 +327,20 @@ export function CompanySelectDialog({
                   </span>
                   <span
                     className={cn(
-                      'font-mono text-[9px] uppercase tracking-[0.14em]',
+                      'flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em]',
                       current ? 'text-primary' : 'text-muted-foreground',
                     )}
                   >
-                    {current ? 'Current' : 'Open'}
+                    {switching ? (
+                      <>
+                        <LoaderCircle className="size-3 animate-spin" aria-hidden />
+                        Switching…
+                      </>
+                    ) : current ? (
+                      'Current'
+                    ) : (
+                      'Open'
+                    )}
                   </span>
                 </button>
               </li>

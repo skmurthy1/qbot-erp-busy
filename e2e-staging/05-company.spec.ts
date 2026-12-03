@@ -99,7 +99,7 @@ test('F3 company selector, creation validation, empty books and isolated switche
     window.location.hash = '#/erp/daybook';
   });
   await expect(page.getByText(`Isolated buyer ${run}`)).toHaveCount(0);
-  await expect(page.getByText(/vouchers · ₹/i)).toBeVisible();
+  await expect(page.getByText(/vouchers? · ₹/i)).toBeVisible();
   await expectNoPageOverflow(page, 'company switch base 1440');
   await page.setViewportSize({ width: 1280, height: 900 });
   await expectNoPageOverflow(page, 'company switch base 1280');
@@ -118,8 +118,24 @@ test('F3 company selector, creation validation, empty books and isolated switche
   await page.reload();
   await expect(page.getByRole('banner')).toContainText(second, { timeout: 30_000 });
   await expect(page.getByText(`Isolated buyer ${run}`)).toBeVisible();
-  await switchCompany(page, account.businessName);
-  await page.waitForTimeout(3500);
+  // The switch writes the new session before the banner moves, so a reload straight
+  // after the click must keep the base company without waiting for the debounce.
+  await page.route('**/api/workspace', async (route) => {
+    if (route.request().method() === 'PUT') {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+    await route.continue();
+  });
+  const switchDialog = await openCompanies(page);
+  await switchDialog
+    .getByRole('button')
+    .filter({ hasText: account.businessName })
+    .first()
+    .click();
+  await expect(switchDialog.getByText('Switching…')).toBeVisible();
+  await expect(switchDialog).toBeHidden();
+  await expect(page.getByRole('banner')).toContainText(account.businessName);
+  await page.unroute('**/api/workspace');
   await page.reload();
   await expect(page.getByRole('banner')).toContainText(account.businessName, { timeout: 30_000 });
 

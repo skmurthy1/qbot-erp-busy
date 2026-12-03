@@ -96,6 +96,7 @@ import { mailtoLink } from '@/lib/delivery';
 import { nextVoucherNumber } from '@/lib/gst';
 import { formatINRDecimal } from '@/lib/money';
 import { cloudActive } from '@/lib/cloud';
+import { countOf } from '@/lib/count';
 import { stateName } from '@/lib/states';
 import { printVoucherFor } from '@/lib/print';
 import { pinMatches, roleLabel } from '@/lib/security';
@@ -314,6 +315,7 @@ export function ErpShell({
   const [operatorError, setOperatorError] = useState('');
   const working = useOperator();
   const [companyOpen, setCompanyOpen] = useState(false);
+  const [switchingCompanyId, setSwitchingCompanyId] = useState<string | null>(null);
   const [companyInfoOpen, setCompanyInfoOpen] = useState(false);
   const [otherVouchersOpen, setOtherVouchersOpen] = useState(false);
   const [featuresOpen, setFeaturesOpen] = useState(false);
@@ -371,15 +373,42 @@ export function ErpShell({
     setPeriodOpen(true);
   };
 
+  const openCompany = (next: TenantClient) => {
+    dispatch({ type: 'erp/login', clientId: next.id, impersonatedByAdmin: false });
+    setCompanyOpen(false);
+    navigate({ area: 'erp', erpScreen: 'dashboard' });
+    toast(`Switched to ${next.businessName}`);
+  };
+
+  /**
+   * Switching company is a change inside the same cloud document. Wait for that document
+   * to be written before the banner moves, so a reload cannot bring the previous company
+   * back; the dialog shows "Switching…" for the round trip.
+   */
   const switchCompany = (next: TenantClient) => {
     if (next.id === client.id || !next.isActive || state.impersonation) {
       setCompanyOpen(false);
       return;
     }
-    dispatch({ type: 'erp/login', clientId: next.id, impersonatedByAdmin: false });
-    setCompanyOpen(false);
-    navigate({ area: 'erp', erpScreen: 'dashboard' });
-    toast(`Switched to ${next.businessName}`);
+    if (!cloud) {
+      openCompany(next);
+      return;
+    }
+    setSwitchingCompanyId(next.id);
+    const done = (saved: boolean) => {
+      setSwitchingCompanyId(null);
+      if (!saved) {
+        toast(
+          'The workspace could not be saved, so the company stayed open. Check the connection and try again.',
+          'error',
+        );
+        return;
+      }
+      openCompany(next);
+    };
+    window.dispatchEvent(
+      new CustomEvent('nexora:cloud-switch', { detail: { clientId: next.id, done } }),
+    );
   };
 
   /**
@@ -1034,6 +1063,7 @@ export function ErpShell({
         currentId={client.id}
         today={today}
         locked={Boolean(state.impersonation)}
+        switchingId={switchingCompanyId}
         onCreate={createCompany}
         onSwitch={switchCompany}
       />
@@ -1115,7 +1145,7 @@ export function ErpShell({
           {periodError ? <p className="text-xs text-destructive">{periodError}</p> : null}
           <p className="rounded-sm border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
             Books currently run {formatDate(dataset.period.from)} to{' '}
-            {formatDate(dataset.period.to)} with {dataset.vouchers.length} vouchers. Opening
+            {formatDate(dataset.period.to)} with {countOf(dataset.vouchers.length, 'voucher')}. Opening
             balances stay outside the period; entries before the start date are treated as opening
             balances in ledger views.
           </p>
