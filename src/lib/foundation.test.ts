@@ -390,6 +390,40 @@ describe('voucher lifecycle actions', () => {
     expect(approved.audit[0].action).toBe('Voucher approved');
   });
 
+  it('keeps the maker on the approval record when a voucher is submitted', () => {
+    const target = postedSales(seeded);
+    const submitted = reducer(state, {
+      type: 'voucher/alter',
+      clientId: client.id,
+      voucher: { ...target, status: 'approval' },
+      actor: 'Meena Maker',
+      submission: true,
+    }).erpData[client.id];
+
+    const stored = submitted.vouchers.find((voucher) => voucher.id === target.id);
+    expect(stored?.status).toBe('approval');
+    expect(stored?.approval?.requestedBy).toBe('Meena Maker');
+    expect(stored?.approval?.decision).toBeUndefined();
+
+    const approved = reducer(
+      { ...state, erpData: { ...state.erpData, [client.id]: submitted } },
+      {
+        type: 'voucher/approve',
+        clientId: client.id,
+        voucherId: target.id,
+        by: 'Ravi Checker',
+        actor: 'Ravi Checker',
+      },
+    ).erpData[client.id];
+
+    expect(approved.vouchers.find((voucher) => voucher.id === target.id)?.approval).toMatchObject({
+      requestedBy: 'Meena Maker',
+      decidedBy: 'Ravi Checker',
+      decision: 'approved',
+    });
+    expect(approved.audit[0]).toMatchObject({ action: 'Voucher approved', actor: 'Ravi Checker' });
+  });
+
   it('alters a voucher in place, records the history and stamps the touched masters', () => {
     const target = postedSales(seeded);
     const altered: Voucher = { ...target, total: roundUp(target.total), subtotal: roundUp(target.subtotal) };

@@ -104,19 +104,22 @@ const SETTLEMENT_TYPES: Voucher['type'][] = ['receipt', 'payment'];
 const NOTE_TYPES: Voucher['type'][] = ['credit_note', 'debit_note'];
 
 function kindFor(voucher: Voucher): BillKind {
-  if (voucher.type === 'credit_note' || voucher.type === 'debit_note') return 'credit-note';
+  if (voucher.type === 'credit_note') return 'credit-note';
+  if (voucher.type === 'debit_note') return 'debit-note';
   if (voucher.type === 'delivery_challan') return 'challan';
   return 'invoice';
 }
 
 /**
- * A bill's face value. Credit notes carry a negative face so they consume
- * receivables instead of adding to them (§20.2: "credit notes consume before
- * invoices"); the sign is derived from the direction the note moves money in.
+ * A bill's face value. Notes carry a negative face so they consume the side of
+ * the ledger they adjust instead of adding to it (§20.2: "credit notes consume
+ * before invoices"): a credit note reduces receivables, a debit note — the
+ * purchase return — reduces payables, matching `voucherToLedgerEntries`.
  */
 function faceValue(voucher: Voucher): number {
-  if (voucher.type === 'credit_note') return -Math.abs(voucher.total);
-  if (voucher.type === 'debit_note') return Math.abs(voucher.total);
+  if (voucher.type === 'credit_note' || voucher.type === 'debit_note') {
+    return -Math.abs(voucher.total);
+  }
   return round2(voucher.total);
 }
 
@@ -167,13 +170,9 @@ function allocationIndex(vouchers: Voucher[]): Map<string, { amount: number; dat
   return index;
 }
 
-/** A credit note on a sales invoice reduces receivables; on a purchase it reduces payables. */
-function isOutwardNote(voucher: Voucher): boolean {
-  const ledger = voucher.lines[0]?.ledgerName?.toLowerCase() ?? '';
-  if (ledger.includes('sales')) return true;
-  if (ledger.includes('purchase')) return false;
-  const type = (voucher as unknown as { originalType?: string }).originalType;
-  return type !== 'purchase';
+/** A credit note reduces receivables; a debit note (purchase return) reduces payables. */
+function directionFor(voucher: Voucher): BillDirection {
+  return voucher.type === 'purchase' || voucher.type === 'debit_note' ? 'payable' : 'receivable';
 }
 
 /**
@@ -246,13 +245,10 @@ export function buildBills(
     }
     if (voucher.type === 'delivery_challan' && !isTradeVoucher(voucher.type)) continue;
 
-    // Which side of the ledger the bill sits on. Notes follow the document they
-    // adjust, so a credit note on a purchase reduces a payable (§20.1).
-    let direction: BillDirection;
-    if (voucher.type === 'purchase') direction = 'payable';
-    else if (voucher.type === 'sales' || voucher.type === 'delivery_challan') direction = 'receivable';
-    else direction = isOutwardNote(voucher) ? 'receivable' : 'payable';
-    const face = direction === 'payable' ? Math.abs(faceValue(voucher)) : faceValue(voucher);
+    // The side of the ledger the bill sits on, and the note's signed face value,
+    // both follow the voucher type and match the ledger postings.
+    const direction = directionFor(voucher);
+    const face = faceValue(voucher);
     const key = normRef(voucher.number);
     const applied = allocations.get(key) ?? [];
     const allocated = round2(applied.reduce((sum, row) => sum + row.amount, 0));
@@ -411,7 +407,8 @@ export function sortForAllocation(
       bill.status !== 'frozen' &&
       Math.abs(bill.outstanding) > 0,
   );
-  const notesFirst = (bill: BillRow): number => (bill.kind === 'credit-note' ? 0 : 1);
+  const notesFirst = (bill: BillRow): number =>
+    bill.kind === 'credit-note' || bill.kind === 'debit-note' ? 0 : 1;
 
   if (method === 'specific' && specificRef) {
     const wanted = normRef(specificRef);

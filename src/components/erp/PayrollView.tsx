@@ -11,7 +11,7 @@
  * a journal by hand.
  */
 import { Pencil, Plus, Printer, Trash2, Users, ClipboardList } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
@@ -23,6 +23,7 @@ import { useToast } from '@/components/ui/Toast';
 import type { ISODate, TenantClient } from '@/types/admin';
 import type { AttendanceRecord, Employee } from '@/types/erp';
 import { cn } from '@/lib/cn';
+import { flushCloudWithin } from '@/lib/cloudFlush';
 import { nowISO } from '@/lib/date';
 import { uid } from '@/lib/id';
 import { nextVoucherNumber } from '@/lib/gst';
@@ -32,6 +33,7 @@ import {
   buildSalaryRun,
   monthLabel,
   monthlyPayrollCost,
+  payrollPostingGate,
   payrollVoucherDate,
   salaryLine,
   standardWorkingDays,
@@ -105,6 +107,7 @@ export function PayrollView({ client, today }: { client: TenantClient; today: IS
   const [attChanges, setAttChanges] = useState<
     Record<string, { working: string; present: string; lop: string }>
   >({});
+  const runningRef = useRef(false);
 
   const employees = dataset.employees;
   const active = useMemo(
@@ -192,7 +195,8 @@ export function PayrollView({ client, today }: { client: TenantClient; today: IS
     setEditingId(null);
   };
 
-  const runPayroll = () => {
+  const runPayroll = async () => {
+    if (runningRef.current) return;
     if (active.length === 0) {
       toast('Add employees before running payroll.', 'error');
       return;
@@ -201,6 +205,11 @@ export function PayrollView({ client, today }: { client: TenantClient; today: IS
     // same sequence generator the entry screen uses, so an alternating Pay Voucher keeps the
     // series intact, and the date is the month end so the expense stays in its own period.
     const date = payrollVoucherDate(runMonth, today);
+    const gate = payrollPostingGate(dataset, date);
+    if (gate) {
+      toast(`Payroll not posted — ${gate}`, 'error');
+      return;
+    }
     const base = buildSalaryRun(uid('run'), client.id, runMonth, active, nowISO(), runAttendance);
     const number = nextVoucherNumber(dataset.vouchers, 'payroll', date);
     const voucherId = uid('vch');
@@ -210,12 +219,18 @@ export function PayrollView({ client, today }: { client: TenantClient; today: IS
       voucherNumber: number,
     };
     const voucher = buildPayrollVoucher(run, { id: voucherId, number, date });
-    dispatch({ type: 'payroll/run-create', clientId: client.id, run, voucher });
-    setExpandedRun(run.id);
-    toast(
-      `Payroll for ${monthLabel(runMonth)} processed · net ${formatINR(run.totalNet)} · posted as ${number}`,
-      'success',
-    );
+    runningRef.current = true;
+    try {
+      dispatch({ type: 'payroll/run-create', clientId: client.id, run, voucher });
+      await flushCloudWithin();
+      setExpandedRun(run.id);
+      toast(
+        `Payroll for ${monthLabel(runMonth)} processed · net ${formatINR(run.totalNet)} · posted as ${number}`,
+        'success',
+      );
+    } finally {
+      runningRef.current = false;
+    }
   };
 
   /**

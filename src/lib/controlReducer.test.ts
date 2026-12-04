@@ -277,7 +277,8 @@ describe('the alteration reason is on the record (UI-353 / P-105)', () => {
     });
     const row = conductSummary(altered.erpData[clientId], { from: FY_FROM, to: FY_TO })[0];
     expect(row).toMatchObject({ actor: 'Ravi Kumar', alterations: 1, reasonsRecorded: 1, reasonGaps: 0 });
-    expect(row.flags).toEqual([]);
+    // The after-hours flag depends on when the suite runs; it is not a conduct finding here.
+    expect(row.flags.filter((flag) => !flag.includes('outside working hours'))).toEqual([]);
   });
 
   it('counts an unexplained change against the operator instead of hiding it', () => {

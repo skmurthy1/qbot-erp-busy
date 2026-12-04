@@ -117,6 +117,33 @@ describe('buildBills — §20.1 the open-bill view', () => {
     expect(row.openCount).toBe(2);
   });
 
+  it('carries a debit note as a negative payable so supplier totals net down', () => {
+    const dataset = datasetWith([
+      voucher({ id: 'p1', type: 'purchase', partyName: 'Beta Supplies', number: 'P/1', total: 10000 }),
+      voucher({
+        id: 'dn1',
+        type: 'debit_note',
+        partyName: 'Beta Supplies',
+        number: 'DBN/1',
+        total: 2500,
+        lines: [{ ledgerName: 'Consulting services', taxable: 2118.64, gstRate: 18 }],
+      }),
+    ]);
+    expect(bill(dataset, 'dn1')).toMatchObject({
+      kind: 'debit-note',
+      direction: 'payable',
+      gross: -2500,
+      outstanding: -2500,
+    });
+    const [payable] = ageBuckets(rowsOf(dataset), AS_OF, DEFAULT_AGEING_BANDS, {
+      direction: 'payable',
+    });
+    expect(payable.total).toBe(7500);
+    expect(
+      partyOutstanding(rowsOf(dataset), 'Beta Supplies', { direction: 'payable' }).outstanding,
+    ).toBe(7500);
+  });
+
   it('splits a partly applied receipt into a part-billed bill and an on-account money row (§20.1 / P-077)', () => {
     const dataset = datasetWith([
       voucher({ id: 's1', type: 'sales', number: 'S/1', date: '2026-09-01', dueDate: '2026-10-01', total: 10000 }),
