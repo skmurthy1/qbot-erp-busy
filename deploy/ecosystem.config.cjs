@@ -35,8 +35,10 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: '3301',
-        // Caddy runs in Docker and reaches the host through this bridge address.
-        HOST: '172.17.0.1',
+        // Traefik runs in Docker and reaches the host through the docker0 gateway
+        // (10.0.1.1), so bind every host interface. The firewall allows 3301 only
+        // from 10.0.0.0/8.
+        HOST: '0.0.0.0',
         DB_PATH: `${APP_ROOT}/data/nexora-books.db`,
         PUBLIC_DIR: `${APP_ROOT}/current/dist`,
         // Set APP_ORIGINS in env.secrets (comma-separated) when the public hostnames
