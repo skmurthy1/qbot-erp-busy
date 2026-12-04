@@ -4,6 +4,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import {
   attachConsole,
   expectNoPageOverflow,
+  pickOrCreateParty,
   shotPath,
   signIn,
   watchConsole,
@@ -104,7 +105,7 @@ test('print layouts, settings, logo and Save as PDF', async ({ page }, testInfo)
   await page.evaluate(() => {
     window.location.hash = '#/erp/voucher';
   });
-  await page.locator('#voucher-party').fill(party);
+  await pickOrCreateParty(page, party);
   await page.locator('#voucher-gstin').fill('27AAPFU0939F1ZV');
   await page.locator('input[id$="-ledger"]').first().fill('Consulting services');
   await page.locator('textarea[id$="-description"]').first().fill(`Print QA ${run}`);

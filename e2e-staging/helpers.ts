@@ -109,6 +109,42 @@ function rememberSession(account: Account, cookies: CachedCookie[]) {
   );
 }
 
+/** Acknowledge every "Allow once" gate on screen; a fresh company can raise several. */
+export async function allowOnce(page: Page): Promise<number> {
+  let clicked = 0;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const allow = page.getByRole('button', { name: 'Allow once' });
+    if ((await allow.count()) === 0) break;
+    await allow.first().click();
+    clicked += 1;
+    await page.waitForTimeout(50);
+  }
+  return clicked;
+}
+
+/** Select an existing party or create it through the picker, then prove it stuck. */
+export async function pickOrCreateParty(page: Page, name: string): Promise<void> {
+  const picker = page.locator('#voucher-party');
+  await picker.fill(name);
+  const option = page.getByRole('option', { name, exact: true });
+  if (await option.isVisible({ timeout: 1_000 }).catch(() => false)) {
+    await option.click();
+  } else {
+    const create = page.getByRole('listbox').getByRole('button', { name: '+ Create new account…' });
+    if (await create.isVisible({ timeout: 1_000 }).catch(() => false)) {
+      await create.click();
+      const dialog = page.getByRole('dialog', { name: 'Create account' });
+      await expect(dialog).toBeVisible();
+      await dialog.locator('#master-create-name').fill(name);
+      await dialog.getByRole('button', { name: 'Create & select' }).click();
+      await expect(dialog).toBeHidden();
+    } else {
+      await picker.press('Enter');
+    }
+  }
+  await expect(picker).toHaveValue(name);
+}
+
 /** Sign in with the account the auth sweep created and wait for the workspace. */
 export async function signIn(page: Page, account: Account = readAccount()) {
   const cookies = cachedCookies(account);
