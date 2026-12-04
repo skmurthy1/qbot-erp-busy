@@ -113,3 +113,85 @@ CREATE TABLE IF NOT EXISTS account_masters (
 );
 
 CREATE INDEX IF NOT EXISTS account_masters_name_idx ON account_masters (user_id, name);
+
+-- Operator credentials (server-side permission work, phases 0–3). The workspace
+-- document keeps the roster for display; this table is the authority a future
+-- enforcement flag will read. Legacy 16-hex FNV digests are stored as fnv16$… and
+-- upgraded to PBKDF2 on the first successful unlock, because the PIN itself is
+-- needed to derive the stronger hash.
+CREATE TABLE IF NOT EXISTS operator_credentials (
+  user_id TEXT NOT NULL REFERENCES users (id),
+  client_id TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  login_id TEXT NOT NULL,
+  pin_hash TEXT NOT NULL,
+  pin_algo TEXT NOT NULL,
+  legacy_digest TEXT,
+  pin_is_default INTEGER NOT NULL DEFAULT 0,
+  role TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  allow_json TEXT NOT NULL DEFAULT '[]',
+  deny_json TEXT NOT NULL DEFAULT '[]',
+  rights_version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_seen_at TEXT,
+  PRIMARY KEY (user_id, client_id, operator_id)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS operator_credentials_login_idx
+  ON operator_credentials (user_id, client_id, login_id);
+
+-- A PIN unlock is a short-lived capability, bound to one account session and one
+-- company. It grants nothing while PERMISSIONS_ENFORCE is off; the row exists so
+-- the shadow decision can name the person and the future gate can check it.
+CREATE TABLE IF NOT EXISTS operator_sessions (
+  token_digest TEXT PRIMARY KEY,
+  account_session_digest TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users (id),
+  client_id TEXT NOT NULL,
+  operator_id TEXT NOT NULL,
+  rights_version INTEGER NOT NULL,
+  issued_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  fresh_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS operator_sessions_account_idx
+  ON operator_sessions (user_id, client_id, operator_id);
+CREATE INDEX IF NOT EXISTS operator_sessions_account_session_idx
+  ON operator_sessions (account_session_digest);
+
+-- Shadow decisions: one row per save that classified at least one change. While
+-- enforcement is off a denial here is advisory evidence, never a blocked write.
+CREATE TABLE IF NOT EXISTS permission_decisions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id),
+  client_id TEXT,
+  operator_id TEXT,
+  operator_name TEXT,
+  action TEXT NOT NULL,
+  entity TEXT,
+  required_json TEXT NOT NULL,
+  missing_json TEXT NOT NULL,
+  would_deny INTEGER NOT NULL,
+  enforcement INTEGER NOT NULL,
+  at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS permission_decisions_user_at_idx
+  ON permission_decisions (user_id, at);
+
+-- Per-company enforcement settings. All zero by default: nothing is denied until an
+-- owner opts in after the shadow evidence has been reviewed.
+CREATE TABLE IF NOT EXISTS client_security (
+  user_id TEXT NOT NULL REFERENCES users (id),
+  client_id TEXT NOT NULL,
+  enforce_operators INTEGER NOT NULL DEFAULT 0,
+  idle_minutes INTEGER NOT NULL DEFAULT 15,
+  fresh_auth_minutes INTEGER NOT NULL DEFAULT 5,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, client_id)
+);

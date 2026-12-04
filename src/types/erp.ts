@@ -608,7 +608,8 @@ export type Permission =
   | 'reports.view'
   | 'period.lock'
   | 'security.manage'
-  | 'data.export';
+  | 'data.export'
+  | 'data.restore';
 
 /**
  * An operator of this company. `pinDigest` is a one-way digest of the login PIN

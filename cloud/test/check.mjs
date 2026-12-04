@@ -12,6 +12,7 @@ import { LIMITS } from '../functions/limiter.mjs';
 import { createFakeDb } from './fake-db.mjs';
 import { resetSweepClock } from '../functions/retention.mjs';
 import { sha256Hex } from '../functions/sessions.mjs';
+import { legacyPinDigest } from '../functions/permissions.mjs';
 
 const ACCOUNT = 'accounts@sharma-firm.in';
 const PASSWORD = 'NexoraBooks2026!';
@@ -93,16 +94,19 @@ test('health is anonymous', async () => {
 
 test('config reports demo mode and verification, and defaults both off', async () => {
   const db = createFakeDb();
+  const flags = { enforce: false, shadow: true, rosterServerOwned: false };
   const off = await call(db, '/api/config');
   assert.equal(off.status, 200);
-  assert.deepEqual(off.body, { demoMode: false, requireEmailVerification: false });
+  assert.deepEqual(off.body, { demoMode: false, requireEmailVerification: false, permissions: flags, operatorSessions: true });
 
   const on = await callWith(createApplication({ db, demoMode: true }), '/api/config');
   assert.equal(on.status, 200);
-  assert.deepEqual(on.body, { demoMode: true, requireEmailVerification: false });
+  assert.deepEqual(on.body, { demoMode: true, requireEmailVerification: false, permissions: flags, operatorSessions: true });
 
   const verify = await callWith(createApplication({ db, requireEmailVerification: true }), '/api/config');
-  assert.deepEqual(verify.body, { demoMode: false, requireEmailVerification: true });
+  assert.deepEqual(verify.body, {
+    demoMode: false, requireEmailVerification: true, permissions: flags, operatorSessions: true,
+  });
 });
 
 test('unknown routes 404 and known routes reject the wrong method', async () => {
@@ -692,4 +696,102 @@ test('the same router answers on the self-hosted /api prefix', async () => {
   const response = await handle(db)({ request });
   assert.equal(response.status, 200);
   assert.equal((await response.json()).service, 'nexora-books-cloud');
+});
+
+// --- permission mechanism (phases 0–3) -------------------------------------------
+
+const rosterOperator = (id, loginId, role, pin) => ({
+  id, name: id, loginId, role, active: true,
+  pinDigest: legacyPinDigest(pin, loginId),
+  createdAt: '2026-01-01', allow: [], deny: [],
+});
+
+const permissionDoc = () => ({
+  ...workspace('Demo Books'),
+  erpData: {
+    cli_1: {
+      vouchers: [],
+      accounts: [],
+      operators: [
+        rosterOperator('op-owner', 'owner', 'owner', '9753'),
+        rosterOperator('op-audit', 'audit', 'auditor', '8642'),
+      ],
+    },
+  },
+});
+
+const unlockOperator = (app, cookie, clientId, loginId, pin) =>
+  callWith(app, '/api/operator/session', {
+    method: 'POST', cookie, body: { clientId, loginId, pin },
+  });
+
+const putDoc = (app, cookie, version, doc) =>
+  callWith(app, '/api/workspace', { method: 'PUT', cookie, body: { baseVersion: version, doc } });
+
+test('shadow mode logs a would-be denial but still saves the document', async () => {
+  const db = createFakeDb();
+  const app = createApplication({ db });
+  const cookie = await newSession(app);
+
+  const created = await putDoc(app, cookie, 0, permissionDoc());
+  assert.equal(created.status, 201);
+
+  const opened = await unlockOperator(app, cookie, 'cli_1', 'audit', '8642');
+  assert.equal(opened.status, 200);
+  assert.deepEqual(opened.body.operator.rights, ['reports.view']);
+  const operatorCookie = opened.headers.get('set-cookie').split(';')[0];
+
+  const doc = permissionDoc();
+  doc.erpData.cli_1.vouchers.push({ id: 'v1', number: '1', status: 'draft', date: '2026-04-01' });
+  const saved = await putDoc(app, `${cookie}; ${operatorCookie}`, created.body.version, doc);
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.version, created.body.version + 1);
+
+  const decisions = db.dump('permission_decisions');
+  assert.equal(decisions.length, 1);
+  assert.equal(Number(decisions[0].would_deny), 1);
+  assert.equal(Number(decisions[0].enforcement), 0);
+  assert.match(decisions[0].required_json, /voucher\.create/);
+  assert.match(decisions[0].missing_json, /voucher\.create/);
+  assert.equal(decisions[0].operator_id, 'op-audit');
+
+  const credential = db.dump('operator_credentials').find((row) => row.operator_id === 'op-audit');
+  assert.equal(credential.pin_algo, 'pbkdf2');
+});
+
+test('the roster write flag strips a hand-crafted operator change', async () => {
+  const db = createFakeDb();
+  const app = createApplication({ db, rosterServerOwned: true });
+  const cookie = await newSession(app);
+
+  const created = await putDoc(app, cookie, 0, permissionDoc());
+  const doc = permissionDoc();
+  doc.erpData.cli_1.operators = [
+    rosterOperator('op-evil', 'evil', 'owner', '9999'),
+  ];
+  const saved = await putDoc(app, cookie, created.body.version, doc);
+  assert.equal(saved.status, 200);
+
+  const stored = await callWith(app, '/api/workspace', { cookie });
+  assert.deepEqual(
+    stored.body.doc.erpData.cli_1.operators.map((row) => row.loginId).sort(),
+    ['audit', 'owner'],
+  );
+});
+
+test('enforcement is a flag, and with it on a sessionless save is refused', async () => {
+  const db = createFakeDb();
+  const app = createApplication({ db, permissionsEnforce: true });
+  const cookie = await newSession(app);
+
+  // A brand-new workspace is the documented owner bootstrap: it may be created
+  // before any operator session exists. Every later save is gated.
+  const boot = await putDoc(app, cookie, 0, permissionDoc());
+  assert.equal(boot.status, 201);
+  const refused = await putDoc(app, cookie, boot.body.version, permissionDoc());
+  assert.equal(refused.status, 401);
+  assert.equal(refused.body.error, 'operator_required');
+
+  const config = await callWith(app, '/api/config');
+  assert.equal(config.body.permissions.enforce, true);
 });

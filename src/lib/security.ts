@@ -40,6 +40,7 @@ export const PERMISSIONS: {
   { key: 'period.lock', label: 'Lock a period', group: 'Company', means: 'Freezes a month or the whole year against back-dated entries.' },
   { key: 'security.manage', label: 'Manage operators', group: 'Company', means: 'Adds operators and changes what they may do.' },
   { key: 'data.export', label: 'Export and back up', group: 'Company', means: 'JSON backup, Excel exports and the migration tools.' },
+  { key: 'data.restore', label: 'Restore a backup', group: 'Company', means: 'Replaces the books with a backup file, including the operator roster.' },
 ];
 
 const ALL: Permission[] = PERMISSIONS.map((row) => row.key);
