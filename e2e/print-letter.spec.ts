@@ -145,12 +145,31 @@ test('the letter sheet prints from the voucher preview with the sample geometry'
   // column boxes sized to the sample's rules.
   const sheetPage = await page.context().newPage();
   await sheetPage.setContent(html, { waitUntil: 'load' });
-  const frame = await sheetPage.locator('.sheet').evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    return { width: rect.width, height: rect.height };
+  await sheetPage.emulateMedia({ media: 'print' });
+  const frame = await sheetPage.evaluate(() => {
+    const rect = (selector: string) => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return box ? { top: box.top, width: box.width, height: box.height } : null;
+    };
+    return {
+      sheet: rect('.sheet'),
+      row: rect('.items tbody tr.line'),
+      totals: rect('.totalswrap'),
+      summary: rect('.summary'),
+      foot: rect('.foot'),
+    };
   });
-  expect(frame.width).toBeCloseTo(558.5 * PX_PER_PT, 0);
-  expect(frame.height).toBeCloseTo(728.4 * PX_PER_PT, 0);
+  expect(frame.sheet?.width).toBeCloseTo(558.5 * PX_PER_PT, 0);
+  expect(frame.sheet?.height).toBeCloseTo(728.4 * PX_PER_PT, 0);
+  // A line with a description takes its extra 8.5pt line, and the filler gives that
+  // height back so the totals, summary and foot stay on the sample's baselines.
+  const near = (value: number | undefined, points: number) =>
+    expect(Math.abs((value ?? 0) - points * PX_PER_PT)).toBeLessThan(2);
+  near(frame.row?.height, 7 + 9 + 8.5 + 0.36);
+  near(frame.totals?.top, 505.7);
+  near(frame.summary?.top, 574.2);
+  near(frame.foot?.top, 635.6);
+  near(frame.foot?.height, 93.2);
 
   const boxes = await sheetPage.locator('.items thead th').evaluateAll((elements) =>
     elements.map((element) => {

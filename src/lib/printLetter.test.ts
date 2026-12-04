@@ -198,6 +198,40 @@ describe('BUSY letter tax invoice', () => {
     expect(html).toContain('29,500.00');
   });
 
+  it('gives a described line its extra height without moving the totals', () => {
+    const described = { ...LINE, description: 'Digital marketing services, June 2026' };
+    const html = render({ ...sample, lines: [described] });
+
+    expect(html).toContain('class="desc"');
+    expect(html).toContain('height:226.7pt');
+  });
+
+  it('keeps ten described lines on one sheet and rolls the eleventh over', () => {
+    const lines: VoucherLine[] = Array.from({ length: 11 }, (_, index) => ({
+      ledgerName: `Item ${index + 1}`,
+      description: `Service description ${index + 1}`,
+      taxable: 1000,
+      gstRate: 18,
+      hsn: '9983',
+      quantity: 1,
+      rate: 1000,
+      unit: 'Nos',
+    }));
+    const html = render({
+      ...sample,
+      lines,
+      subtotal: 11000,
+      cgst: 990,
+      sgst: 990,
+      total: 12980,
+    });
+
+    expect(html.match(/<section class="sheet" data-layout="letter">/g) ?? []).toHaveLength(2);
+    expect(html).toContain('Page 1 of 2');
+    expect(html).toContain('Item 10');
+    expect(html).toContain('Item 11');
+  });
+
   it('drops free lines when the switch is off', () => {
     const free: Voucher = {
       ...sample,
