@@ -85,11 +85,18 @@ value after the per-company opt-out.
 
 ### 0.5 Verification
 
-`npm test` (vitest, includes the server/client vocabulary parity test), `npm run test:server`
-(real SQLite: unlock, upgrade, roster guards, shadow never blocks, enforcement 401/403,
-restore, break-glass), `npm run test:cloud` (same router against the fake DB), `npm run build`,
-and the 17-test staging Playwright suite. Exact numbers are recorded in the release note for
-this change.
+On merged `main` (`2197a9a`):
+
+| Check | Result |
+| --- | --- |
+| `npm test` (vitest, incl. server/client vocabulary parity) | 1274 passed, 7 skipped |
+| `npm run test:server` (real SQLite: unlock, upgrade, roster guards, shadow never blocks, enforcement 401/403, restore, break-glass) | 21 passed |
+| `npm run test:cloud` (same router against the fake DB) | 38 passed |
+| `npm run build` + local Playwright | build clean, 12 passed |
+| Staging Playwright suite | 17 tests — run after deployment |
+
+The shadow log is exercised by the server and fake-DB suites; the staging sample is attached
+to the release note for this change.
 
 ---
 
