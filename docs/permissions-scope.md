@@ -2,7 +2,8 @@
 
 Status: **phases 0–3 implemented as a mechanism, enforcement OFF** (2026-12-04). Nothing
 in the deployed configuration denies a save; see §0 for flags, logs and deviations.
-Basis: `main` @ `297f583` (post deep-QA pass), staging release `20261204-032708`.
+Basis: `main` @ `74d7db2` (post Oracle staging retarget), local suites; Oracle staging
+deployment is pending SSH access, so the 17-flow run and shadow sample are still open.
 Origin: finding 8 of the QA report — the cloud API authorizes an **account**, never an
 **operator**. A valid account cookie can write any part of the books document; the
 operator/PIN layer exists only in the SPA and is trivially bypassed with a direct
@@ -85,7 +86,7 @@ value after the per-company opt-out.
 
 ### 0.5 Verification
 
-On merged `main` (`2197a9a`):
+On merged `main` (`74d7db2`):
 
 | Check | Result |
 | --- | --- |
