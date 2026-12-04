@@ -128,3 +128,72 @@ CREATE TABLE IF NOT EXISTS app.account_masters (
 );
 
 CREATE INDEX account_masters_name_idx ON app.account_masters (user_id, name);
+
+CREATE TABLE app.operator_credentials (
+  user_id uuid NOT NULL REFERENCES app.users (id),
+  client_id text NOT NULL,
+  operator_id text NOT NULL,
+  login_id text NOT NULL,
+  pin_hash text NOT NULL,
+  pin_algo text NOT NULL,
+  legacy_digest text,
+  pin_is_default boolean NOT NULL DEFAULT false,
+  role text NOT NULL,
+  active boolean NOT NULL DEFAULT true,
+  allow_json text NOT NULL DEFAULT '[]',
+  deny_json text NOT NULL DEFAULT '[]',
+  rights_version integer NOT NULL DEFAULT 1,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL,
+  last_seen_at timestamptz,
+  PRIMARY KEY (user_id, client_id, operator_id)
+);
+
+CREATE UNIQUE INDEX operator_credentials_login_idx
+  ON app.operator_credentials (user_id, client_id, login_id);
+
+CREATE TABLE app.operator_sessions (
+  token_digest text PRIMARY KEY,
+  account_session_digest text NOT NULL,
+  user_id uuid NOT NULL REFERENCES app.users (id),
+  client_id text NOT NULL,
+  operator_id text NOT NULL,
+  rights_version integer NOT NULL,
+  issued_at timestamptz NOT NULL,
+  last_seen_at timestamptz NOT NULL,
+  fresh_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz
+);
+
+CREATE INDEX operator_sessions_account_idx
+  ON app.operator_sessions (user_id, client_id, operator_id);
+CREATE INDEX operator_sessions_account_session_idx
+  ON app.operator_sessions (account_session_digest);
+
+CREATE TABLE app.permission_decisions (
+  id text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES app.users (id),
+  client_id text,
+  operator_id text,
+  operator_name text,
+  action text NOT NULL,
+  entity text,
+  required_json text NOT NULL,
+  missing_json text NOT NULL,
+  would_deny boolean NOT NULL,
+  enforcement boolean NOT NULL,
+  at timestamptz NOT NULL
+);
+
+CREATE INDEX permission_decisions_user_at_idx ON app.permission_decisions (user_id, at);
+
+CREATE TABLE app.client_security (
+  user_id uuid NOT NULL REFERENCES app.users (id),
+  client_id text NOT NULL,
+  enforce_operators boolean NOT NULL DEFAULT false,
+  idle_minutes integer NOT NULL DEFAULT 15,
+  fresh_auth_minutes integer NOT NULL DEFAULT 5,
+  updated_at timestamptz NOT NULL,
+  PRIMARY KEY (user_id, client_id)
+);

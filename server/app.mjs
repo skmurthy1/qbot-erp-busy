@@ -148,6 +148,10 @@ export function createNexoraServer(options = {}) {
   const DEMO_MODE = options.demoMode === true;
   const REQUIRE_EMAIL_VERIFICATION = options.requireEmailVerification === true;
   const TRUST_PROXY = options.trustProxy !== false;
+  const PERMISSIONS_ENFORCE = options.permissionsEnforce === true;
+  const PERMISSIONS_SHADOW = options.permissionsShadow !== false;
+  const ROSTER_SERVER_OWNED = options.rosterServerOwned === true;
+  const OPERATOR_IDLE_MINUTES = Number(options.operatorIdleMinutes) || 15;
   const APP_ORIGIN = APP_ORIGINS[0];
 
   mkdirSync(dirname(DB_PATH), { recursive: true });
@@ -172,6 +176,10 @@ export function createNexoraServer(options = {}) {
     publicOrigins: APP_ORIGINS,
     demoMode: DEMO_MODE,
     requireEmailVerification: REQUIRE_EMAIL_VERIFICATION,
+    permissionsEnforce: PERMISSIONS_ENFORCE,
+    permissionsShadow: PERMISSIONS_SHADOW,
+    rosterServerOwned: ROSTER_SERVER_OWNED,
+    operatorIdleMinutes: OPERATOR_IDLE_MINUTES,
     mailReady: options.mailReady ?? mailReady,
     sendMail: options.sendMail ?? (async (message) => (message?.kind === 'verify'
       ? sendEmailVerification(message)

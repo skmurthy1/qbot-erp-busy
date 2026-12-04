@@ -27,7 +27,7 @@ function apiBase(): string {
   return cloudApiBase(typeof window === 'undefined' ? '' : window.location.hostname);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<CloudResponse<T>> {
+export async function request<T>(path: string, init?: RequestInit): Promise<CloudResponse<T>> {
   let response: Response;
   try {
     response = await fetch(`${apiBase()}${path}`, {

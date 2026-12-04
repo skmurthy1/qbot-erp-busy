@@ -33,7 +33,9 @@ import {
 } from '@/lib/security';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
+import { operatorLock } from '@/services/operators';
 import { useOperator } from './OperatorContext';
+import { OperatorServerSession } from './OperatorServerSession';
 
 const GROUPS: (typeof PERMISSIONS)[number]['group'][] = [
   'Vouchers',
@@ -179,18 +181,24 @@ export function SecurityView({ client, today }: { client: TenantClient; today: I
       operator: { ...row, active },
       actor,
     });
-    if (!active && operator?.id === row.id) signIn(null);
+    if (!active && operator?.id === row.id) standDown();
     toast(`${row.name} ${active ? 'can sign in again' : 'switched off · the login is refused'}`);
   };
 
   const remove = (row: CompanyOperator) => {
     dispatch({ type: 'operator/delete', clientId: client.id, operatorId: row.id, actor });
-    if (operator?.id === row.id) signIn(null);
+    if (operator?.id === row.id) standDown();
     setConfirmDelete(null);
     toast(`${row.name} removed · their entries stay in the audit trail`);
   };
 
   const rightsOf = (row: CompanyOperator) => operatorRights(row);
+
+  /** Leaving "work as" also clears the server credential; a failed call changes nothing. */
+  const standDown = () => {
+    signIn(null);
+    void operatorLock().catch(() => {});
+  };
 
   return (
     <div className="space-y-4">
@@ -228,13 +236,15 @@ export function SecurityView({ client, today }: { client: TenantClient; today: I
           )}
           <button
             type="button"
-            onClick={() => (operator ? signIn(null) : openNew())}
+            onClick={() => (operator ? standDown() : openNew())}
             className={cn(buttonClasses({ variant: 'link' }), 'ml-auto text-xs')}
           >
             {operator ? 'Go back to the company login' : 'Sign in as an operator'}
           </button>
         </div>
       </section>
+
+      <OperatorServerSession clientId={client.id} />
 
       {errors.length || warns.length ? (
         <section className="rounded-sm border border-border bg-card">
@@ -331,6 +341,7 @@ export function SecurityView({ client, today }: { client: TenantClient; today: I
                         size="sm"
                         disabled={!row.active}
                         onClick={() => {
+                          if (operator?.id !== row.id) void operatorLock().catch(() => {});
                           signIn(row.id);
                           toast(`Working as ${row.name} · ${roleLabel(row.role)}`);
                         }}

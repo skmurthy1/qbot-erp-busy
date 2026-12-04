@@ -24,6 +24,10 @@ export const LIMITS = {
   resetIp: { maxAttempts: 20, windowMs: 60 * 60 * 1000 },
   verify: { maxAttempts: 5, windowMs: 60 * 60 * 1000 },
   verifyIp: { maxAttempts: 10, windowMs: 60 * 60 * 1000 },
+  // A PIN is short, so guessing is bounded per operator and per address. The
+  // counter never blocks a workspace save while enforcement is off.
+  operatorUnlock: { maxAttempts: 10, windowMs: 15 * 60 * 1000 },
+  operatorUnlockIp: { maxAttempts: 40, windowMs: 15 * 60 * 1000 },
 };
 
 // Sized for "one burst can reach 2x the window cap": within budget a caller gets a

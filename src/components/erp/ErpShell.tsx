@@ -103,6 +103,7 @@ import { pinMatches, roleLabel } from '@/lib/security';
 import { navigate } from '@/lib/route';
 import { openAdminConsole } from '@/lib/adminWindow';
 import { expiryDateFor } from '@/lib/subscription';
+import { operatorLock, operatorUnlock } from '@/services/operators';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { ShortcutHelpDialog } from './ShortcutHelpDialog';
@@ -541,6 +542,9 @@ export function ErpShell({
   const chooseOperator = (next: CompanyOperator | null) => {
     if (!next) {
       working.signIn(null);
+      // The server session is a parallel record, never a prerequisite: a failed
+      // lock leaves the local choice and every screen exactly as they were.
+      void operatorLock().catch(() => {});
       setOperatorOpen(false);
       setOperatorPin('');
       toast('Working on the company login · every right is available');
@@ -555,6 +559,10 @@ export function ErpShell({
       return;
     }
     working.signIn(next.id);
+    // Shadow infrastructure: unlock in the background so the audit log can name
+    // this operator. The local session does not wait for it, so a network or
+    // deployment fault can never stop somebody working.
+    void operatorUnlock(client.id, next.loginId, operatorPin).catch(() => {});
     setOperatorOpen(false);
     setOperatorPin('');
     setOperatorError('');

@@ -16,6 +16,12 @@ const handle = createApplication({
   // Off by default: no existing signup is blocked until the operator turns it on and
   // has SMTP configured for this Function.
   requireEmailVerification: /^(1|true|yes|on)$/i.test(Deno.env.get('REQUIRE_EMAIL_VERIFICATION') ?? ''),
+  // Shadow only: classify and record what enforcement would decide, never refuse a
+  // save. The enforce flag is environment-gated and defaults off.
+  permissionsEnforce: /^(1|true|yes|on)$/i.test(Deno.env.get('PERMISSIONS_ENFORCE') ?? ''),
+  permissionsShadow: !/^(0|false|no|off)$/i.test(Deno.env.get('PERMISSIONS_SHADOW') ?? '1'),
+  rosterServerOwned: /^(1|true|yes|on)$/i.test(Deno.env.get('ROSTER_SERVER_OWNED') ?? ''),
+  operatorIdleMinutes: Number(Deno.env.get('OPERATOR_IDLE_MINUTES') ?? 15) || 15,
 });
 
 Deno.serve(async (request) => {

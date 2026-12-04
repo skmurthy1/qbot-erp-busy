@@ -16,6 +16,15 @@ import {
 import { loadWorkspace, saveWorkspace } from './workspace.mjs';
 import { consume } from './limiter.mjs';
 import { sweep } from './retention.mjs';
+import { classifyChange, changedOutsideClient, hashPin, legacyPinDigest, requiredPermissions, rightsFor } from './permissions.mjs';
+import {
+  findCredential, syncOperatorCredentials, validateOperatorInput, verifyOperatorPin,
+} from './operator-store.mjs';
+import {
+  clearOperatorSessionCookie, createOperatorSession, operatorSessionCookie,
+  revokeOperatorSessionForRequest, revokeOperatorSessionsForAccount,
+  revokeOperatorSessionsForUser, validateOperatorSession,
+} from './operator-sessions.mjs';
 
 const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
 const USER_COLUMNS = 'id,username,email,password_salt,password_hash,password_iterations,email_verified_at,created_at';
@@ -42,6 +51,129 @@ async function requireSession(db, request) {
   const result = await validateSession(db, request);
   if (result.state !== 'valid') throw new SessionRequired(result.state);
   return result.session;
+}
+
+const asText = (value, max = 200) => String(value ?? '').slice(0, max);
+
+async function loadDocOrThrow(db, userId) {
+  const workspace = await loadWorkspace(db, userId);
+  if (!workspace) throw new AppError('no_workspace', 404);
+  return workspace;
+}
+
+function changedClientIds(previousDoc, nextDoc) {
+  const ids = new Set([
+    ...Object.keys(previousDoc?.erpData ?? {}),
+    ...Object.keys(nextDoc?.erpData ?? {}),
+  ]);
+  return [...ids];
+}
+
+/**
+ * Classify a save and record the shadow decision. Never throws into the request:
+ * while enforcement is off, a classifier fault must leave the save untouched.
+ */
+async function evaluateWrite(db, request, session, doc, flags, previousDoc = null) {
+  const previous = previousDoc ?? await loadWorkspace(db, session.userId);
+  if (!previous) {
+    return {
+      entries: [], required: [], missing: [], wouldDeny: false, checked: { state: 'missing' },
+      stale: false, scopeOutside: false, operator: null, previous, clientId: null, enforced: false,
+    };
+  }
+  const entries = [];
+  const changed = [];
+  for (const clientId of changedClientIds(previous.doc, doc)) {
+    const found = classifyChange(previous.doc, doc, clientId);
+    if (found.length) {
+      changed.push(clientId);
+      entries.push(...found);
+    }
+  }
+  const required = requiredPermissions(entries);
+  const checked = await validateOperatorSession(db, request, {
+    accountDigest: session.digest,
+    idleMs: flags.operatorIdleMs,
+  });
+  const operator = checked.state === 'valid'
+    ? await findCredential(db, session.userId, checked.session.clientId, checked.session.operatorId)
+    : null;
+  const stale = checked.state === 'valid'
+    && (!operator || !operator.active || Number(operator.rights_version) !== Number(checked.session.rightsVersion));
+  const missing = checked.state === 'valid' && operator && !stale
+    ? required.filter((permission) => !rightsForCredential(operator).has(permission))
+    : (checked.state === 'valid' ? required : []);
+  const scopeOutside = checked.state === 'valid'
+    ? changed.some((id) => id !== checked.session.clientId) || changedOutsideClient(previous.doc, doc, checked.session.clientId)
+    : false;
+  const wouldDeny = checked.state !== 'valid'
+    ? required.length > 0
+    : (stale || scopeOutside || missing.length > 0);
+  const clientId = checked.state === 'valid' ? checked.session.clientId : (changed.length === 1 ? changed[0] : null);
+  const enforced = await enforcedForClient(db, session.userId, clientId, flags);
+  const decision = {
+    at: new Date().toISOString(),
+    user: session.userId,
+    client: clientId,
+    operator: checked.state === 'valid' ? checked.session.operatorId : null,
+    action: asText([...new Set(entries.map((row) => row.action))].join(','), 120),
+    required,
+    missing,
+    wouldDeny,
+    enforced,
+  };
+  if (flags.shadow || flags.enforce) console.log(`[permissions] ${JSON.stringify(decision)}`);
+  // PERMISSIONS_SHADOW=0 stops the evidence trail without touching enforcement.
+  if (flags.shadow) {
+    try {
+      await db.from('permission_decisions').insertIfAbsent({
+        id: crypto.randomUUID(),
+        user_id: session.userId,
+        client_id: clientId,
+        operator_id: checked.state === 'valid' ? checked.session.operatorId : null,
+        operator_name: null,
+        action: decision.action || 'none',
+        entity: entries.length === 1 ? `${entries[0].entity}:${entries[0].entityId ?? ''}` : `${entries.length} changes`,
+        required_json: JSON.stringify(required),
+        missing_json: JSON.stringify(missing),
+        would_deny: wouldDeny ? 1 : 0,
+        enforcement: enforced ? 1 : 0,
+        at: decision.at,
+      }, { onConflict: 'id' });
+    } catch {
+      // The log is evidence, never a precondition for saving.
+    }
+  }
+  return {
+    entries, required, missing, wouldDeny, checked, stale, scopeOutside, operator, previous,
+    clientId, enforced,
+  };
+}
+
+function rightsForCredential(row) {
+  let allow = [];
+  let deny = [];
+  try { allow = JSON.parse(row.allow_json ?? '[]'); } catch { allow = []; }
+  try { deny = JSON.parse(row.deny_json ?? '[]'); } catch { deny = []; }
+  return rightsFor({ role: row.role, allow, deny });
+}
+
+/**
+ * A company-level opt-out is the break-glass: `client_security.enforce_operators=0`
+ * turns the global flag back off for that one company without a restart. No row
+ * means the deployment flag decides.
+ */
+async function enforcedForClient(db, userId, clientId, flags) {
+  if (!flags.enforce) return false;
+  if (!clientId) return true;
+  try {
+    const found = rows(await db.from('client_security')
+      .select('enforce_operators').eq('user_id', userId).eq('client_id', clientId).limit(1));
+    if (found.length === 1) return Boolean(found[0].enforce_operators);
+  } catch {
+    // A missing table on an old database cannot silently disable the gate.
+  }
+  return true;
 }
 
 // The session row carries a digest, a user id and times only, so the profile is a
@@ -188,6 +320,7 @@ async function logout(db, request) {
   if (result.state === 'valid' && result.session) {
     try {
       await revokeSession(db, result.session.digest);
+      await revokeOperatorSessionsForAccount(db, result.session.digest);
     } catch {
       // Revocation unconfirmed: keep the cookie so the user can sign out again while
       // the session is still live. No replay, no false success.
@@ -397,6 +530,11 @@ async function resetPassword(db, request) {
 
   // The old password stops working everywhere, and every link (spent or not) is gone.
   await db.from('sessions').delete().eq('user_id', row.user_id);
+  try {
+    await revokeOperatorSessionsForUser(db, row.user_id);
+  } catch {
+    // The account digest binding already strands every operator cookie; this is cleanup.
+  }
   await db.from('password_resets').delete().eq('user_id', row.user_id);
 
   const { token: sessionToken } = await createSession(db, user.id);
@@ -404,7 +542,267 @@ async function resetPassword(db, request) {
     { 'set-cookie': sessionCookie(sessionToken, SESSION_TTL_SECONDS) });
 }
 
-async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip }) {
+
+const OPERATOR_ROLES = new Set(['owner', 'manager', 'accountant', 'data_entry', 'cashier', 'auditor']);
+
+function publicRoster(doc, clientId) {
+  const list = Array.isArray(doc?.erpData?.[clientId]?.operators) ? doc.erpData[clientId].operators : [];
+  return list.map((row) => ({
+    id: row.id,
+    name: row.name,
+    loginId: row.loginId,
+    role: row.role,
+    active: row.active !== false,
+    allow: Array.isArray(row.allow) ? row.allow : [],
+    deny: Array.isArray(row.deny) ? row.deny : [],
+    createdAt: row.createdAt,
+    lastSeenAt: row.lastSeenAt ?? null,
+  }));
+}
+
+function activeOwners(doc, clientId) {
+  return (Array.isArray(doc?.erpData?.[clientId]?.operators) ? doc.erpData[clientId].operators : [])
+    .filter((row) => row.active !== false && row.role === 'owner');
+}
+
+async function operatorNameFromDoc(db, userId, clientId, operatorId) {
+  try {
+    const workspace = await loadWorkspace(db, userId);
+    const list = workspace?.doc?.erpData?.[clientId]?.operators;
+    return Array.isArray(list) ? (list.find((row) => row.id === operatorId)?.name ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function operatorSessionRoute(db, request, session, flags, ip = 'unknown') {
+  if (request.method === 'POST') {
+    const body = await readJson(request);
+    const clientId = asText(body?.clientId, 120);
+    const loginId = asText(body?.loginId, 120).trim().toLowerCase();
+    const pin = typeof body?.pin === 'string' ? body.pin : '';
+    if (!clientId || !loginId || !pin) throw new AppError('invalid_operator_credentials', 401);
+    const ipLimit = await consume(db, 'operatorUnlockIp', ip);
+    if (!ipLimit.allowed) return errorJson('rate_limited', 429, retryAfter(ipLimit));
+    const limit = await consume(db, 'operatorUnlock', `${session.userId}:${clientId}:${loginId}`);
+    if (!limit.allowed) return errorJson('rate_limited', 429, retryAfter(limit));
+    const workspace = await loadDocOrThrow(db, session.userId);
+    if (!workspace.doc?.erpData?.[clientId]) throw new AppError('invalid_operator_credentials', 401);
+    // A roster edited a moment ago may not have reached the table yet; syncing here
+    // keeps unlock working immediately after "Add operator" without a second API.
+    await syncOperatorCredentials(db, session.userId, workspace.doc);
+    const credential = await verifyOperatorPin(db, {
+      userId: session.userId, clientId, loginId, pin,
+    });
+    if (!credential) throw new AppError('invalid_operator_credentials', 401);
+    const created = await createOperatorSession(db, {
+      accountDigest: session.digest,
+      accountExpiresAt: session.expiresAt,
+      userId: session.userId,
+      clientId,
+      operatorId: credential.operator_id,
+      rightsVersion: credential.rights_version,
+      idleMs: flags.operatorIdleMs,
+    });
+    const rights = rightsForCredential(credential);
+    return json({
+      operator: {
+        id: credential.operator_id,
+        loginId: credential.login_id,
+        name: await operatorNameFromDoc(db, session.userId, clientId, credential.operator_id),
+        role: credential.role,
+        rights: [...rights],
+      },
+      pinChangeRequired: Boolean(credential.pinDefault),
+      expiresAt: created.expiresAt,
+      idleMinutes: Math.round(flags.operatorIdleMs / 60000),
+      enforcement: Boolean(flags.enforce),
+    }, 200, { 'set-cookie': operatorSessionCookie(created.token, Math.round(SESSION_TTL_MS / 1000)) });
+  }
+
+  if (request.method === 'GET') {
+    const checked = await validateOperatorSession(db, request, {
+      accountDigest: session.digest,
+      idleMs: flags.operatorIdleMs,
+    });
+    if (checked.state !== 'valid') {
+      return json({
+        operator: null,
+        state: checked.state,
+        enforcement: Boolean(flags.enforce),
+        shadow: Boolean(flags.shadow),
+      }, 200, checked.state === 'missing' ? {} : { 'set-cookie': clearOperatorSessionCookie() });
+    }
+    const credential = await findCredential(db, session.userId, checked.session.clientId, checked.session.operatorId);
+    return json({
+      operator: credential ? {
+        id: credential.operator_id,
+        loginId: credential.login_id,
+        name: await operatorNameFromDoc(db, session.userId, checked.session.clientId, credential.operator_id),
+        role: credential.role,
+        rights: [...rightsForCredential(credential)],
+      } : null,
+      state: checked.state,
+      expiresAt: checked.session.expiresAt,
+      idleMinutes: Math.round(flags.operatorIdleMs / 60000),
+      enforcement: Boolean(flags.enforce),
+      shadow: Boolean(flags.shadow),
+    });
+  }
+
+  if (request.method === 'DELETE') {
+    await revokeOperatorSessionForRequest(db, request);
+    return json({ ok: true }, 200, { 'set-cookie': clearOperatorSessionCookie() });
+  }
+
+  throw new AppError('method_not_allowed', 405);
+}
+
+async function operatorRosterRoute(db, request, session, flags) {
+  const url = new URL(request.url);
+  const queryClient = asText(url.searchParams.get('clientId'), 120);
+
+  if (request.method === 'GET') {
+    if (!queryClient) throw new AppError('invalid_client', 400);
+    const workspace = await loadDocOrThrow(db, session.userId);
+    if (!workspace.doc?.erpData?.[queryClient]) throw new AppError('invalid_client', 404);
+    await syncOperatorCredentials(db, session.userId, workspace.doc);
+    return json({ clientId: queryClient, operators: publicRoster(workspace.doc, queryClient), version: workspace.version });
+  }
+
+  if (request.method !== 'POST') throw new AppError('method_not_allowed', 405);
+  const body = await readJson(request);
+  const clientId = queryClient || asText(body?.clientId, 120);
+  if (!clientId) throw new AppError('invalid_client', 400);
+  const workspace = await loadDocOrThrow(db, session.userId);
+  const dataset = workspace.doc?.erpData?.[clientId];
+  if (!dataset || typeof dataset !== 'object') throw new AppError('invalid_client', 404);
+  const roster = Array.isArray(dataset.operators) ? dataset.operators : [];
+  const checked = await validateOperatorSession(db, request, {
+    accountDigest: session.digest,
+    idleMs: flags.operatorIdleMs,
+  });
+
+  // Enforcement (never on by default) makes roster mutations a `security.manage`
+  // action. While it is off the existing Security screen keeps working unchanged.
+  if (await enforcedForClient(db, session.userId, clientId, flags)) {
+    if (checked.state !== 'valid') throw new AppError('operator_required', 401);
+    if (checked.session.clientId !== clientId) throw new AppError('operator_scope_mismatch', 403);
+    const credential = await findCredential(db, session.userId, clientId, checked.session.operatorId);
+    if (!credential || !credential.active
+      || Number(credential.rights_version) !== Number(checked.session.rightsVersion)
+      || !rightsForCredential(credential).has('security.manage')) {
+      throw new AppError('permission_denied', 403, { permission: 'security.manage' });
+    }
+  }
+
+  const pathname = new URL(request.url).pathname;
+  if (pathname.endsWith('/delete')) {
+    const operatorId = asText(body?.operatorId, 120);
+    const target = roster.find((row) => row.id === operatorId);
+    if (!target) throw new AppError('invalid_operator', 404);
+    if (checked.state === 'valid' && checked.session.operatorId === operatorId) {
+      throw new AppError('self_escalation_forbidden', 403);
+    }
+    const owners = activeOwners(workspace.doc, clientId);
+    if (target.active !== false && target.role === 'owner' && owners.length <= 1) {
+      throw new AppError('last_owner_required', 409);
+    }
+    dataset.operators = roster.filter((row) => row.id !== operatorId);
+    const saved = await saveWorkspace(db, session.userId, workspace.version, workspace.doc);
+    try {
+      await db.from('operator_credentials').delete()
+        .eq('user_id', session.userId).eq('client_id', clientId).eq('operator_id', operatorId);
+      await db.from('operator_sessions').update({ revoked_at: new Date().toISOString() })
+        .eq('user_id', session.userId).eq('client_id', clientId).eq('operator_id', operatorId);
+    } catch {
+      // best-effort cleanup; the next sync removes an orphan credential
+    }
+    return json({ ok: true, version: saved.version, updatedAt: saved.updatedAt, operators: publicRoster(workspace.doc, clientId) });
+  }
+
+  const editing = pathname.endsWith('/update');
+  const input = validateOperatorInput(body?.operator, { requirePin: !editing });
+  const existing = editing ? roster.find((row) => row.id === body?.operatorId) : null;
+  if (editing && !existing) throw new AppError('invalid_operator', 404);
+  if (roster.some((row) => row.loginId.toLowerCase() === input.loginId && row.id !== existing?.id)) {
+    throw new AppError('operator_login_taken', 409);
+  }
+  if (checked.state === 'valid' && existing && checked.session.operatorId === existing.id) {
+    const rightsChanged = existing.role !== input.role
+      || existing.active !== input.active
+      || JSON.stringify(existing.allow ?? []) !== JSON.stringify(input.allow)
+      || JSON.stringify(existing.deny ?? []) !== JSON.stringify(input.deny);
+    if (rightsChanged) throw new AppError('self_escalation_forbidden', 403);
+  }
+  if (existing && existing.active !== false && existing.role === 'owner' && (input.role !== 'owner' || !input.active)) {
+    const owners = activeOwners(workspace.doc, clientId);
+    if (owners.length <= 1) throw new AppError('last_owner_required', 409);
+  }
+
+  const digest = input.pin ? legacyPinDigest(input.pin, input.loginId) : (existing?.pinDigest ?? '');
+  const next = {
+    id: existing?.id ?? `opr-${crypto.randomUUID().slice(0, 8)}`,
+    name: input.name,
+    loginId: input.loginId,
+    role: input.role,
+    active: input.active,
+    allow: input.allow,
+    deny: input.deny,
+    pinDigest: digest,
+    createdAt: existing?.createdAt ?? new Date().toISOString().slice(0, 10),
+    lastSeenAt: existing?.lastSeenAt,
+  };
+  dataset.operators = existing
+    ? roster.map((row) => (row.id === existing.id ? next : row))
+    : [...roster, next];
+  const saved = await saveWorkspace(db, session.userId, workspace.version, workspace.doc);
+
+  if (input.pin) {
+    const hash = await hashPin(input.pin, input.loginId);
+    const row = await findCredential(db, session.userId, clientId, next.id);
+    if (row) {
+      await db.from('operator_credentials').update({
+        pin_hash: hash,
+        pin_algo: 'pbkdf2',
+        legacy_digest: digest,
+        pin_is_default: 0,
+        rights_version: Number(row.rights_version ?? 1) + 1,
+        updated_at: new Date().toISOString(),
+      }).eq('user_id', session.userId).eq('client_id', clientId).eq('operator_id', next.id);
+    } else {
+      await db.from('operator_credentials').insertIfAbsent({
+        user_id: session.userId,
+        client_id: clientId,
+        operator_id: next.id,
+        login_id: next.loginId,
+        pin_hash: hash,
+        pin_algo: 'pbkdf2',
+        legacy_digest: digest,
+        pin_is_default: 0,
+        role: next.role,
+        active: next.active ? 1 : 0,
+        allow_json: JSON.stringify(next.allow),
+        deny_json: JSON.stringify(next.deny),
+        rights_version: 1,
+        created_at: next.createdAt,
+        updated_at: new Date().toISOString(),
+        last_seen_at: next.lastSeenAt ?? null,
+      }, { onConflict: 'user_id,client_id,operator_id' });
+    }
+  } else {
+    await syncOperatorCredentials(db, session.userId, workspace.doc);
+  }
+  return json({
+    ok: true,
+    version: saved.version,
+    updatedAt: saved.updatedAt,
+    operatorId: next.id,
+    operators: publicRoster(workspace.doc, clientId),
+  });
+}
+
+async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip, flags }) {
   requireTrustedOrigin(request, origins);
   const path = applicationPath(request);
 
@@ -414,7 +812,16 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
   // The browser must know whether the shared demo credentials are accepted. This is
   // not a secret: it only says which sign-in methods the deployment has configured.
   if (path === '/api/config' && request.method === 'GET') {
-    return json({ demoMode: Boolean(demoMode), requireEmailVerification: Boolean(requireEmailVerification) });
+    return json({
+      demoMode: Boolean(demoMode),
+      requireEmailVerification: Boolean(requireEmailVerification),
+      permissions: {
+        enforce: Boolean(flags.enforce),
+        shadow: Boolean(flags.shadow),
+        rosterServerOwned: Boolean(flags.rosterServerOwned),
+      },
+      operatorSessions: true,
+    });
   }
   if (path === '/api/register' && request.method === 'POST') {
     return register(db, request, ip, { sendMail, mailReady, origins, requireEmailVerification });
@@ -437,6 +844,16 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
     return json({ user: await loadUser(db, session.userId) });
   }
 
+  if (path === '/api/operator/session') {
+    const session = await requireSession(db, request);
+    return operatorSessionRoute(db, request, session, flags, ip);
+  }
+
+  if (path === '/api/operators' || path === '/api/operators/update' || path === '/api/operators/delete') {
+    const session = await requireSession(db, request);
+    return operatorRosterRoute(db, request, session, flags);
+  }
+
   if (path === '/api/workspace' && request.method === 'GET') {
     const session = await requireSession(db, request);
     const workspace = await loadWorkspace(db, session.userId);
@@ -456,16 +873,63 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
     const body = await readJson(request, WORKSPACE_LIMIT_BYTES);
     const baseVersion = validateBaseVersion(body?.baseVersion);
     const doc = validateDoc(body?.doc);
+    const previous = await loadWorkspace(db, session.userId);
+
+    // Phase 2, behind its own flag: once the roster is server-owned, a document PUT
+    // can no longer add, remove or re-right an operator. Default off, so the current
+    // Security screen keeps writing the document exactly as before.
+    if (flags.rosterServerOwned && previous) {
+      for (const [clientId, dataset] of Object.entries(doc.erpData ?? {})) {
+        if (dataset && typeof dataset === 'object' && previous.doc?.erpData?.[clientId]) {
+          dataset.operators = previous.doc.erpData[clientId].operators ?? [];
+        }
+      }
+    }
+
+    const decision = await evaluateWrite(db, request, session, doc, flags, previous);
+
+    if (decision.enforced) {
+      if (decision.checked.state === 'missing') throw new AppError('operator_required', 401);
+      if (decision.checked.state !== 'valid') throw new AppError('operator_session_expired', 401);
+      if (decision.stale) throw new AppError('operator_session_stale', 401);
+      if (decision.scopeOutside) throw new AppError('operator_scope_mismatch', 403);
+      if (decision.missing.length > 0) {
+        throw new AppError('permission_denied', 403, {
+          permission: decision.missing[0],
+          required: decision.required,
+        });
+      }
+    }
+
+    // A restore that would replace the roster is the documented exception; while
+    // enforcement is off it behaves exactly as today, and once it is on the roster
+    // stays server-owned.
+    if (decision.enforced && previous && decision.entries.some((row) => row.permission === 'data.restore')) {
+      for (const clientId of Object.keys(doc.erpData ?? {})) {
+        if (previous.doc?.erpData?.[clientId]) {
+          doc.erpData[clientId].operators = previous.doc.erpData[clientId].operators ?? [];
+        }
+      }
+    }
+
     // Ownership comes from the verified session alone; any owner field in the body is
     // ignored rather than trusted.
     const saved = await saveWorkspace(db, session.userId, baseVersion, doc);
+    // Keep the credential mirror current with a roster edited in the document. Best
+    // effort: a credential fault must not turn a successful save into an error.
+    try {
+      await syncOperatorCredentials(db, session.userId, doc);
+    } catch {
+      // logged by the next shadow decision; the save stands
+    }
     return json({ version: saved.version, created: saved.created, updatedAt: new Date().toISOString() },
       saved.created ? 201 : 200);
   }
 
   const known = [
     '/api/health', '/api/config', '/api/register', '/api/login', '/api/logout', '/api/me', '/api/workspace',
-    '/api/accounts',
+    '/api/accounts', '/api/operator/session', '/api/operators', '/api/operators/update',
+    '/api/operators/delete',
     '/api/password/forgot', '/api/password/reset', '/api/verify/email', '/api/verify/resend',
   ];
   if (known.includes(path)) throw new AppError('method_not_allowed', 405);
@@ -483,12 +947,23 @@ export function createApplication({
   demoMode = false,
   requireEmailVerification = false,
   clientIpOf = null,
+  permissionsEnforce = false,
+  permissionsShadow = true,
+  rosterServerOwned = false,
+  operatorIdleMinutes = 15,
 }) {
   const origins = Array.isArray(publicOrigins) ? publicOrigins : [publicOrigins];
   const mailer = typeof sendMail === 'function' ? sendMail : async () => {};
   const canMail = typeof mailReady === 'function'
     ? mailReady
     : () => Boolean(mailReady ?? sendMail);
+
+  const flags = {
+    enforce: Boolean(permissionsEnforce),
+    shadow: permissionsShadow !== false,
+    rosterServerOwned: Boolean(rosterServerOwned),
+    operatorIdleMs: Math.max(1, Number(operatorIdleMinutes) || 15) * 60 * 1000,
+  };
 
   return async function handle(ctx) {
     const request = ctx.request;
@@ -501,13 +976,18 @@ export function createApplication({
         demoMode,
         requireEmailVerification,
         ip,
+        flags,
       });
     } catch (error) {
       if (error instanceof SessionRequired) return unauthorized(error.state);
       if (error instanceof AppError) {
-        return error.code === 'write_conflict'
-          ? errorJson(error.code, error.status, {}, { currentVersion: error.detail?.currentVersion ?? null })
-          : errorJson(error.code, error.status);
+        if (error.code === 'write_conflict') {
+          return errorJson(error.code, error.status, {}, { currentVersion: error.detail?.currentVersion ?? null });
+        }
+        if (error.code === 'permission_denied' && error.detail) {
+          return errorJson(error.code, error.status, {}, error.detail);
+        }
+        return errorJson(error.code, error.status);
       }
       return errorJson('service_unavailable', 503);
     }
