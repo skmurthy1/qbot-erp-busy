@@ -318,6 +318,55 @@ test('the document is validated before it is stored', async () => {
   assert.equal((await call(db, '/api/workspace', { cookie })).status, 404, 'nothing partial was written');
 });
 
+test('a legacy document with mismatched optional slices is stored, not refused', async () => {
+  const db = createFakeDb();
+  const cookie = await newSession(handle(db));
+  const legacy = {
+    ...workspace('Legacy Books'),
+    schemaVersion: 1,
+    plans: {},
+    erpData: { cli_1: { vouchers: 'legacy-shape' } },
+  };
+
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  let put;
+  try {
+    put = await call(db, '/api/workspace', { method: 'PUT', cookie, body: { baseVersion: 0, doc: legacy } });
+  } finally {
+    console.warn = original;
+  }
+
+  assert.equal(put.status, 201, 'type inspection is log-only');
+  assert.equal(put.body.version, 1);
+  assert.equal(warnings.length, 1);
+  const payload = JSON.parse(warnings[0][0]);
+  assert.equal(payload.event, 'workspace_document_type_warning');
+  assert.deepEqual(payload.paths, ['plans', 'erpData.cli_1.vouchers']);
+
+  const read = await call(db, '/api/workspace', { cookie });
+  assert.deepEqual(read.body.doc, legacy, 'the document is stored exactly as sent');
+});
+
+test('a clean legacy document saves without a type warning', async () => {
+  const db = createFakeDb();
+  const cookie = await newSession(handle(db));
+
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  let put;
+  try {
+    put = await call(db, '/api/workspace', { method: 'PUT', cookie, body: { baseVersion: 0, doc: workspace('Old Books') } });
+  } finally {
+    console.warn = original;
+  }
+
+  assert.equal(put.status, 201);
+  assert.deepEqual(warnings, []);
+});
+
 test('an oversized document is refused by streamed bytes', async () => {
   const db = createFakeDb();
   const cookie = await newSession(handle(db));

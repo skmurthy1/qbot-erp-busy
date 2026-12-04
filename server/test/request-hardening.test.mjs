@@ -31,6 +31,52 @@ function call(port, path, method = 'GET') {
   });
 }
 
+function sendOversizedBody(port, path, size) {
+  return new Promise((resolve, reject) => {
+    let responded = false;
+    const req = request(
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method: 'PUT',
+        headers: {
+          host: `127.0.0.1:${port}`,
+          'content-type': 'application/json',
+          'content-length': size,
+        },
+      },
+      (res) => {
+        responded = true;
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+        res.on('error', reject);
+      },
+    );
+    req.on('error', (error) => {
+      if (!responded) reject(error);
+    });
+
+    const block = Buffer.alloc(64 * 1024, 0x61);
+    let written = 0;
+    const pump = () => {
+      while (written < size) {
+        if (req.destroyed) return;
+        const remaining = size - written;
+        const piece = remaining >= block.length ? block : block.subarray(0, remaining);
+        written += piece.length;
+        if (!req.write(piece)) {
+          req.once('drain', pump);
+          return;
+        }
+      }
+      req.end();
+    };
+    pump();
+  });
+}
+
 async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), 'nexora-http-'));
   const publicDir = join(dir, 'public');
@@ -77,6 +123,17 @@ test('an absurdly long request line answers 414 instead of parsing it', async (t
 
   const response = await call(port, `/${'a'.repeat(9000)}`);
   assert.equal(response.status, 414);
+
+  const health = await call(port, '/healthz');
+  assert.equal(health.status, 200);
+});
+
+test('a body over the cap answers 413 and the server keeps serving', async (t) => {
+  const port = await start(t);
+
+  const response = await sendOversizedBody(port, '/api/workspace', 3 * 1024 * 1024);
+  assert.equal(response.status, 413);
+  assert.equal(response.body, 'payload too large');
 
   const health = await call(port, '/healthz');
   assert.equal(health.status, 200);

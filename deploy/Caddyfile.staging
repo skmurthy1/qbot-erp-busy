@@ -18,6 +18,12 @@
 staging.nexorasoftwares.space {
 	encode zstd gzip
 
+	# Same body policy as the apex: the app answers 413 at its 2 MiB cap, and the edge
+	# refuses anything larger before it reaches the Node process.
+	request_body {
+		max_size 3MB
+	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"

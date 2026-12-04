@@ -29,6 +29,13 @@ www.{$NEXORA_DOMAIN:nexorasoftwares.space} {
 {$NEXORA_DOMAIN:nexorasoftwares.space} {
 	encode zstd gzip
 
+	# The app enforces its own 2 MiB cap and answers 413; this stops anything larger
+	# from being streamed to the upstream at all. The headroom keeps the app's error
+	# (a real 413 with its body) for bodies just over its limit.
+	request_body {
+		max_size 3MB
+	}
+
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"

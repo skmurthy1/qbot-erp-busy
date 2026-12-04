@@ -1,4 +1,5 @@
-// Input normalisation and bounded checks. Pure functions — no database access.
+// Input normalisation and bounded checks. Pure checks plus a log-only reporter —
+// no database access.
 import { AppError } from './http.mjs';
 
 export const ACCOUNT_MIN_CHARS = 3;
@@ -71,6 +72,11 @@ export function validateBaseVersion(raw) {
  * The workspace is one JSON document, but it is still validated before it is
  * trusted: an object with a sane schemaVersion and no exotic keys. Anything else is
  * rejected rather than stored, so a bad client cannot poison the row.
+ *
+ * Field *types* are inspected separately and never reject: a legacy document may
+ * contain slices this build no longer writes, and a save must not fail because of
+ * them. The report is a structured warning so the mismatch can be found and cleaned
+ * up before a future schema change starts enforcing it.
  */
 export function validateDoc(raw) {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new AppError('invalid_document', 400);
@@ -81,7 +87,129 @@ export function validateDoc(raw) {
   if (!Array.isArray(raw.clients) || raw.erpData === null || typeof raw.erpData !== 'object') {
     throw new AppError('invalid_document', 400);
   }
+  reportDocTypeIssues(raw);
   return raw;
+}
+
+/** Fields every persisted document carries, or may carry, at the top level. */
+const DOC_ARRAY_FIELDS = [
+  'caFirms', 'companyGroups', 'plans', 'rules', 'reminderLogs',
+  'invoices', 'paymentMethods', 'billingEvents', 'tickets',
+];
+const DOC_OBJECT_FIELDS = ['template', 'settings'];
+const DOC_NULLABLE_OBJECT_FIELDS = ['erpSession', 'adminSession', 'caFirmSession', 'impersonation'];
+
+/** Collections a company dataset has had across schema versions. Missing is fine. */
+const DATASET_ARRAY_FIELDS = [
+  'vouchers', 'ledgers', 'accounts', 'stockItems', 'units', 'attributes', 'godowns',
+  'orders', 'requisitions', 'audit', 'gstr2b', 'gstFilings', 'employees', 'salaryRuns',
+  'attendance', 'costCentres', 'budgets', 'projects', 'fixedAssets', 'tdsChallans',
+  'interestSchemes', 'operators', 'currencies', 'fxRates', 'landedCosts', 'defaults',
+  'voucherClasses', 'ewaySets', 'printTemplates', 'itcDecisions', 'imsDecisions',
+  'cashPlans', 'scenarios',
+];
+const DATASET_OBJECT_FIELDS = ['masterLists', 'period', 'brs', 'features', 'config', 'periodLock', 'invoicePrint'];
+
+const DOC_TYPE_ISSUE_LIMIT = 25;
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function actualType(value) {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value;
+}
+
+function addIssue(issues, path, expected, value) {
+  issues.push({ path, expected, actual: actualType(value) });
+}
+
+/**
+ * Pure shape inspection. Only checks fields this build knows about, and only when
+ * they are present, so an older document (shorter arrays, absent optional slices)
+ * reports nothing.
+ */
+export function docTypeIssues(raw) {
+  if (!isRecord(raw)) return [];
+  const issues = [];
+
+  if (Array.isArray(raw.clients)) {
+    raw.clients.forEach((client, index) => {
+      const path = `clients[${index}]`;
+      if (!isRecord(client)) {
+        addIssue(issues, path, 'object', client);
+        return;
+      }
+      for (const key of ['id', 'name', 'businessName', 'ownerName']) {
+        if (client[key] !== undefined && typeof client[key] !== 'string') {
+          addIssue(issues, `${path}.${key}`, 'string', client[key]);
+        }
+      }
+      if (client.credentials !== undefined && !isRecord(client.credentials)) {
+        addIssue(issues, `${path}.credentials`, 'object', client.credentials);
+      }
+    });
+  }
+
+  for (const field of DOC_ARRAY_FIELDS) {
+    if (raw[field] !== undefined && !Array.isArray(raw[field])) addIssue(issues, field, 'array', raw[field]);
+  }
+  for (const field of DOC_OBJECT_FIELDS) {
+    if (raw[field] !== undefined && !isRecord(raw[field])) addIssue(issues, field, 'object', raw[field]);
+  }
+  for (const field of DOC_NULLABLE_OBJECT_FIELDS) {
+    const value = raw[field];
+    if (value !== undefined && value !== null && !isRecord(value)) addIssue(issues, field, 'object or null', value);
+  }
+  if (raw.trialDays !== undefined && typeof raw.trialDays !== 'number') {
+    addIssue(issues, 'trialDays', 'number', raw.trialDays);
+  }
+
+  if (isRecord(raw.erpData)) {
+    for (const key of Object.keys(raw.erpData)) {
+      const path = `erpData.${key}`;
+      const dataset = raw.erpData[key];
+      if (!isRecord(dataset)) {
+        addIssue(issues, path, 'object', dataset);
+        continue;
+      }
+      for (const field of DATASET_ARRAY_FIELDS) {
+        if (dataset[field] !== undefined && !Array.isArray(dataset[field])) {
+          addIssue(issues, `${path}.${field}`, 'array', dataset[field]);
+        }
+      }
+      for (const field of DATASET_OBJECT_FIELDS) {
+        if (dataset[field] !== undefined && !isRecord(dataset[field])) {
+          addIssue(issues, `${path}.${field}`, 'object', dataset[field]);
+        }
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Log-only. Never throws and never alters the document, so an existing or legacy
+ * workspace is stored exactly as it arrived. Paths and type names only — never
+ * field values, which may be business data.
+ */
+export function reportDocTypeIssues(raw) {
+  const issues = docTypeIssues(raw);
+  if (issues.length === 0) return issues;
+  const shown = issues.slice(0, DOC_TYPE_ISSUE_LIMIT);
+  console.warn(JSON.stringify({
+    event: 'workspace_document_type_warning',
+    code: 'invalid_document_type',
+    schemaVersion: raw.schemaVersion,
+    issueCount: issues.length,
+    truncated: issues.length > shown.length,
+    paths: shown.map((issue) => issue.path),
+    issues: shown,
+  }));
+  return issues;
 }
 
 export function isUuid(value) {

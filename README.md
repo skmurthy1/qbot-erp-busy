@@ -221,9 +221,11 @@ server block rather than leaving a dead hostname in the edge config.
 Secrets are read from `env.secrets` under each root — `/root/nexora-busy/env.secrets` for
 live and `/srv/nexora-staging/env.secrets` for staging — by
 `deploy/ecosystem*.config.cjs`; the file is mode `600` and is not part of any release.
-Start from [`deploy/env.example`](deploy/env.example); it may also set `APP_ORIGINS` and
-`DEMO_MODE`. Staging must include `https://staging.nexorasoftwares.space` in
-`APP_ORIGINS`.
+Start from [`deploy/env.example`](deploy/env.example). Live may override `APP_ORIGINS`
+and `DEMO_MODE` from that file; staging pins its own port, database, document root,
+staging origin and `DEMO_MODE=0` after reading it, so copying live's file to staging
+cannot point it at live's data. The full Oracle sequence is in
+[`docs/deploy-oracle-staging.md`](docs/deploy-oracle-staging.md).
 
 ## Demo mode
 
