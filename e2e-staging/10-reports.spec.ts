@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { attachConsole, expectNoPageOverflow, signIn, watchConsole } from './helpers';
+import { attachConsole, expectNoPageOverflow, pickOrCreateParty, signIn, watchConsole } from './helpers';
 
 const run = Date.now().toString(36);
 
@@ -16,7 +16,7 @@ test('a posted sale reaches the register, the trial balance and the GST summary'
     window.location.hash = '#/erp/voucher';
   });
   await expect(page.getByRole('heading', { name: 'Sales voucher', exact: true })).toBeVisible();
-  await page.locator('#voucher-party').fill(party);
+  await pickOrCreateParty(page, party);
   await page.locator('#voucher-gstin').fill('27AAPFU0939F1ZV');
   const line = page.locator('input[id$="-ledger"]:visible').first();
   await expect(async () => {

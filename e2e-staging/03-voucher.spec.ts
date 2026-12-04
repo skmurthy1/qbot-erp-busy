@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  allowOnce,
   attachConsole,
   expectNoPageOverflow,
   readAccount,
@@ -13,14 +14,9 @@ const run = Date.now().toString(36);
 
 async function acceptWithGate(page: Page) {
   await page.locator('h2').first().click();
+  // A fresh company can raise both the duplicate-invoice and negative-stock gates.
+  await allowOnce(page);
   await page.keyboard.press('Control+a');
-  const posted = page.getByRole('dialog').filter({ hasText: /posted/i });
-  if (await posted.isVisible({ timeout: 1500 }).catch(() => false)) return;
-  const allow = page.getByRole('button', { name: 'Allow once' });
-  if (await allow.isVisible({ timeout: 1500 }).catch(() => false)) {
-    await allow.click();
-    await page.keyboard.press('Control+a');
-  }
 }
 
 test.describe.configure({ mode: 'serial' });

@@ -1,8 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import {
+  allowOnce,
   attachConsole,
   expectNoPageOverflow,
+  pickOrCreateParty,
   readAccount,
   shotPath,
   signIn,
@@ -211,19 +213,16 @@ test('JSON backup exports, restores masters with opening stock and balances, and
   await page.evaluate(() => {
     window.location.hash = '#/erp/voucher';
   });
-  await page.locator('#voucher-party').fill(buyer);
+  await pickOrCreateParty(page, buyer);
   await page.locator('#voucher-gstin').fill('27AAPFU0939F1ZV');
   await page.locator('input[id$="-ledger"]').first().fill('Consulting services');
   await page.locator('textarea[id$="-description"]').first().fill(`Restore probe ${run}`);
   await page.locator('input[id$="-qty"]').first().fill('1');
   await page.locator('input[id$="-rate"]').first().fill('500');
   await page.locator('select[id$="-gst"]').first().selectOption('18');
+  await allowOnce(page);
   await page.getByRole('button', { name: 'Accept voucher' }).click();
   const posted = page.getByRole('dialog').filter({ hasText: /posted/i });
-  if (!(await posted.isVisible({ timeout: 4000 }).catch(() => false))) {
-    const allow = page.getByRole('button', { name: 'Allow once' });
-    if (await allow.isVisible({ timeout: 1500 }).catch(() => false)) await allow.click();
-  }
   await expect(posted).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press('Escape');
 

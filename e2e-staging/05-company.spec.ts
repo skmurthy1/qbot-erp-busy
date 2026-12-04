@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   attachConsole,
   expectNoPageOverflow,
+  pickOrCreateParty,
   readAccount,
   shotPath,
   signIn,
@@ -81,8 +82,13 @@ test('F3 company selector, creation validation, empty books and isolated switche
   await page.evaluate(() => {
     window.location.hash = '#/erp/voucher';
   });
-  await page.locator('#voucher-party').fill(`Isolated buyer ${run}`);
-  await page.locator('input[id$="-ledger"]').first().fill('Consulting services');
+  await expect(page.getByRole('heading', { name: 'Sales voucher', exact: true })).toBeVisible();
+  await pickOrCreateParty(page, `Isolated buyer ${run}`);
+  const isolatedLine = page.locator('input[id$="-ledger"]:visible').first();
+  await expect(async () => {
+    await isolatedLine.fill('Consulting services');
+    await expect(isolatedLine).toHaveValue('Consulting services');
+  }).toPass({ timeout: 15_000 });
   await page.locator('textarea[id$="-description"]').first().fill('Isolated line');
   await page.locator('input[id$="-qty"]').first().fill('1');
   await page.locator('input[id$="-rate"]').first().fill('100');
