@@ -8,22 +8,31 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import { createNexoraServer } from '../app.mjs';
 
-function call(port, path, method = 'GET') {
+function call(port, path, method = 'GET', extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     const req = request(
-      { host: '127.0.0.1', port, path, method, headers: { host: `127.0.0.1:${port}` } },
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method,
+        headers: { host: `127.0.0.1:${port}`, ...extraHeaders },
+      },
       (res) => {
         const chunks = [];
         res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () =>
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks);
           resolve({
             status: res.statusCode,
             headers: res.headers,
-            body: Buffer.concat(chunks).toString('utf8'),
-          }),
-        );
+            raw,
+            body: raw.toString('utf8'),
+          });
+        });
       },
     );
     req.on('error', reject);
@@ -81,7 +90,10 @@ async function start(t) {
   const dir = mkdtempSync(join(tmpdir(), 'nexora-http-'));
   const publicDir = join(dir, 'public');
   mkdirSync(join(publicDir, 'assets'), { recursive: true });
-  writeFileSync(join(publicDir, 'index.html'), '<!doctype html><title>Nexora Books</title>');
+  writeFileSync(
+    join(publicDir, 'index.html'),
+    `<!doctype html><title>Nexora Books</title>\n${'<!-- padding for the compression check -->\n'.repeat(40)}`,
+  );
   writeFileSync(join(publicDir, 'assets', 'app.js'), 'console.log("ok");\n');
 
   const instance = createNexoraServer({
@@ -150,8 +162,38 @@ test('static assets are cached immutably and missing assets are 404, not the she
   assert.equal(missing.status, 404);
 
   const route = await call(port, '/some/spa/route');
-  assert.equal(route.status, 200);
-  assert.match(route.body, /Nexora Books/);
+  assert.equal(route.status, 404, 'an unknown path must not answer 200 with the marketing page');
+  assert.match(route.headers['content-type'], /text\/html/);
+  assert.match(route.headers['content-security-policy'], /default-src 'self'/);
+  assert.match(route.body, /Page not found/);
+  assert.match(route.body, /noindex/);
+
+  const page = await call(port, '/index.html');
+  assert.equal(page.status, 301);
+  assert.equal(page.headers.location, '/');
+});
+
+test('the canonical host redirects www to the apex and text responses are gzipped', async (t) => {
+  const port = await start(t);
+
+  const www = await call(port, '/pricing?ref=x', 'GET', { host: 'www.nexorasoftwares.space' });
+  assert.equal(www.status, 301);
+  assert.equal(www.headers.location, 'https://nexorasoftwares.space/pricing?ref=x');
+
+  const home = await call(port, '/', 'GET', { 'accept-encoding': 'gzip' });
+  assert.equal(home.status, 200);
+  assert.equal(home.headers['content-encoding'], 'gzip');
+  assert.equal(home.headers.vary, 'accept-encoding');
+  assert.match(gunzipSync(home.raw).toString('utf8'), /Nexora Books/);
+
+  for (const [name, value] of Object.entries({
+    'strict-transport-security': /max-age=31536000/,
+    'x-content-type-options': /nosniff/,
+    'referrer-policy': /strict-origin-when-cross-origin/,
+    'permissions-policy': /camera=\(\)/,
+  })) {
+    assert.match(home.headers[name], value, `${name} should be set on the document`);
+  }
 });
 
 test('the config route reports demo mode as off by default', async (t) => {

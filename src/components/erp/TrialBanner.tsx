@@ -79,7 +79,8 @@ export function TrialBanner({
   if (!tone) return null;
 
   return (
-    <div
+    <section
+      aria-label="Subscription and trial status"
       className={cn(
         'border-b px-4 py-2.5',
         tone === 'danger'
@@ -114,7 +115,7 @@ export function TrialBanner({
           </Button>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 

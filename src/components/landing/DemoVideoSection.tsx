@@ -214,7 +214,7 @@ export function DemoVideoSection() {
                     type="button"
                     onClick={toggle}
                     className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/82 backdrop-blur-[1px]"
-                    aria-label="Play the product tour"
+                    aria-label={`Play the ${formatClock(TOTAL_SECONDS)} tour`}
                   >
                     <span className="flex size-14 items-center justify-center rounded-sm bg-primary text-primary-foreground shadow-md">
                       <Play className="size-5" />
