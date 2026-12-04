@@ -248,6 +248,25 @@ export function gateForRoute(area: string, erpScreen?: string): boolean {
 }
 
 /**
+ * The company an account opens after sign-in: the one it last worked in, then the
+ * company registered under its own email, then its first active company. Both sign-in
+ * forms use it so the gate panel and the sign-in card land on the same books.
+ */
+export function pickSignInClient<T extends { id: string; email?: string; isActive?: boolean }>(
+  clients: T[],
+  account: string,
+  sessionClientId?: string,
+): T | undefined {
+  const email = account.trim().toLowerCase();
+  return (
+    clients.find((entry) => entry.id === sessionClientId && entry.isActive) ??
+    clients.find((entry) => (entry.email ?? '').trim().toLowerCase() === email) ??
+    clients.find((entry) => entry.isActive) ??
+    clients[0]
+  );
+}
+
+/**
  * A brand new cloud account gets its own console PIN instead of the built-in default.
  * The PIN is this application's own confirmation step — the real boundary is the
  * account password, which the Function verifies with PBKDF2 — so it only has to be

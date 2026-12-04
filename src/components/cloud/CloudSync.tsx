@@ -15,13 +15,14 @@ import { Cloud, CloudOff, LoaderCircle, LogOut, TriangleAlert } from 'lucide-rea
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
-import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
+import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, pickSignInClient, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
 import {
   cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudResendVerification,
   cloudResetPassword, cloudVerifyEmail, cloudWorkspace,
 } from '@/services/cloud';
 import { sealConsolePin } from '@/lib/credentials';
 import { setCloudFlush } from '@/lib/cloudFlush';
+import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useHashRoute } from '@/state/useHashRoute';
 import type { PersistedState } from '@/types/state';
@@ -299,7 +300,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
     };
   }, [active, handleCloudSignOut, pushTracked]);
 
-  const adoptLocalState = useCallback(async () => {
+  const adoptLocalState = useCallback(async (): Promise<PersistedState> => {
     // A first sign-in keeps the books already typed on this device, and gets a console
     // PIN of its own instead of the built-in default.
     const pin = rollConsolePin();
@@ -315,23 +316,24 @@ export function CloudSync({ children }: { children: ReactNode }) {
     setIssuedPin(pin);
     setCloud((current) => cloudReducer(current, { type: 'empty' }));
     await push(0, adopted);
+    return adopted;
   }, [dispatch, push]);
 
   const loadRemote = useCallback(
-    async (signInAccount: string) => {
+    async (signInAccount: string): Promise<PersistedState | null> => {
       setCloud((current) => cloudReducer({ ...current, account: signInAccount }, { type: 'loading' }));
       const remote = await cloudWorkspace();
       if (remote.status === 404 && remote.error === 'no_workspace') {
-        await adoptLocalState();
-        return;
+        return adoptLocalState();
       }
       if (!remote.ok || !remote.data) {
         setCloud((current) => cloudReducer(current, { type: 'unavailable', notice: remote.error ?? 'unknown' }));
-        return;
+        return null;
       }
       suppressRef.current = true;
       dispatch({ type: 'state/replace', state: remote.data });
       setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
+      return remote.data;
     },
     [adoptLocalState, dispatch],
   );
@@ -462,7 +464,21 @@ export function CloudSync({ children }: { children: ReactNode }) {
     setAccount('');
     setPassword('');
     setPanelOpen(false);
-    await loadRemote(signedIn);
+    const workspace = await loadRemote(signedIn);
+    // The gate opens on signed-out ERP routes, including the portal page itself. There
+    // "sign in" promises the books, so open them exactly as the sign-in card does; the
+    // marketing page keeps its place.
+    if (workspace && route.area === 'erp') {
+      const client = pickSignInClient(
+        workspace.clients,
+        signedIn,
+        workspace.erpSession?.clientId,
+      );
+      if (client) {
+        dispatch({ type: 'erp/login', clientId: client.id, impersonatedByAdmin: false });
+        navigate({ area: 'erp', erpScreen: 'dashboard' });
+      }
+    }
   };
 
   const resendVerification = async () => {
