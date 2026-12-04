@@ -23,7 +23,9 @@ import { stateCodeFromGstin, stateName } from './states';
 
 const ROW_H = 18;
 const BODY_H = 251.6;
-const LINES_PER_PAGE = 10;
+const MAX_LINES_PER_PAGE = 10;
+/** Four lines of a 165pt column at 8pt Arial, the width the sample gives the goods. */
+const NAME_CHARS = 36;
 
 const COLUMNS = [22.6, 165, 44.1, 40.2, 36.3, 64.3, 52.3, 64.3, 69.4];
 const COLGROUP = `<colgroup>${COLUMNS.map((width) => `<col style="width:${width}pt" />`).join('')}</colgroup>`;
@@ -164,6 +166,17 @@ function partyBlock(
   </div>`;
 }
 
+/**
+ * The height one line takes on the ruled body. A plain line is the sample's 18pt row;
+ * a description adds its own 8.5pt line. Both text columns are clamped in CSS to the
+ * line counts counted here, so the totals never drift off their sample baselines.
+ */
+function lineHeight(line: VoucherLine): number {
+  const nameLines = Math.min(2, Math.max(1, Math.ceil(text(line.ledgerName).length / NAME_CHARS)));
+  const descLines = text(line.description) ? 1 : 0;
+  return Math.max(ROW_H, 7 + 9 * nameLines + 8.5 * descLines + 0.36);
+}
+
 function itemRow(line: VoucherLine, index: number): string {
   const quantity =
     line.quantity !== undefined && line.quantity !== null && Number(line.quantity) !== 0
@@ -177,9 +190,9 @@ function itemRow(line: VoucherLine, index: number): string {
   const gross = (Number(line.rate) || 0) * qty;
   const discountLabel = discount > 0 && gross > 0 ? percent((discount / gross) * 100) : '0.00 %';
   const price = qty > 0 ? money((Number(line.taxable) || 0) / qty) : '--';
-  return `<tr class="line">
+  return `<tr class="line" style="height:${lineHeight(line).toFixed(2)}pt">
     <td class="c-sn">${index}.</td>
-    <td class="c-desc">${escapeHtml(line.ledgerName)}${line.description ? `<div class="desc">${escapeHtml(line.description)}</div>` : ''}</td>
+    <td class="c-desc"><div class="name">${escapeHtml(line.ledgerName)}</div>${line.description ? `<div class="desc">${escapeHtml(line.description)}</div>` : ''}</td>
     <td class="c-hsn">${escapeHtml(text(line.hsn))}</td>
     <td class="c-qty">${escapeHtml(quantity)}</td>
     <td class="c-unit">${escapeHtml(unit)}</td>
@@ -192,7 +205,8 @@ function itemRow(line: VoucherLine, index: number): string {
 
 function itemsTable(chunk: VoucherLine[], startIndex: number): string {
   const rows = chunk.map((line, index) => itemRow(line, startIndex + index + 1)).join('');
-  const filler = Math.max(0, BODY_H - chunk.length * ROW_H);
+  const used = chunk.reduce((sum, line) => sum + lineHeight(line), 0);
+  const filler = Math.max(0, BODY_H - used);
   const fillerRow = `<tr class="filler"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td style="height:${filler.toFixed(1)}pt"></td></tr>`;
   return `<table class="items">
     ${COLGROUP}
@@ -377,7 +391,8 @@ const CSS = `
   .items .c-disc { padding-left: 3.4pt; }
   .items .c-price { text-align: right; padding-right: 2.4pt; }
   .items .c-amount { text-align: right; padding-right: 7.1pt; }
-  .items .desc { font-size: 7pt; line-height: 8.5pt; }
+  .items .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .items .desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 7pt; line-height: 8.5pt; }
 
   .totalswrap { height: 68.5pt; }
   .totals { width: 100%; height: 100%; table-layout: fixed; }
@@ -437,20 +452,32 @@ export function letterInvoiceHtml(
   const heading =
     invoiceHeading(settings, voucher.type, Boolean(settings.companyGstin)) || 'TAX INVOICE';
 
-  const chunks: VoucherLine[][] = [];
-  for (let index = 0; index < Math.max(1, lines.length); index += LINES_PER_PAGE) {
-    chunks.push(lines.slice(index, index + LINES_PER_PAGE));
-  }
+  const chunks: { lines: VoucherLine[]; start: number }[] = [];
+  let chunk: VoucherLine[] = [];
+  let start = 0;
+  let used = 0;
+  lines.forEach((line, index) => {
+    const height = lineHeight(line);
+    if (chunk.length && (chunk.length >= MAX_LINES_PER_PAGE || used + height > BODY_H + 0.01)) {
+      chunks.push({ lines: chunk, start });
+      chunk = [];
+      start = index;
+      used = 0;
+    }
+    chunk.push(line);
+    used += height;
+  });
+  chunks.push({ lines: chunk, start });
   const pageCount = chunks.length;
 
   const pages = chunks.map((chunk, pageIndex) => {
     const last = pageIndex === pageCount - 1;
-    const pageTaxable = round2(chunk.reduce((sum, line) => sum + (Number(line.taxable) || 0), 0));
+    const pageTaxable = round2(chunk.lines.reduce((sum, line) => sum + (Number(line.taxable) || 0), 0));
     const body = `
       ${letterhead(settings, heading)}
       ${metaBlock(voucher, extras, client)}
       ${partyBlock(voucher, extras)}
-      ${itemsTable(chunk, pageIndex * LINES_PER_PAGE)}
+      ${itemsTable(chunk.lines, chunk.start)}
       ${totalsBlock(voucher, buckets, pageIndex + 1, pageCount, pageTaxable)}
       ${
         last
