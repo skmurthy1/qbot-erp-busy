@@ -1,23 +1,30 @@
 # Oracle staging deployment runbook
 
 Staging for the merged permission build runs **beside** the live site on the Oracle
-host, in its own root, port and pm2 process. The live site is not part of this deploy.
+host, in its own root, port and pm2 process. The live site, its pm2 process and every
+Coolify container stay untouched.
 
 | | Live (do not touch) | Staging (this runbook) |
 |---|---|---|
-| Host | `129.225.90.149` | same host |
+| Host | `129.225.90.149` (`nexora-books-1`) | same host |
 | Domain | `nexorasoftwares.space`, `www.` | `staging.nexorasoftwares.space` |
 | Root | `/root/nexora-busy` | `/srv/nexora-staging` |
 | pm2 app | `nexora-busy` | `nexora-busy-staging` |
-| Node listener | `172.17.0.1:3301` | `172.17.0.1:3302` |
-| Edge | Docker Caddy, live block | extra block from `deploy/Caddyfile.staging` |
+| Node listener | `0.0.0.0:3301` | `0.0.0.0:3302` |
+| Edge | Coolify Traefik v3.8, `five-apps.yaml` | new `nexora-staging.yaml` |
+| Firewall | 3301 allowed from `10.0.0.0/8` | 3302 allowed from `10.0.0.0/8` |
 
-Nothing in this runbook changes DNS, the live root, the live pm2 process or the live
-Caddy block. Do not run a staging command without the overrides below.
+The edge is **Traefik, not Caddy**. Coolify's `coolify-proxy` container publishes 80/443
+and reads dynamic configuration from `/data/coolify/proxy/dynamic/`. Its file provider
+watches that directory, so adding or removing a YAML file needs no proxy restart.
+`host.docker.internal` resolves to the docker0 gateway `10.0.1.1`, and Traefik's egress
+address is on `10.0.0.0/8`.
+
+DNS for the staging name is managed at Hostinger. Do not add a wildcard or move the apex.
 
 ---
 
-## 0. Current prerequisites (both were still missing at the last attempt)
+## 0. Prerequisites
 
 1. **DNS**: `staging.nexorasoftwares.space.` must answer with `129.225.90.149`:
 
@@ -26,119 +33,160 @@ Caddy block. Do not run a staging command without the overrides below.
    # expected: 129.225.90.149
    ```
 
-   Add the A record only when the host is ready. Caddy obtains the certificate
-   automatically once the name resolves and ports 80/443 reach the host. Do not add a
-   wildcard or move the apex.
+   If the name does not resolve, the deploy and on-host checks still work; TLS and the
+   public URL stay pending until the A record exists. Do not loop on this.
 
-2. **SSH**: an authorized key for the account that can run `pm2` and `docker`. Verify
-   without prompting:
+2. **SSH**: verify root login and the pinned host key without prompting:
 
    ```bash
    export SSH_TARGET=root@129.225.90.149
    export SSH_KEY=$HOME/.ssh/nexora_deploy
-   ssh -o BatchMode=yes -o ConnectTimeout=10 -i "$SSH_KEY" "$SSH_TARGET" 'id -u && node -v && pm2 -v'
+   ssh -o BatchMode=yes -o ConnectTimeout=10 -i "$SSH_KEY" \
+     -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no \
+     "$SSH_TARGET" 'hostname; id -un; node -v; pm2 -v'
+   # fingerprint must be SHA256:YwFajcl/KnDM6IDyIBv+pndxcRSd+iktwYoXFLqi/qE
+   ssh-keygen -F 129.225.90.149 | ssh-keygen -lf -
    ```
 
-   If this fails, install the public half of `$SSH_KEY` in
-   `/root/.ssh/authorized_keys` from the provider console. Do not change host keys or
-   disable verification. The earlier attempts were rejected for every candidate user;
-   that is a key problem, not a DNS or config problem.
+   For real work use `StrictHostKeyChecking=yes` after the fingerprint is verified.
+   Never disable host-key verification permanently or replace the host keys.
+
+3. **Do not enable `nftables.service`**. `/etc/nftables.conf` starts with
+   `flush ruleset` and is not the live ruleset. The live INPUT filter is iptables-nft
+   (`table ip filter`) and Docker owns the NAT/forward tables. Persistence is
+   `netfilter-persistent` (`/etc/iptables/rules.v4`), which is enabled and active.
 
 ---
 
-## 1. One-time host setup
+## 1. Back up the firewall and the edge configuration
 
-Only after SSH works. This creates staging's own directories and does not touch live:
+Do this before any change. The backup directory is mode `700` and outside the release
+tree:
 
 ```bash
 ssh -i "$SSH_KEY" "$SSH_TARGET" '
-  install -d -m 0755 /srv/nexora-staging/releases /srv/nexora-staging/logs &&
-  install -d -m 0750 /srv/nexora-staging/data /srv/nexora-staging/backups &&
-  install -m 0600 /dev/null /srv/nexora-staging/env.secrets &&
-  ls -ld /srv/nexora-staging /srv/nexora-staging/releases /srv/nexora-staging/data
+  set -euo pipefail
+  STAMP=$(date -u +%Y%m%d-%H%M%S)
+  B=/root/nexora-staging-backups/$STAMP
+  install -d -m 0700 "$B"
+  iptables-save > "$B/iptables-save.v4"
+  ip6tables-save > "$B/ip6tables-save.v6"
+  nft list ruleset > "$B/nft-ruleset.txt"
+  cp -a /etc/iptables/rules.v4 "$B/rules.v4"
+  cp -a /etc/iptables/rules.v6 "$B/rules.v6"
+  tar -C /data/coolify/proxy -czf "$B/coolify-proxy-dynamic.tar.gz" dynamic
+  sha256sum "$B"/* > "$B/SHA256SUMS"
+  echo "$B"
+  ls -la "$B"
 '
 ```
 
-Fill `/srv/nexora-staging/env.secrets` with **staging only** values (mode 600):
+Record the printed path; the rollback section restores from it. Also record the live
+release and health before touching anything:
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  readlink -f /root/nexora-busy/current
+  pm2 describe nexora-busy | sed -n "1,10p"
+  curl -fsS http://127.0.0.1:3301/api/health; echo
+'
+curl -fsS https://nexorasoftwares.space/api/health; echo
+```
+
+Everything the live site returns here must be identical after the staging work.
+
+---
+
+## 2. Allow 3302 from the proxy network
+
+The existing rule is:
+
+```text
+-A INPUT -s 10.0.0.0/8 -p tcp -m multiport --dports 3000,3100,3200,3300,3301 \
+  -m comment --comment "migrated apps via proxy" -j ACCEPT
+```
+
+Add `3302` to that same rule in place, so ordering and every other rule stay unchanged.
+Resolve the line number instead of assuming it:
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  set -euo pipefail
+  N=$(iptables -L INPUT --line-numbers -n | awk "/migrated apps via proxy/{print \$1; exit}")
+  echo "rule: $N"
+  iptables -R INPUT "$N" -s 10.0.0.0/8 -p tcp \
+    -m multiport --dports 3000,3100,3200,3300,3301,3302 \
+    -m comment --comment "migrated apps via proxy" -j ACCEPT
+  iptables -L INPUT --line-numbers -n | sed -n "1,15p"
+  netfilter-persistent save
+  grep -n "migrated apps via proxy" /etc/iptables/rules.v4
+  systemctl is-enabled netfilter-persistent
+'
+```
+
+Expected: one rule now ends `3301,3302`, `/etc/iptables/rules.v4` contains it, and the
+service is `enabled`. This adds an allow rule only; `22`, `80`, `443`, the Docker tables
+and the final reject are not edited. Do **not** run `nft -f /etc/nftables.conf` or
+`iptables-restore` here.
+
+Prove the rule parses on boot without applying it:
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" 'iptables-restore --test < /etc/iptables/rules.v4 && echo rules-ok'
+```
+
+---
+
+## 3. Create the staging root and env
+
+Staging gets its own directories, database and env file. Nothing is copied from live.
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  install -d -m 0755 /srv/nexora-staging/releases /srv/nexora-staging/logs
+  install -d -m 0750 /srv/nexora-staging/data /srv/nexora-staging/backups
+  install -m 0600 /dev/null /srv/nexora-staging/env.secrets
+  ls -ld /srv/nexora-staging /srv/nexora-staging/{releases,data,logs,backups}
+'
+```
+
+Write staging-only settings to `/srv/nexora-staging/env.secrets` (mode `600`). Use the
+staging SMTP identity if one exists; never copy live's mail password or live's
+`env.secrets`:
 
 ```bash
 ssh -i "$SSH_KEY" "$SSH_TARGET" 'cat > /srv/nexora-staging/env.secrets' <<'EOF'
-NEXORA_SMTP_USER=
-NEXORA_SMTP_PASS=
 REQUIRE_EMAIL_VERIFICATION=0
 TRUST_PROXY=1
+PERMISSIONS_ENFORCE=0
+PERMISSIONS_SHADOW=1
+NEXORA_SMTP_USER=
+NEXORA_SMTP_PASS=
 EOF
+ssh -i "$SSH_KEY" "$SSH_TARGET" 'chmod 600 /srv/nexora-staging/env.secrets; ls -l /srv/nexora-staging/env.secrets'
 ```
 
-`deploy/ecosystem.staging.config.cjs` pins `PORT=3302`, `HOST=172.17.0.1`,
-`DB_PATH=/srv/nexora-staging/data/nexora-books.db`,
-`PUBLIC_DIR=/srv/nexora-staging/current/dist`, the staging origin and `DEMO_MODE=0`
-after reading that file. Copying live's `env.secrets` here therefore cannot redirect
-staging at live's port or database; SMTP, verification and proxy settings still pass
-through.
+`deploy/ecosystem.staging.config.cjs` reads that file first and then pins staging's own
+values after it:
 
-Confirm the host still has live running, and note its release so you can prove it did
-not move:
+| Setting | Value |
+|---|---|
+| `HOST` | `0.0.0.0` |
+| `PORT` | `3302` |
+| `DB_PATH` | `/srv/nexora-staging/data/nexora-books.db` |
+| `PUBLIC_DIR` | `/srv/nexora-staging/current/dist` |
+| `APP_ORIGINS` | `https://staging.nexorasoftwares.space` |
+| `DEMO_MODE` | `0` |
+| `PERMISSIONS_ENFORCE` | `0` (default; enforcement off) |
 
-```bash
-ssh -i "$SSH_KEY" "$SSH_TARGET" '
-  pm2 describe nexora-busy | sed -n "1,8p";
-  readlink -f /root/nexora-busy/current;
-  curl -fsS http://172.17.0.1:3301/api/health; echo
-'
-```
+A copied live `PORT`, `DB_PATH` or `PUBLIC_DIR` therefore cannot redirect staging at
+live's listener or books.
 
 ---
 
-## 2. Add the staging site to the edge
+## 4. Ship staging
 
-Caddy runs in Docker; the container's Caddyfile is the source of truth. Never replace
-the live `nexorasoftwares.space` block.
-
-```bash
-# Find the container and capture the current file.
-ssh -i "$SSH_KEY" "$SSH_TARGET" 'docker ps --format "{{.Names}}\t{{.Image}}" | grep -i caddy'
-export CADDY=<caddy-container-name>
-ssh -i "$SSH_KEY" "$SSH_TARGET" "docker exec $CADDY cat /etc/caddy/Caddyfile" > Caddyfile.live
-
-# Live block + staging block, then validate before installing anything.
-cat Caddyfile.live deploy/Caddyfile.staging > Caddyfile.next
-scp -i "$SSH_KEY" Caddyfile.next "$SSH_TARGET:/tmp/Caddyfile.next"
-ssh -i "$SSH_KEY" "$SSH_TARGET" "
-  docker cp /tmp/Caddyfile.next $CADDY:/tmp/Caddyfile.next &&
-  docker exec $CADDY caddy validate --config /tmp/Caddyfile.next --adapter caddyfile &&
-  docker exec $CADDY cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-\$(date -u +%Y%m%d-%H%M%S) &&
-  docker cp /tmp/Caddyfile.next $CADDY:/etc/caddy/Caddyfile &&
-  docker exec -w /etc/caddy $CADDY caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
-"
-```
-
-The staging block proxies everything to `172.17.0.1:3302` (the Node process serves the
-SPA and `/api`). It carries `request_body { max_size 3MB }`: the app answers
-`413 payload too large` at its own 2 MiB cap, and the edge refuses anything larger
-before it reaches Node, so an oversized body is never a proxy `502`. The repository's
-live template (`deploy/Caddyfile`) carries the same policy for the next live release;
-the block running in the container today is not edited by this runbook.
-
-The same syntax was validated locally with Caddy 2.8.4:
-
-```bash
-caddy validate --config deploy/Caddyfile --adapter caddyfile
-caddy validate --config deploy/Caddyfile.staging --adapter caddyfile
-# both: Valid configuration
-```
-
-`request_body` needs Caddy 2.7 or newer. If the container's `caddy validate` rejects it,
-stop: update the Caddy image as a separate change rather than dropping the body guard.
-
-Until DNS exists, `curl https://staging.…` will fail at name resolution; the deploy and
-on-host health checks below still work.
-
----
-
-## 3. Ship staging
-
-From the repository root, with the build merged on `main`:
+Run from the repository root on the build commit merged to `main`:
 
 ```bash
 export SSH_TARGET=root@129.225.90.149
@@ -146,15 +194,14 @@ export SSH_KEY=$HOME/.ssh/nexora_deploy
 
 SSH_TARGET="$SSH_TARGET" SSH_KEY="$SSH_KEY" \
 APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
-ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=172.17.0.1 \
-HEALTH_URL=https://staging.nexorasoftwares.space/api/health \
+ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=127.0.0.1 \
   ./deploy/ship-busy.sh
 ```
 
-The script now refuses a staging ecosystem combined with the live
-`APP_ROOT`/`PORT`/`PM2_APP`, before it builds or opens SSH. Expected output, in order:
+The script refuses a staging ecosystem combined with the live
+`APP_ROOT`/`PORT`/`PM2_APP` before it builds or opens SSH. Expected output, in order:
 
-```
+```text
 == build ==
 == collect ==
 == upload ==
@@ -162,134 +209,243 @@ The script now refuses a staging ecosystem combined with the live
 health: ok (/api/health)
 schema: ok (users, password_resets, email_verifications)
 released <UTC-stamp>
-external health: ok (https://staging.nexorasoftwares.space/api/health)
 ```
 
 A failed health or schema gate restores the previous release and exits non-zero. The
-external line only appears once DNS and the certificate are working; if it fails after
-the on-host gate passed, the app is up and only the edge/DNS needs attention.
+database lives outside `releases/` and is copied to `/srv/nexora-staging/backups/`
+before the symlink flips. Do not run two releases at once.
 
 ---
 
-## 4. Verify the release
+## 5. Add the Traefik router
 
-### 4.1 Symlink and process
+Install the repository file as a **new** dynamic config. Do not edit `five-apps.yaml`
+or any Coolify-generated file.
 
 ```bash
+scp -i "$SSH_KEY" deploy/traefik/nexora-staging.yaml \
+  "$SSH_TARGET:/tmp/nexora-staging.yaml"
 ssh -i "$SSH_KEY" "$SSH_TARGET" '
-  echo "current: $(readlink -f /srv/nexora-staging/current)";
-  ls -1dt /srv/nexora-staging/releases/* | head -3;
-  pm2 describe nexora-busy-staging | sed -n "1,14p";
-  curl -fsS http://172.17.0.1:3302/api/health; echo;
-  ls -l /srv/nexora-staging/backups | tail -2
+  set -euo pipefail
+  install -m 0644 /tmp/nexora-staging.yaml \
+    /data/coolify/proxy/dynamic/nexora-staging.yaml
+  docker logs --tail 120 coolify-proxy 2>&1 | grep -Ei "nexora-staging|error" || true
 '
 ```
 
-`current` must point at the release whose stamp was printed by the deploy; pm2 must show
-`nexora-busy-staging` online on port 3302 (not `nexora-busy`, not 3301).
+The file routes:
 
-### 4.2 Build hashes
+| Router | Entry point | Rule | Service |
+|---|---|---|---|
+| `nexora-staging-http` | `http` | `Host(staging.nexorasoftwares.space)` | redirect to HTTPS |
+| `nexora-staging-https` | `https` | same host | `http://host.docker.internal:3302` |
 
-Compare the local build (rebuilt by the ship script) with the release and the served
-bytes. All three lines of each pair must be identical.
+TLS uses the existing `letsencrypt` certificate resolver, so no new ACME account or
+resolver is created. The live `five-apps.yaml` uses the same resolver.
+
+Confirm the router is loaded and the live router still serves:
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  echo "--- router (HTTP should be a redirect, not 404) ---"
+  curl -sS -o /dev/null -w "%{http_code} %{redirect_url}\n" \
+    -H "Host: staging.nexorasoftwares.space" http://127.0.0.1/
+  echo "--- live ---"
+  curl -fsS https://nexorasoftwares.space/api/health; echo
+'
+```
+
+A `301` to `https://staging.nexorasoftwares.space/` proves Traefik parsed the file and
+matched the host. A `404` or a connection error means the file was not loaded; read the
+proxy log and remove the file before retrying. The live health must be unchanged.
+
+If the proxy log contains a YAML parse error, rollback the edge immediately by deleting
+`/data/coolify/proxy/dynamic/nexora-staging.yaml`; the file provider picks the removal
+up without a restart.
+
+---
+
+## 6. Verify the release on the host
+
+### 6.1 Symlink, process and listener
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  echo "current: $(readlink -f /srv/nexora-staging/current)"
+  ls -1dt /srv/nexora-staging/releases/* | head -3
+  pm2 describe nexora-busy-staging | sed -n "1,14p"
+  ss -lntp | grep -E ":3301|:3302"
+  curl -fsS http://127.0.0.1:3302/api/health; echo
+'
+```
+
+`current` must point at the release printed by the ship script; pm2 must show
+`nexora-busy-staging` online; 3302 must be owned by the staging Node process and 3301 by
+live. There must be no bind error and no second process on either port.
+
+### 6.2 Build hashes
+
+The ship script rebuilds from the repository, so compare the local build, the release
+and the bytes served through the edge. All lines of each pair must match.
 
 ```bash
 sha256sum dist/index.html
 ssh -i "$SSH_KEY" "$SSH_TARGET" 'sha256sum /srv/nexora-staging/current/dist/index.html'
-curl -fsS https://staging.nexorasoftwares.space/index.html | sha256sum
 
 ASSET=$(grep -o '/assets/[^"]*\.js' dist/index.html | head -1)
 sha256sum "dist$ASSET"
 ssh -i "$SSH_KEY" "$SSH_TARGET" "sha256sum /srv/nexora-staging/current/dist$ASSET"
-curl -fsS "https://staging.nexorasoftwares.space$ASSET" | sha256sum
 ```
 
-The hashed asset should also be cached immutably:
+The build must come from the same commit as merged `main`; record `git rev-parse HEAD`
+and `git log -1 --format=%cI` with the hashes.
+
+### 6.3 The proxy can reach the app
+
+The firewall and bind must work from the proxy network, not only from loopback:
 
 ```bash
-curl -fsSI "https://staging.nexorasoftwares.space$ASSET" | grep -iE '^(HTTP|cache-control|etag)'
-# HTTP/… 200, cache-control: public, max-age=31536000, immutable
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  docker exec coolify-proxy getent hosts host.docker.internal
+  docker exec coolify-proxy wget -qO- http://host.docker.internal:3302/api/health || \
+    docker exec coolify-proxy sh -c "exec 3<>/dev/tcp/host.docker.internal/3302 && head -c 200 <&3"
+'
 ```
 
-### 4.3 HTTPS and headers
+Expected `{"ok":true,...}`. If this fails while loopback works, the bind or firewall rule
+is wrong; do not add a broader public allow rule.
+
+### 6.4 TLS and public URL
+
+Check DNS once. If it does not resolve, stop here and report TLS pending.
 
 ```bash
-curl -fsSI https://staging.nexorasoftwares.space/ | grep -iE '^(HTTP|strict-transport|x-content-type|x-frame|referrer-policy)'
-curl -fsS  https://staging.nexorasoftwares.space/api/health; echo
-echo | openssl s_client -connect staging.nexorasoftwares.space:443 -servername staging.nexorasoftwares.space 2>/dev/null \
+getent ahostsv4 staging.nexorasoftwares.space
+dig +short staging.nexorasoftwares.space A
+```
+
+When it resolves, wait for the certificate and verify:
+
+```bash
+curl -fsSI https://staging.nexorasoftwares.space/ \
+  | grep -iE '^(HTTP|strict-transport|x-content-type|x-frame|referrer-policy)'
+curl -fsS https://staging.nexorasoftwares.space/api/health; echo
+echo | openssl s_client -connect staging.nexorasoftwares.space:443 \
+  -servername staging.nexorasoftwares.space 2>/dev/null \
   | openssl x509 -noout -subject -issuer -dates
 ```
 
-Expect `200`, HSTS, `nosniff`, `SAMEORIGIN`, `Referrer-Policy: no-referrer` on `/api`,
-`{"ok":true,…}` from health, and a valid certificate for the staging name. `www` on the
-apex is unaffected; do not test it as staging.
+Do not add a temporary certificate, disable TLS verification, or create a second ACME
+resolver to force this through. If issuance fails, report the Traefik log line and leave
+TLS pending.
 
-### 4.4 The 17-flow staging suite
+### 6.5 Staging suite and shadow sample
 
-The staging suite signs up its own account, then exercises auth, masters, voucher, print,
-company switch, backup/restore, audit screens, persistence, reports, money vouchers,
-inventory and POS/orders — 13 spec files, 17 tests.
+Only when HTTPS works:
 
 ```bash
 STAGING_URL=https://staging.nexorasoftwares.space \
   npx playwright test --config playwright.staging.config.ts
 ```
 
-Expected: `17 passed`. The run writes `e2e-staging/.account.json` and
-`e2e-staging/.session.json`; both are gitignored and should be deleted when the run is
-finished. If you run only a subset, run `01-auth.spec.ts` first (or keep the existing
-account files), because the other specs read the account at module load.
-
-### 4.5 Live is untouched
-
-Run this after the suite and compare with the values from §1:
+Expected `17 passed`. Then collect the shadow-mode evidence (enforcement remains off):
 
 ```bash
 ssh -i "$SSH_KEY" "$SSH_TARGET" '
-  readlink -f /root/nexora-busy/current;
-  pm2 describe nexora-busy | grep -E "status|exec cwd|script path";
-  curl -fsS http://172.17.0.1:3301/api/health; echo
+  pm2 logs nexora-busy-staging --lines 200 --nostream | grep "\[permissions\]" | tail -20
+  sqlite3 /srv/nexora-staging/data/nexora-books.db \
+    "select at, operator_id, action, required_json, would_deny from permission_decisions order by at desc limit 5;"
+'
+```
+
+Delete `e2e-staging/.account.json` and `e2e-staging/.session.json` after the run; both
+are gitignored.
+
+---
+
+## 7. Prove live is untouched
+
+Compare with the values captured in §1 and the pre-deploy health snapshot:
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  readlink -f /root/nexora-busy/current
+  pm2 describe nexora-busy | grep -E "status|exec cwd|script path"
+  curl -fsS http://127.0.0.1:3301/api/health; echo
+  docker ps --format "{{.Names}} {{.Status}}" | sort
 '
 curl -fsS https://nexorasoftwares.space/api/health; echo
 ```
 
-The live release stamp, process and health must be exactly what they were before the
-staging deploy. Do not reload the whole Caddy container if `caddy reload` is enough; a
-container restart also interrupts live connections.
+The live release stamp, pm2 status, container set and health JSON must be identical to
+the pre-deploy values. The staging deploy does not restart the proxy and does not touch
+`/root/nexora-busy`.
 
 ---
 
-## 5. Rollback
+## 8. Rollback
 
-Automatic: the health/schema gate restores the previous release and restarts pm2.
-
-Manual, staging only:
+### 8.1 Staging app only
 
 ```bash
 ssh -i "$SSH_KEY" "$SSH_TARGET" '
   set -e
-  readlink -f /srv/nexora-staging/current
-  ls -1dt /srv/nexora-staging/releases/* | head -5
-  ln -sfn /srv/nexora-staging/releases/<previous-stamp> /srv/nexora-staging/current
-  pm2 startOrRestart /srv/nexora-staging/ecosystem.config.cjs --update-env
-  sleep 2
-  curl -fsS http://172.17.0.1:3302/api/health
+  pm2 delete nexora-busy-staging
+  rm -f /srv/nexora-staging/ecosystem.config.cjs
+  ss -lntp | grep ":3302" || true
 '
 ```
 
-The database is outside the release and is copied to
-`/srv/nexora-staging/backups/` before every flip, so a code rollback keeps the current
-books. Schema changes are additive; older code ignores the new columns. Restore a
-database backup only if the bad release wrote data the older code cannot read, and stop
-pm2 first (see `docs/DEPLOY.md` §7).
+This stops staging and frees 3302. Live is independent and stays up. Keep or delete
+`/srv/nexora-staging/{releases,data,backups}` deliberately; the database is not part of a
+release. To roll back code but keep staging running, point `current` at the previous
+release and `pm2 startOrRestart /srv/nexora-staging/ecosystem.config.cjs --update-env`.
 
-Edge rollback: restore the Docker Caddyfile backup written in §2 and reload:
+### 8.2 Edge
+
+Remove only the new dynamic file. Traefik reloads the file provider; do not restart the
+proxy container.
 
 ```bash
-ssh -i "$SSH_KEY" "$SSH_TARGET" "
-  docker cp $CADDY:/etc/caddy/Caddyfile.bak-<stamp> $CADDY:/etc/caddy/Caddyfile &&
-  docker exec -w /etc/caddy $CADDY caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
-"
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  rm -f /data/coolify/proxy/dynamic/nexora-staging.yaml
+  docker logs --tail 60 coolify-proxy 2>&1 | grep -Ei "nexora-staging|error" || true
+  curl -fsS https://nexorasoftwares.space/api/health; echo
+'
 ```
 
-This removes the staging site block only; the live block was never edited.
+`five-apps.yaml` and the Coolify-generated files were never edited, so the live router
+is unchanged.
+
+### 8.3 Firewall
+
+Restore the exact pre-change ruleset from the backup taken in §1, then persist it:
+
+```bash
+ssh -i "$SSH_KEY" "$SSH_TARGET" '
+  set -euo pipefail
+  B=/root/nexora-staging-backups/<UTC-stamp>
+  iptables-restore < "$B/iptables-save.v4"
+  ip6tables-restore < "$B/ip6tables-save.v6"
+  netfilter-persistent save
+  iptables -L INPUT --line-numbers -n | sed -n "1,12p"
+  curl -fsS http://127.0.0.1:3301/api/health; echo
+'
+```
+
+Verify 3302 is gone from the allow rule and 22/80/443 plus the final reject are exactly
+as before. Restoring the full saved ruleset also restores Docker's tables to their
+pre-change state; do not run a partial hand edit instead.
+
+---
+
+## 9. Deviations and limits
+
+- DNS may still be absent. In that case the app, firewall and Traefik router can be
+  verified locally, but HTTPS, the certificate and the public 17-flow suite remain
+  pending. Report that rather than adding DNS or a temporary certificate.
+- The staging database starts empty. The 17-flow suite creates its own account; do not
+  copy the live database.
+- `nftables.service` stays disabled. Do not "fix" persistence by enabling it: its config
+  flushes the ruleset and would drop Docker's tables.
+- `PERMISSIONS_ENFORCE` stays `0`. Shadow decisions are logged, not enforced.

@@ -111,21 +111,15 @@ when running the guard.
 
 ---
 
-## 3. Capture and validate the live Caddyfile
+## 3. Capture and validate the edge config
 
-`deploy/Caddyfile` is the template the bootstrap installs on the new host. On the Oracle
-host Caddy runs in Docker, so the file inside the container is the source of truth there
-— capture it before changing anything:
-
-```bash
-export SSH_TARGET=root@129.225.90.149   # current example; verify DNS first
-ssh "$SSH_TARGET" 'docker ps --format "{{.Names}}\t{{.Image}}"' | grep -i caddy
-ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile' > Caddyfile.live
-```
-
-The template keeps the `www` → apex 301, immutable `/assets/*` caching, SPA fallback,
-`/healthz` and `/api/*` proxy. The API block sets `Referrer-Policy: no-referrer` with
-Caddy's `defer` directive so the site-wide header cannot overwrite it:
+`deploy/Caddyfile` is the template the bootstrap installs on a replacement host. The
+Oracle host does **not** run Caddy: Coolify's Traefik v3.8 container owns 80/443 and
+reads dynamic files from `/data/coolify/proxy/dynamic/`. Never edit the live
+`five-apps.yaml`; staging is a separate new file. The template keeps the `www` → apex
+301, immutable `/assets/*` caching, SPA fallback, `/healthz` and `/api/*` proxy. The API
+block sets `Referrer-Policy: no-referrer` with Caddy's `defer` directive so the
+site-wide header cannot overwrite it:
 
 ```caddyfile
 handle @api {
@@ -145,18 +139,20 @@ caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 ```
 
-For the Oracle Docker edge, add `deploy/Caddyfile.staging` as a second site block; the
-live `nexorasoftwares.space` block stays as it is. Validate inside the running container
-before reloading:
+For the Oracle Traefik edge, install the new staging file and confirm the provider
+accepted it. Traefik watches the directory, so no restart is needed:
 
 ```bash
-scp deploy/Caddyfile "$SSH_TARGET:/tmp/Caddyfile.next"
+scp deploy/traefik/nexora-staging.yaml \
+  "$SSH_TARGET:/data/coolify/proxy/dynamic/nexora-staging.yaml"
 ssh "$SSH_TARGET" \
-  'docker cp /tmp/Caddyfile.next <caddy-container>:/tmp/Caddyfile.next && \
-   docker exec <caddy-container> caddy validate --config /tmp/Caddyfile.next --adapter caddyfile'
+  'docker logs --tail 80 coolify-proxy 2>&1 | grep -Ei "nexora-staging|error"'
+curl -fsS https://nexorasoftwares.space/api/health
 ```
 
-A validation failure means stop; restore `Caddyfile.bak-*` and reload again.
+If Traefik logs a parse error, delete `nexora-staging.yaml`; the live router was never
+edited. See [`deploy-oracle-staging.md`](deploy-oracle-staging.md) for the full safety,
+firewall and rollback sequence.
 
 ---
 
@@ -168,7 +164,7 @@ Staging on the Oracle host (separate root, port and pm2 process; live keeps
 ```bash
 SSH_TARGET=root@129.225.90.149 \
 APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
-ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=172.17.0.1 \
+ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=127.0.0.1 \
   ./deploy/ship-busy.sh
 ```
 
@@ -201,7 +197,7 @@ URL after the on-host gate passes:
 ```bash
 SSH_TARGET=root@129.225.90.149 \
 APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
-HEALTH_HOST=172.17.0.1 \
+HEALTH_HOST=127.0.0.1 \
 HEALTH_URL=https://staging.nexorasoftwares.space/api/health \
   ./deploy/ship-busy.sh
 ```
@@ -229,7 +225,7 @@ ssh root@129.225.90.149 'readlink -f /srv/nexora-staging/current; ls -1d /srv/ne
 ssh root@129.225.90.149 \
   'ln -sfn /srv/nexora-staging/releases/<previous-stamp> /srv/nexora-staging/current && \
    pm2 startOrRestart /srv/nexora-staging/ecosystem.config.cjs --update-env && \
-   curl -fsS http://172.17.0.1:3302/api/health'
+   curl -fsS http://127.0.0.1:3302/api/health'
 ```
 
 The database is not part of a release, so a code rollback keeps the current books. A
@@ -297,7 +293,7 @@ ssh root@129.225.90.149 \
    rm -f data/nexora-books.db-wal data/nexora-books.db-shm; \
    pm2 start nexora-busy-staging; \
    sleep 2; \
-   curl -fsS http://172.17.0.1:3302/api/health'
+   curl -fsS http://127.0.0.1:3302/api/health'
 ```
 
 `-wal`/`-shm` removal is only safe while pm2 is stopped and after the safety copy. Never
@@ -317,10 +313,10 @@ BASE_URL=http://127.0.0.1:3302 ./scripts/smoke.sh   # on-host, or through an SSH
 
 It hits `/`, `/robots.txt`, `/sitemap.xml` and `/api/health`, checks the expected body
 markers, reports each failing check and exits non-zero if any fail. Run it after every
-deploy and after any Caddy change. Before DNS points at the staging host, tunnel the port:
+deploy and after any edge change. Before DNS points at the staging host, tunnel the port:
 
 ```bash
-ssh -N -L 3302:172.17.0.1:3302 root@129.225.90.149 &
+ssh -N -L 3302:127.0.0.1:3302 root@129.225.90.149 &
 BASE_URL=http://127.0.0.1:3302 ./scripts/smoke.sh
 kill %1
 ```
@@ -340,21 +336,21 @@ process; live keeps `/root/nexora-busy` and port 3301.
 | Database | `/srv/nexora-staging/data/nexora-books.db` | `/root/nexora-busy/data/nexora-books.db` |
 | Env | `/srv/nexora-staging/env.secrets` | `/root/nexora-busy/env.secrets` |
 | pm2 | `nexora-busy-staging` | `nexora-busy` |
-| Listener | `172.17.0.1:3302` | `172.17.0.1:3301` |
+| Listener | `0.0.0.0:3302` | `0.0.0.0:3301` |
 | URL | `https://staging.nexorasoftwares.space` | `https://nexorasoftwares.space` |
 
 ### 9.1 DNS
 
 - [ ] Add `staging.nexorasoftwares.space A 129.225.90.149` (and remove any stale AAAA).
 - [ ] If DNS is proxied by Cloudflare, either set the record to DNS-only or confirm ports
-      80/443 reach the host so Caddy can complete the HTTP-01 challenge.
+      80/443 reach the host so Traefik can complete the HTTP-01 challenge.
 - [ ] Confirm with `dig +short staging.nexorasoftwares.space`.
 
 ### 9.2 Prepare the staging root
 
 - [ ] Create `/srv/nexora-staging/{releases,data,logs,backups}` and copy
       `deploy/env.example` to `/srv/nexora-staging/env.secrets` (mode `600`).
-- [ ] Set `PORT=3302`, `HOST=172.17.0.1`,
+- [ ] Set `PORT=3302`, `HOST=0.0.0.0`,
       `PUBLIC_DIR=/srv/nexora-staging/current/dist`,
       `DB_PATH=/srv/nexora-staging/data/nexora-books.db`,
       `APP_ORIGINS=https://staging.nexorasoftwares.space`,
@@ -365,11 +361,13 @@ process; live keeps `/root/nexora-busy` and port 3301.
 ### 9.3 First deploy
 
 - [ ] Run the staging command from section 4 and confirm `health: ok` and `schema: ok`
-      on `172.17.0.1:3302`.
-- [ ] Append the block in `deploy/Caddyfile.staging` to the live Caddyfile inside the
-      Caddy container, validate it there, then reload Caddy.
-- [ ] Confirm the live `nexorasoftwares.space` page is unchanged and its certificate
-      still validates.
+      on `127.0.0.1:3302`.
+- [ ] Allow `3302/tcp` from `10.0.0.0/8` in the host firewall and persist it; back up
+      `/etc/iptables/rules.v4` and `/data/coolify/proxy/dynamic/` first.
+- [ ] Install `deploy/traefik/nexora-staging.yaml` as a new file under
+      `/data/coolify/proxy/dynamic/`; do not edit the live `five-apps.yaml`.
+- [ ] Confirm Traefik loaded `nexora-staging-*` without errors and the live
+      `nexorasoftwares.space` page, health and certificate are unchanged.
 
 ### 9.4 Verify a staging release
 
@@ -408,7 +406,7 @@ npm run test:e2e
 DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" sudo -E ./deploy/bootstrap-host.sh
 SSH_TARGET=root@129.225.90.149 APP_ROOT=/srv/nexora-staging PORT=3302 \
   PM2_APP=nexora-busy-staging ECOSYSTEM=deploy/ecosystem.staging.config.cjs \
-  HEALTH_HOST=172.17.0.1 ./deploy/ship-busy.sh
+  HEALTH_HOST=127.0.0.1 ./deploy/ship-busy.sh
 SSH_TARGET=root@129.225.90.149 APP_ROOT=/srv/nexora-staging PORT=3302 \
   PM2_APP=nexora-busy-staging ./deploy/ship-busy.sh --status
 node deploy/check-schema.mjs /srv/nexora-staging/data/nexora-books.db
@@ -419,10 +417,10 @@ BASE_URL=https://staging.nexorasoftwares.space ./scripts/smoke.sh
 
 ## 11. Troubleshooting
 
-- **Caddy serves 502**: the Node listener is not up. `pm2 logs nexora-busy-staging
-  --lines 40` and `curl http://172.17.0.1:3302/api/health`.
-- **Caddy cannot issue a certificate**: DNS does not point at this host yet, or port 80
-  is blocked. Check `ufw status` and `dig +short <domain>`.
+- **The edge serves 502**: the Node listener is not up. `pm2 logs nexora-busy-staging
+  --lines 40` and `curl http://127.0.0.1:3302/api/health`.
+- **Traefik cannot issue a certificate**: DNS does not point at this host yet, or port 80
+  is blocked. Check the host firewall and `dig +short <domain>`.
 - **Deploy fails the schema gate**: the database was created by an older release. Start
   the app once (it applies the additive ALTERs) or run the migration section, then ship
   again.
