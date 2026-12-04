@@ -1,0 +1,31 @@
+# Traefik dynamic configuration for the Nexora Books staging instance on the
+# Oracle host. Install as /data/coolify/proxy/dynamic/nexora-staging.yaml; the
+# Coolify Traefik file provider loads it without restarting the proxy.
+#
+# The app listens on 0.0.0.0:3302 and the host firewall accepts that port only
+# from 10.0.0.0/8, which covers the docker0 gateway Traefik uses.
+http:
+  middlewares:
+    nexora-staging-redirect-https:
+      redirectScheme:
+        scheme: https
+        permanent: true
+
+  routers:
+    nexora-staging-http:
+      rule: "Host(`staging.nexorasoftwares.space`)"
+      entryPoints: ["http"]
+      middlewares: ["nexora-staging-redirect-https"]
+      service: nexora-staging-app
+    nexora-staging-https:
+      rule: "Host(`staging.nexorasoftwares.space`)"
+      entryPoints: ["https"]
+      service: nexora-staging-app
+      tls:
+        certResolver: letsencrypt
+
+  services:
+    nexora-staging-app:
+      loadBalancer:
+        servers:
+          - url: "http://host.docker.internal:3302"

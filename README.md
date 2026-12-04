@@ -173,7 +173,7 @@ Staging on Oracle:
 ```bash
 SSH_TARGET=root@129.225.90.149 \
 APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
-ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=172.17.0.1 \
+ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=127.0.0.1 \
   ./deploy/ship-busy.sh
 SSH_TARGET=root@129.225.90.149 \
 APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
@@ -201,22 +201,21 @@ never serves `index.html` for a missing asset. The bootstrap installs it at
 `/etc/caddy/Caddyfile` with `NEXORA_DOMAIN`, `NEXORA_ROOT=/srv/nexora/current` and
 `NEXORA_UPSTREAM=127.0.0.1:3301`.
 
-The Oracle host runs Caddy in Docker and serves the live site from its container
-Caddyfile, so that file is the source of truth there. Add
-[`deploy/Caddyfile.staging`](deploy/Caddyfile.staging) as an extra site block for
-`staging.nexorasoftwares.space` → `172.17.0.1:3302`; never replace the live block.
-Capture and validate inside the container before reloading:
+The Oracle host runs the Coolify Traefik proxy in Docker and serves the live site from
+its file provider under `/data/coolify/proxy/dynamic/`. Add
+[`deploy/traefik/nexora-staging.yaml`](deploy/traefik/nexora-staging.yaml) as a new file
+there; it routes `staging.nexorasoftwares.space` to `host.docker.internal:3302` and gets
+its certificate from the existing `letsencrypt` resolver. Never edit the live
+`five-apps.yaml` router. Confirm Traefik accepted the file before relying on it:
 
 ```bash
-ssh "$SSH_TARGET" 'docker ps --format "{{.Names}}" | grep -i caddy'
-ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile' > Caddyfile.live
-ssh "$SSH_TARGET" \
-  'docker cp <caddy-container>:/etc/caddy/Caddyfile /tmp/Caddyfile.next && \
-   docker exec <caddy-container> caddy validate --config /tmp/Caddyfile.next --adapter caddyfile'
+ssh "$SSH_TARGET" 'docker logs --tail 80 coolify-proxy | grep -Ei "nexora-staging|error"'
+ssh "$SSH_TARGET" 'curl -fsS https://nexorasoftwares.space/api/health'
 ```
 
-Check the live page (console, network tab, CSP) before reloading. Remove any obsolete
-server block rather than leaving a dead hostname in the edge config.
+The staging listener binds `0.0.0.0:3302`; allow it from `10.0.0.0/8` only (the docker0
+gateway Traefik uses) and persist the rule with `netfilter-persistent save`. The full
+sequence is in [`docs/deploy-oracle-staging.md`](docs/deploy-oracle-staging.md).
 
 Secrets are read from `env.secrets` under each root — `/root/nexora-busy/env.secrets` for
 live and `/srv/nexora-staging/env.secrets` for staging — by
