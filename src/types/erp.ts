@@ -1517,8 +1517,8 @@ export interface PrintTemplate {
   updatedAt?: ISODateTime;
 }
 
-/** The three sheets the print screen offers: formal GST, compact retail, classic A5. */
-export type PrintLayout = 'gst' | 'retail' | 'classic';
+/** The sheets the print screen offers: formal GST, compact retail, classic A5, BUSY letter. */
+export type PrintLayout = 'gst' | 'retail' | 'classic' | 'letter';
 
 export type InvoiceHeadingMode = 'auto' | 'sale-type' | 'custom' | 'none';
 

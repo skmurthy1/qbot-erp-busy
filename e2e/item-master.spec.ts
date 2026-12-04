@@ -123,8 +123,8 @@ test('create and alter a full item master, then let a voucher line pick it up', 
   await expect(preview.getByText(description)).toBeVisible();
   await expect(preview.getByText(/TAX INVOICE|BILL OF SUPPLY/).first()).toBeVisible();
 
-  // All three sheets render, and the choice is remembered as the workspace layout.
-  await expect(page.locator('[data-layout-option]')).toHaveCount(3);
+  // All four sheets render, and the choice is remembered as the workspace layout.
+  await expect(page.locator('[data-layout-option]')).toHaveCount(4);
   await page.locator('[data-layout-option="retail"]').click();
   await expect(page.locator('[data-layout-option="retail"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(preview.getByText(description)).toBeVisible();

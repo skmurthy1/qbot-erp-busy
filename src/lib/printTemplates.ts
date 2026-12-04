@@ -12,6 +12,7 @@ import { VOUCHER_META } from './constants';
 import { formatDate, financialYearLabel, todayLocal } from './date';
 import { uid } from './id';
 import { formatINRDecimal } from './money';
+import { stateCodeFromGstin } from './states';
 
 /**
  * P-217 — the print template engine.
@@ -227,6 +228,20 @@ export function rupeeInWords(amount: number): string {
   return `${head}${tail} Only`;
 }
 
+/**
+ * The order BUSY prints it in: Rupees first, then the paise as "and Paisa … Only".
+ * Kept beside `rupeeInWords` rather than replacing it, because the other sheets already
+ * print the earlier phrasing and a firm comparing releases should see no change there.
+ */
+export function rupeeInWordsBusy(amount: number): string {
+  const value = Math.max(0, Math.round(Math.abs(Number(amount) || 0) * 100));
+  const rupees = Math.floor(value / 100);
+  const paise = value % 100;
+  const head = rupees === 0 ? 'Rupees Zero' : `Rupees ${indianWords(rupees)}`;
+  const tail = paise ? ` and Paisa ${wordsUpToThousand(paise)}` : '';
+  return `${head}${tail} Only`;
+}
+
 /** A blank sheet a firm starts from — the layout of the printed voucher today. */
 export function newPrintTemplate(name = 'Untitled sheet'): PrintTemplate {
   return {
@@ -362,6 +377,8 @@ export interface PrintExtras {
   /** The selected party's billing and shipping addresses, when it carries them. */
   billingAddress?: string;
   shippingAddress?: string;
+  /** The party's state, for the letter sheet's Place of Supply line. */
+  partyStateCode?: string;
 }
 
 /**
@@ -401,6 +418,11 @@ export function voucherPrintExtras(
     ...base,
     billingAddress: addressOf('billing') ?? party?.address,
     shippingAddress: addressOf('shipping'),
+    partyStateCode:
+      party?.stateCode ||
+      stateCodeFromGstin(party?.gstin ?? '') ||
+      stateCodeFromGstin(voucher.partyGstin ?? '') ||
+      undefined,
   };
 }
 

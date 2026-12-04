@@ -103,6 +103,12 @@ export const PRINT_LAYOUTS: { id: PrintLayout; name: string; note: string; paper
     note: 'Quiet serif A5 sheet, no heavy rules.',
     paper: 'A5',
   },
+  {
+    id: 'letter',
+    name: 'BUSY letter tax invoice',
+    note: 'US Letter ruled sheet with the original bill/ship block, GST split, tax summary and terms.',
+    paper: 'Letter',
+  },
 ];
 
 export const MAX_LOGO_BYTES = 150 * 1024;
@@ -138,7 +144,7 @@ export function defaultInvoicePrintSettings(): InvoicePrintSettings {
   };
 }
 
-const LAYOUTS: PrintLayout[] = ['gst', 'retail', 'classic'];
+const LAYOUTS: PrintLayout[] = ['gst', 'retail', 'classic', 'letter'];
 const HEADING_MODES = ['auto', 'sale-type', 'custom', 'none'] as const;
 const BODY_MODES = ['automatic', 'self'] as const;
 const POSITIONS = ['left', 'center', 'right'] as const;
