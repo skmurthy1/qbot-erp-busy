@@ -2,7 +2,8 @@
 
 This is the runbook for the self-hosted SPA + cloud API behind Caddy. It covers host
 provisioning, the release script, the health and schema gates, rollback, SQLite
-backup/restore, the smoke test, and the staged move from Oracle to the Hostinger VPS.
+backup/restore, the smoke test, and the staging instance that runs beside the live site
+on the Oracle host.
 
 The deploy target is never stored in the repository. Pass `SSH_TARGET` for every run.
 
@@ -20,10 +21,10 @@ npm run test:server
 npm run build
 ```
 
-The host runtime reads `/srv/nexora/env.secrets` (mode `600`, owner `deploy`), created
-from [`deploy/env.example`](../deploy/env.example). It carries `PORT`, `HOST`,
-`PUBLIC_DIR`, `DB_PATH`, `APP_ORIGINS`, `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS`,
-`DEMO_MODE`, `REQUIRE_EMAIL_VERIFICATION` and `TRUST_PROXY`.
+The host runtime reads `env.secrets` under the application root (mode `600`, owner
+`deploy` or `root`), created from [`deploy/env.example`](../deploy/env.example). It
+carries `PORT`, `HOST`, `PUBLIC_DIR`, `DB_PATH`, `APP_ORIGINS`, `NEXORA_SMTP_USER`,
+`NEXORA_SMTP_PASS`, `DEMO_MODE`, `REQUIRE_EMAIL_VERIFICATION` and `TRUST_PROXY`.
 
 `REQUIRE_EMAIL_VERIFICATION=1` blocks sign-in until the address is confirmed. Keep it at
 `0` until a test message actually reaches an inbox: registration would otherwise create
@@ -38,19 +39,20 @@ affect an already-built bundle.
 Keep `DEMO_MODE=0` on any public host. With it off, the published demo OTP, console PIN
 and seeded passwords are rejected.
 
-The database lives at `/srv/nexora/data/nexora-books.db`, outside every release. A deploy
+The database lives at `$APP_ROOT/data/nexora-books.db`, outside every release. A deploy
 never uploads or replaces it.
 
 ---
 
-## 2. Provision the Hostinger host
+## 2. Provision a host
 
-`deploy/bootstrap-hostinger.sh` is idempotent and targets Ubuntu 24.04. Run it once as
-root, with root or sudo SSH access:
+The Oracle host is already provisioned. `deploy/bootstrap-host.sh` is the idempotent
+Ubuntu 24.04 bootstrap for a replacement or additional host. Run it once as root, with
+root or sudo SSH access:
 
 ```bash
 DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" \
-  sudo -E ./deploy/bootstrap-hostinger.sh
+  sudo -E ./deploy/bootstrap-host.sh
 ```
 
 It installs Node 22, Caddy, pm2, `sqlite3`, `ufw` and `logrotate`; creates the non-root
@@ -59,7 +61,7 @@ It installs Node 22, Caddy, pm2, `sqlite3`, `ufw` and `logrotate`; creates the n
 `NEXORA_ROOT=/srv/nexora/current` and `NEXORA_UPSTREAM=127.0.0.1:3301`; adds logrotate
 rules; and installs a daily SQLite backup.
 
-If the key was not passed, add it as root on the VPS (the script created the account):
+If the key was not passed, add it as root on the host (the script created the account):
 
 ```bash
 install -d -m 0700 -o deploy -g deploy /home/deploy/.ssh
@@ -72,7 +74,7 @@ chmod 0600 /home/deploy/.ssh/authorized_keys
 Then check the host before the first release:
 
 ```bash
-ssh -i ~/.ssh/nexora_deploy deploy@<vps-ip> 'sudo -n true && node -v && caddy version && pm2 -v && sudo ufw status'
+ssh -i ~/.ssh/nexora_deploy deploy@<host> 'sudo -n true && node -v && caddy version && pm2 -v && sudo ufw status'
 ```
 
 The generated key is `/root/.ssh/nexora_deploy` (private, mode `600`) and
@@ -131,7 +133,7 @@ handle @api {
 }
 ```
 
-On the provisioned Hostinger host the bootstrap has already installed and validated it.
+On a host provisioned by the bootstrap the file is already installed and validated.
 After any edit:
 
 ```bash
@@ -139,7 +141,9 @@ caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
 sudo systemctl reload caddy
 ```
 
-For the Oracle Docker edge, validate inside the running container before reloading:
+For the Oracle Docker edge, add `deploy/Caddyfile.staging` as a second site block; the
+live `nexorasoftwares.space` block stays as it is. Validate inside the running container
+before reloading:
 
 ```bash
 scp deploy/Caddyfile "$SSH_TARGET:/tmp/Caddyfile.next"
@@ -154,21 +158,19 @@ A validation failure means stop; restore `Caddyfile.bak-*` and reload again.
 
 ## 4. Ship a release
 
-On the Hostinger host:
+Staging on the Oracle host (separate root, port and pm2 process; live keeps
+`/root/nexora-busy` and port 3301):
 
 ```bash
-SSH_TARGET=deploy@<vps-ip> \
-APP_ROOT=/srv/nexora \
-SSH_KEY=~/.ssh/nexora_deploy \
-HEALTH_HOST=127.0.0.1 \
-./deploy/ship-busy.sh
+SSH_TARGET=root@129.225.90.149 \
+APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
+ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=172.17.0.1 \
+  ./deploy/ship-busy.sh
 ```
 
-On the Oracle host (existing conventions, Caddy in Docker):
-
-```bash
-SSH_TARGET=root@129.225.90.149 ./deploy/ship-busy.sh
-```
+The defaults in `ship-busy.sh` target the live instance (`APP_ROOT=/root/nexora-busy`,
+`PORT=3301`, `PM2_APP=nexora-busy`), so do not run it without the staging overrides
+unless you intend to replace live.
 
 The script:
 
@@ -189,19 +191,22 @@ the previous release, restarts it and exits non-zero. It keeps the last `KEEP_RE
 releases (default 5). Set `DB_FILE` if `env.secrets` uses a database path other than
 `$APP_ROOT/data/nexora-books.db`.
 
-Add `HEALTH_URL=https://nexorasoftwares.space/api/health` to also check the public URL
-after the on-host gate passes:
+Add `HEALTH_URL=https://staging.nexorasoftwares.space/api/health` to also check the public
+URL after the on-host gate passes:
 
 ```bash
-SSH_TARGET=deploy@<vps-ip> APP_ROOT=/srv/nexora HEALTH_HOST=127.0.0.1 \
-HEALTH_URL=https://nexorasoftwares.space/api/health \
-./deploy/ship-busy.sh
+SSH_TARGET=root@129.225.90.149 \
+APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
+HEALTH_HOST=172.17.0.1 \
+HEALTH_URL=https://staging.nexorasoftwares.space/api/health \
+  ./deploy/ship-busy.sh
 ```
 
 Check what is running:
 
 ```bash
-SSH_TARGET=deploy@<vps-ip> APP_ROOT=/srv/nexora HEALTH_HOST=127.0.0.1 \
+SSH_TARGET=root@129.225.90.149 \
+APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
   ./deploy/ship-busy.sh --status
 ```
 
@@ -216,11 +221,11 @@ The gates roll back automatically. To roll back by hand, point `current` at the 
 release and restart:
 
 ```bash
-ssh deploy@<vps-ip> 'readlink -f /srv/nexora/current; ls -1d /srv/nexora/releases/* | tail -5'
-ssh deploy@<vps-ip> \
-  'ln -sfn /srv/nexora/releases/<previous-stamp> /srv/nexora/current && \
-   pm2 startOrRestart /srv/nexora/ecosystem.config.cjs --update-env && \
-   curl -fsS http://127.0.0.1:3301/api/health'
+ssh root@129.225.90.149 'readlink -f /srv/nexora-staging/current; ls -1d /srv/nexora-staging/releases/* | tail -5'
+ssh root@129.225.90.149 \
+  'ln -sfn /srv/nexora-staging/releases/<previous-stamp> /srv/nexora-staging/current && \
+   pm2 startOrRestart /srv/nexora-staging/ecosystem.config.cjs --update-env && \
+   curl -fsS http://172.17.0.1:3302/api/health'
 ```
 
 The database is not part of a release, so a code rollback keeps the current books. A
@@ -239,7 +244,7 @@ so a fresh database already has `users.email_verified_at`, `password_resets.used
 the `email_verifications` table. The deploy gate runs the same assertion:
 
 ```bash
-node deploy/check-schema.mjs /srv/nexora/data/nexora-books.db
+node deploy/check-schema.mjs /srv/nexora-staging/data/nexora-books.db
 # schema: ok (users, password_resets, email_verifications)
 ```
 
@@ -247,9 +252,8 @@ To prepare a fresh database before the first boot, apply the same file by hand (
 idempotent) and check it:
 
 ```bash
-sudo -u deploy sh -c \
-  'sqlite3 /srv/nexora/data/nexora-books.db < /srv/nexora/current/server/schema.sql'
-node deploy/check-schema.mjs /srv/nexora/data/nexora-books.db
+sqlite3 /srv/nexora-staging/data/nexora-books.db < /srv/nexora-staging/current/server/schema.sql
+node deploy/check-schema.mjs /srv/nexora-staging/data/nexora-books.db
 ```
 
 The hosted Qoder cloud function uses PostgreSQL, not SQLite. Its schema is
@@ -266,13 +270,13 @@ psql "$DATABASE_URL" -c '\d app.users' -c '\d app.email_verifications'
 
 ## 7. SQLite backup and restore
 
-Two backups exist: the pre-deploy copy in `/srv/nexora/backups`, and the daily cron copy
+Two backups exist: the pre-deploy copy in `$APP_ROOT/backups`, and the daily cron copy
 in `/var/backups/nexora` (seven days, gzipped, consistent via `sqlite3 .backup`).
 
 To take an additional copy by hand, use the online backup API rather than `cp`:
 
 ```bash
-sudo -u deploy sqlite3 /srv/nexora/data/nexora-books.db \
+sqlite3 /srv/nexora-staging/data/nexora-books.db \
   ".backup '/var/backups/nexora/manual-$(date -u +%Y%m%d-%H%M%S).db'"
 ```
 
@@ -280,16 +284,16 @@ To restore, stop pm2, keep the current file as a safety copy, replace it, then s
 check health:
 
 ```bash
-ssh deploy@<vps-ip> \
+ssh root@129.225.90.149 \
   'set -e; \
-   pm2 stop nexora-busy; \
-   cd /srv/nexora; \
+   pm2 stop nexora-busy-staging; \
+   cd /srv/nexora-staging; \
    cp data/nexora-books.db backups/pre-restore-$(date -u +%Y%m%d-%H%M%S).db; \
    cp /var/backups/nexora/<backup-file> data/nexora-books.db; \
    rm -f data/nexora-books.db-wal data/nexora-books.db-shm; \
-   pm2 start nexora-busy; \
+   pm2 start nexora-busy-staging; \
    sleep 2; \
-   curl -fsS http://127.0.0.1:3301/api/health'
+   curl -fsS http://172.17.0.1:3302/api/health'
 ```
 
 `-wal`/`-shm` removal is only safe while pm2 is stopped and after the safety copy. Never
@@ -303,82 +307,84 @@ in the hook so a disk loss does not take the only backup with it.
 ## 8. Post-deploy smoke test
 
 ```bash
-BASE_URL=https://nexorasoftwares.space ./scripts/smoke.sh
-BASE_URL=http://127.0.0.1:3301 ./scripts/smoke.sh   # on-host, or through an SSH tunnel
+BASE_URL=https://staging.nexorasoftwares.space ./scripts/smoke.sh
+BASE_URL=http://127.0.0.1:3302 ./scripts/smoke.sh   # on-host, or through an SSH tunnel
 ```
 
 It hits `/`, `/robots.txt`, `/sitemap.xml` and `/api/health`, checks the expected body
 markers, reports each failing check and exits non-zero if any fail. Run it after every
-deploy and after any Caddy change. Before DNS points at the new host, tunnel the port:
+deploy and after any Caddy change. Before DNS points at the staging host, tunnel the port:
 
 ```bash
-ssh -N -L 3301:127.0.0.1:3301 deploy@<vps-ip> &
-BASE_URL=http://127.0.0.1:3301 ./scripts/smoke.sh
+ssh -N -L 3302:172.17.0.1:3302 root@129.225.90.149 &
+BASE_URL=http://127.0.0.1:3302 ./scripts/smoke.sh
 kill %1
 ```
 
 ---
 
-## 9. Staging plan and DNS cutover
+## 9. Oracle staging instance
 
-Treat the move as a single-writer handover: one host owns the SQLite database at a time.
-The Oracle host stays intact as a fallback for 48 hours but must not accept writes after
-the switch.
+Staging runs on the same Oracle host as the live site but with its own root, database,
+port and pm2 process. Nothing in this section writes to live files or restarts the live
+process; live keeps `/root/nexora-busy` and port 3301.
 
-### 9.1 Prepare (T-2 days)
+| Item | Staging | Live (untouched) |
+| --- | --- | --- |
+| Root | `/srv/nexora-staging` | `/root/nexora-busy` |
+| Release | `/srv/nexora-staging/releases/<UTC stamp>` + `current` | `/root/nexora-busy/current` |
+| Database | `/srv/nexora-staging/data/nexora-books.db` | `/root/nexora-busy/data/nexora-books.db` |
+| Env | `/srv/nexora-staging/env.secrets` | `/root/nexora-busy/env.secrets` |
+| pm2 | `nexora-busy-staging` | `nexora-busy` |
+| Listener | `172.17.0.1:3302` | `172.17.0.1:3301` |
+| URL | `https://staging.nexorasoftwares.space` | `https://nexorasoftwares.space` |
 
-- [ ] Lower DNS TTL for `nexorasoftwares.space` and `www` to 300 seconds, 24–48 hours
-      before the switch.
-- [ ] Provision the VPS with `deploy/bootstrap-hostinger.sh` (section 2) and confirm
-      `deploy/Caddyfile` is installed and validates.
-- [ ] Fill `/srv/nexora/env.secrets`: production `APP_ORIGINS`, `DEMO_MODE=0`, SMTP
-      credentials, `TRUST_PROXY=1`, `REQUIRE_EMAIL_VERIFICATION=0`.
-- [ ] Decide the database: either start empty or copy the Oracle backup while the Oracle
-      process is stopped. Never let both hosts write separate books.
-- [ ] Run `npm run typecheck && npm test && npm run test:cloud && npm run test:server &&
-      npm run build` on the commit being shipped.
+### 9.1 DNS
 
-### 9.2 First deploy on the VPS (before DNS)
+- [ ] Add `staging.nexorasoftwares.space A 129.225.90.149` (and remove any stale AAAA).
+- [ ] If DNS is proxied by Cloudflare, either set the record to DNS-only or confirm ports
+      80/443 reach the host so Caddy can complete the HTTP-01 challenge.
+- [ ] Confirm with `dig +short staging.nexorasoftwares.space`.
 
-- [ ] `SSH_TARGET=deploy@<vps-ip> APP_ROOT=/srv/nexora SSH_KEY=~/.ssh/nexora_deploy
-      HEALTH_HOST=127.0.0.1 ./deploy/ship-busy.sh`
-- [ ] Confirm the on-host gate printed `health: ok` and `schema: ok`.
-- [ ] Confirm `deploy/Caddyfile` is installed at `/etc/caddy/Caddyfile` and validates.
-- [ ] Smoke the Node listener through an SSH tunnel (section 8).
-- [ ] If copying the Oracle database, stop Oracle pm2 first, take a `.backup`, copy it to
-      `/srv/nexora/data/nexora-books.db`, and run `check-schema.mjs` before restarting
-      anything.
+### 9.2 Prepare the staging root
 
-### 9.3 Cut over
+- [ ] Create `/srv/nexora-staging/{releases,data,logs,backups}` and copy
+      `deploy/env.example` to `/srv/nexora-staging/env.secrets` (mode `600`).
+- [ ] Set `PORT=3302`, `HOST=172.17.0.1`,
+      `PUBLIC_DIR=/srv/nexora-staging/current/dist`,
+      `DB_PATH=/srv/nexora-staging/data/nexora-books.db`,
+      `APP_ORIGINS=https://staging.nexorasoftwares.space`,
+      `DEMO_MODE=0`, `TRUST_PROXY=1`.
+- [ ] Keep `PERMISSIONS_ENFORCE=0` and `PERMISSIONS_SHADOW=1` (the defaults) for this
+      staging release.
 
-- [ ] Switch the A records for apex and `www` to the Hostinger IP; remove stale AAAA
-      records. Keep the old values at hand.
-- [ ] Watch certificate issuance: `sudo journalctl -u caddy -f` and
-      `curl -sSI https://nexorasoftwares.space`.
-- [ ] Verify `https://nexorasoftwares.space` and `https://www.nexorasoftwares.space`
-      (www 301s to apex), HSTS, cache headers on `/assets/*`, and
-      `Referrer-Policy: no-referrer` on `/api/*`.
-- [ ] `BASE_URL=https://nexorasoftwares.space ./scripts/smoke.sh`.
-- [ ] Sign up, sign in, create a voucher, export JSON, and request a password reset on
-      the public host.
-- [ ] Confirm reset mail arrives. Without `NEXORA_SMTP_PASS`, forgot-password answers
-      `503 mail_unavailable` for every account and logs `smtp_not_configured`; that is
-      expected and must be decided explicitly before launch. Only after a real message
-      arrives should `REQUIRE_EMAIL_VERIFICATION=1` be considered.
-- [ ] Check `/api/health`, pm2 logs and the daily backup for one full cycle.
+### 9.3 First deploy
 
-### 9.4 Keep the fallback, then retire Oracle
+- [ ] Run the staging command from section 4 and confirm `health: ok` and `schema: ok`
+      on `172.17.0.1:3302`.
+- [ ] Append the block in `deploy/Caddyfile.staging` to the live Caddyfile inside the
+      Caddy container, validate it there, then reload Caddy.
+- [ ] Confirm the live `nexorasoftwares.space` page is unchanged and its certificate
+      still validates.
 
-- [ ] At cutover, stop pm2 on Oracle (`pm2 stop nexora-busy && pm2 save`) so there is one
-      writer. Leave its files and database untouched.
-- [ ] Keep Oracle stopped but intact for 48 hours. If the new host fails, point DNS back,
-      restart Oracle pm2, and accept that writes made on the VPS after cutover are not in
-      its database — decide which side is authoritative before restoring anything.
-- [ ] After 48 stable hours, take a final VPS backup, decommission Oracle, and raise the
-      DNS TTL back to its normal value.
+### 9.4 Verify a staging release
 
-Rollback during cutover: restore the previous A records, wait for the TTL, confirm Oracle
-answers `/api/health`, and restart its pm2 process. There is no automatic database merge.
+- [ ] `readlink -f /srv/nexora-staging/current` and `ls -1 /srv/nexora-staging/releases`.
+- [ ] Compare `sha256sum` of `dist/index.html` and `dist/assets/*.js` against the local
+      build from the same commit; they must match.
+- [ ] `curl -fsS https://staging.nexorasoftwares.space/api/health` and load the app over
+      HTTPS in a browser (console clean, assets loaded from the new release).
+- [ ] Run the browser suite against staging:
+      `STAGING_URL=https://staging.nexorasoftwares.space npx playwright test -c playwright.staging.config.ts`.
+- [ ] Collect a shadow sample (enforcement still off): `pm2 logs nexora-busy-staging
+      --lines 200 --nostream | grep '\[permissions\]'` and
+      `sqlite3 /srv/nexora-staging/data/nexora-books.db
+      "select at, operator_id, action, required_json, would_deny from permission_decisions order by at desc limit 5;"`.
+
+### 9.5 Rollback
+
+Point `current` at the previous release and restart only the staging process (section 5).
+Live code, data and pm2 state are never part of a staging rollback.
 
 ---
 
@@ -395,21 +401,22 @@ APP_ORIGINS=http://127.0.0.1:3300 DEMO_MODE=0 TRUST_PROXY=0 node server/index.mj
 npm run test:e2e
 
 # provision, deploy, status, schema check, smoke
-DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" sudo -E ./deploy/bootstrap-hostinger.sh
-SSH_TARGET=deploy@<vps-ip> APP_ROOT=/srv/nexora SSH_KEY=~/.ssh/nexora_deploy \
-HEALTH_HOST=127.0.0.1 ./deploy/ship-busy.sh
-SSH_TARGET=deploy@<vps-ip> APP_ROOT=/srv/nexora HEALTH_HOST=127.0.0.1 \
-  ./deploy/ship-busy.sh --status
-node deploy/check-schema.mjs /srv/nexora/data/nexora-books.db
-BASE_URL=https://nexorasoftwares.space ./scripts/smoke.sh
+DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" sudo -E ./deploy/bootstrap-host.sh
+SSH_TARGET=root@129.225.90.149 APP_ROOT=/srv/nexora-staging PORT=3302 \
+  PM2_APP=nexora-busy-staging ECOSYSTEM=deploy/ecosystem.staging.config.cjs \
+  HEALTH_HOST=172.17.0.1 ./deploy/ship-busy.sh
+SSH_TARGET=root@129.225.90.149 APP_ROOT=/srv/nexora-staging PORT=3302 \
+  PM2_APP=nexora-busy-staging ./deploy/ship-busy.sh --status
+node deploy/check-schema.mjs /srv/nexora-staging/data/nexora-books.db
+BASE_URL=https://staging.nexorasoftwares.space ./scripts/smoke.sh
 ```
 
 ---
 
 ## 11. Troubleshooting
 
-- **Caddy serves 502**: the Node listener is not up. `pm2 logs nexora-busy --lines 40`
-  and `curl http://127.0.0.1:3301/api/health`.
+- **Caddy serves 502**: the Node listener is not up. `pm2 logs nexora-busy-staging
+  --lines 40` and `curl http://172.17.0.1:3302/api/health`.
 - **Caddy cannot issue a certificate**: DNS does not point at this host yet, or port 80
   is blocked. Check `ufw status` and `dig +short <domain>`.
 - **Deploy fails the schema gate**: the database was created by an older release. Start

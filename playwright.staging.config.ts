@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const BASE_URL = process.env.STAGING_URL ?? 'https://srv2208769.hstgr.cloud';
+const BASE_URL = process.env.STAGING_URL ?? 'https://staging.nexorasoftwares.space';
 
 export default defineConfig({
   testDir: './e2e-staging',

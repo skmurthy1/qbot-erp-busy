@@ -1,6 +1,6 @@
 # Nexora Books — Caddy v2 template for the self-hosted deployment.
 #
-# deploy/bootstrap-hostinger.sh installs this file at /etc/caddy/Caddyfile and sets the
+# deploy/bootstrap-host.sh installs this file at /etc/caddy/Caddyfile and sets the
 # NEXORA_* environment through a systemd drop-in. The live file on the Oracle host (Caddy
 # in Docker there) is still the source of truth for that host; capture it before replacing
 # anything:

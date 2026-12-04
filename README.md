@@ -13,8 +13,8 @@ Observed infrastructure at the time of writing (context only, **not** configurat
 
 | Host | Address | State |
 | --- | --- | --- |
-| Oracle Cloud | `129.225.90.149` | Currently answers `nexorasoftwares.space` |
-| Hostinger VPS | `189.72.183.121` | Provisioned, but not running this app |
+| Oracle Cloud | `129.225.90.149` | **Live** — answers `nexorasoftwares.space` from `/root/nexora-busy` |
+| Oracle Cloud (staging) | `129.225.90.149` | Staging instance at `/srv/nexora-staging`, `staging.nexorasoftwares.space` |
 
 Check DNS (`dig +short nexorasoftwares.space`), the host's `pm2 describe nexora-busy`
 and the live certificate before treating either address as current.
@@ -155,26 +155,34 @@ Add `?cloud=1` to the URL to force the cloud panel on a development host.
 
 ## Deploying
 
+The Oracle host runs the live site (`/root/nexora-busy`, port 3301) and a staging
+instance (`/srv/nexora-staging`, port 3302, pm2 `nexora-busy-staging`). A staging release
+never touches live files, the live pm2 process or the live database.
+
 A fresh Ubuntu 24.04 VPS is provisioned with the idempotent bootstrap (Node 22, Caddy,
 pm2, ufw, `/srv/nexora` layout, log rotation and a daily SQLite backup):
 
 ```bash
 DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" \
-  sudo -E ./deploy/bootstrap-hostinger.sh
+  sudo -E ./deploy/bootstrap-host.sh
 ```
 
-Releases are shipped with the target passed per run and never stored in the repository:
+Releases are shipped with the target passed per run and never stored in the repository.
+Staging on Oracle:
 
 ```bash
-SSH_TARGET=deploy@your-host APP_ROOT=/srv/nexora HEALTH_HOST=127.0.0.1 \
+SSH_TARGET=root@129.225.90.149 \
+APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
+ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=172.17.0.1 \
   ./deploy/ship-busy.sh
-SSH_TARGET=deploy@your-host APP_ROOT=/srv/nexora HEALTH_HOST=127.0.0.1 \
+SSH_TARGET=root@129.225.90.149 \
+APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
   ./deploy/ship-busy.sh --status
 ```
 
 The full runbook — host provisioning, Caddy validation, health and schema gates,
-rollback, SQLite backup/restore, smoke test and the staged Oracle → Hostinger cutover —
-is in [docs/DEPLOY.md](docs/DEPLOY.md).
+rollback, SQLite backup/restore and the Oracle staging layout — is in
+[docs/DEPLOY.md](docs/DEPLOY.md).
 
 `deploy/ship-busy.sh` builds the bundle, uploads a tarball, installs runtime
 dependencies, flips the `current` symlink, restarts pm2, then polls
@@ -193,21 +201,29 @@ never serves `index.html` for a missing asset. The bootstrap installs it at
 `/etc/caddy/Caddyfile` with `NEXORA_DOMAIN`, `NEXORA_ROOT=/srv/nexora/current` and
 `NEXORA_UPSTREAM=127.0.0.1:3301`.
 
-The Oracle host still runs Caddy in Docker, so its container file is the source of truth
-there. Capture it before replacing anything:
+The Oracle host runs Caddy in Docker and serves the live site from its container
+Caddyfile, so that file is the source of truth there. Add
+[`deploy/Caddyfile.staging`](deploy/Caddyfile.staging) as an extra site block for
+`staging.nexorasoftwares.space` → `172.17.0.1:3302`; never replace the live block.
+Capture and validate inside the container before reloading:
 
 ```bash
 ssh "$SSH_TARGET" 'docker ps --format "{{.Names}}" | grep -i caddy'
-ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile'
+ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile' > Caddyfile.live
+ssh "$SSH_TARGET" \
+  'docker cp <caddy-container>:/etc/caddy/Caddyfile /tmp/Caddyfile.next && \
+   docker exec <caddy-container> caddy validate --config /tmp/Caddyfile.next --adapter caddyfile'
 ```
 
-Validate with `caddy validate --config /etc/caddy/Caddyfile` and check the live page
-(console, network tab, CSP) before reloading.
+Check the live page (console, network tab, CSP) before reloading. Remove any obsolete
+server block rather than leaving a dead hostname in the edge config.
 
-Secrets are read from `/srv/nexora/env.secrets` (`/root/nexora-busy/env.secrets` on the
-Oracle host) by `deploy/ecosystem.config.cjs`; the file is mode `600` and is not part of
-any release. Start from [`deploy/env.example`](deploy/env.example); it may also set
-`APP_ORIGINS` and `DEMO_MODE`.
+Secrets are read from `env.secrets` under each root — `/root/nexora-busy/env.secrets` for
+live and `/srv/nexora-staging/env.secrets` for staging — by
+`deploy/ecosystem*.config.cjs`; the file is mode `600` and is not part of any release.
+Start from [`deploy/env.example`](deploy/env.example); it may also set `APP_ORIGINS` and
+`DEMO_MODE`. Staging must include `https://staging.nexorasoftwares.space` in
+`APP_ORIGINS`.
 
 ## Demo mode
 

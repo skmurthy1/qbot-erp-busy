@@ -1,0 +1,43 @@
+# Nexora Books — staging site block for the Oracle host's Docker Caddy.
+#
+# Append this block to the live Caddyfile inside the running Caddy container; do not
+# replace the existing nexorasoftwares.space block. Caddy issues the certificate for
+# staging.nexorasoftwares.space automatically once the A record points at the host and
+# ports 80/443 are reachable.
+#
+# Node listens on the Docker bridge (172.17.0.1:3302), so Caddy proxies the whole site
+# to it: the Node process already serves the SPA, the immutable /assets/* cache headers
+# and the /api router.
+#
+# Before reloading:
+#   docker cp <caddy-container>:/etc/caddy/Caddyfile ./Caddyfile.live
+#   docker exec <caddy-container> caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+#
+# DNS: staging.nexorasoftwares.space A 129.225.90.149
+
+staging.nexorasoftwares.space {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Content-Security-Policy "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'"
+		-Server
+	}
+
+	@api path /api /api/*
+	handle @api {
+		header {
+			defer
+			Referrer-Policy "no-referrer"
+		}
+		reverse_proxy 172.17.0.1:3302
+	}
+
+	handle {
+		reverse_proxy 172.17.0.1:3302
+	}
+}
