@@ -32,6 +32,10 @@ module.exports = {
       exec_mode: 'fork',
       instances: 1,
       max_memory_restart: '400M',
+      // Keep staging logs next to the staging data instead of the shared ~/.pm2/logs,
+      // where they are easy to confuse with the live process.
+      out_file: path.join(APP_ROOT, 'logs/out.log'),
+      error_file: path.join(APP_ROOT, 'logs/error.log'),
       env: {
         // Read secrets first, then pin the listener, database and document root:
         // copying live's env.secrets here must never point staging at live's port
