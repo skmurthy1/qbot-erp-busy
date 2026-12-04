@@ -15,6 +15,8 @@ import { readFile } from 'node:fs/promises';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip as gzipCallback } from 'node:zlib';
 import { createApplication } from './cloud/router.mjs';
 import { createSqliteDb } from './cloud-db.mjs';
 import { mailReady, sendEmailVerification, sendPasswordReset } from './mail.mjs';
@@ -48,11 +50,45 @@ const MIME = {
   '.map': 'application/json; charset=utf-8',
 };
 
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+  "object-src 'none'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "media-src 'self' blob:",
+  "manifest-src 'self'",
+].join('; ');
+
 const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
-  'referrer-policy': 'same-origin',
+  'referrer-policy': 'strict-origin-when-cross-origin',
   'x-frame-options': 'SAMEORIGIN',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'content-security-policy': CONTENT_SECURITY_POLICY,
 };
+
+/** gzip is only worthwhile above this size and for textual formats. */
+const GZIP_MIN_BYTES = 1024;
+const GZIP_CACHE_LIMIT = 64;
+const gzip = promisify(gzipCallback);
+
+function isCompressible(type) {
+  return /^(?:text\/|application\/(?:javascript|json|manifest\+json|xml)|image\/svg\+xml)/.test(type);
+}
+
+function acceptsGzip(req) {
+  return /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
+}
+
+/** The 404 sheet is part of the build; a minimal document keeps the status honest in tests. */
+const FALLBACK_404 = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Page not found — Nexora Books</title></head><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#faf7ee;color:#2f2a26;font-family:Georgia,serif"><main style="text-align:center;padding:32px"><h1 style="font-size:32px;font-weight:400;margin:0 0 12px">Page not found</h1><p style="margin:0 0 20px;font-family:ui-monospace,monospace;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#675f57">404 · This address is not a Nexora page</p><a href="/" style="color:#3a2a8c">Back to Nexora Books</a></main></body></html>`;
 
 function readBody(req) {
   return new Promise((resolveBody, rejectBody) => {
@@ -168,6 +204,10 @@ export function createNexoraServer(options = {}) {
   const ROSTER_SERVER_OWNED = options.rosterServerOwned === true;
   const OPERATOR_IDLE_MINUTES = Number(options.operatorIdleMinutes) || 15;
   const APP_ORIGIN = APP_ORIGINS[0];
+  const CANONICAL_HOST =
+    options.canonicalHost === undefined ? 'nexorasoftwares.space' : options.canonicalHost;
+  const gzipCache = new Map();
+  let notFoundBytes = null;
 
   mkdirSync(dirname(DB_PATH), { recursive: true });
   const schema = readFileSync(join(here, 'schema.sql'), 'utf8');
@@ -201,6 +241,16 @@ export function createNexoraServer(options = {}) {
       : sendPasswordReset(message))),
   });
 
+  function notFoundDocument() {
+    if (notFoundBytes) return notFoundBytes;
+    try {
+      notFoundBytes = readFileSync(join(PUBLIC_DIR, '404.html'));
+    } catch {
+      notFoundBytes = Buffer.from(FALLBACK_404);
+    }
+    return notFoundBytes;
+  }
+
   async function serveStatic(req, res, pathname) {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { ...SECURITY_HEADERS, allow: 'GET, HEAD' });
@@ -223,16 +273,25 @@ export function createNexoraServer(options = {}) {
       return;
     }
 
-    let filePath = target;
-    if (!existsSync(filePath)) {
-      // A missing file with an extension is a missing asset, not an SPA route.
+    if (!existsSync(target)) {
+      // A missing file with an extension is a missing asset. Anything else is a URL
+      // that has no page: hash routing means the server never needs an SPA fallback,
+      // and answering 200 here would turn every typo into a soft 404.
       if (extname(relative)) {
         sendError(res, 404, 'Not found');
         return;
       }
-      filePath = join(PUBLIC_DIR, 'index.html');
+      const body = notFoundDocument();
+      res.writeHead(404, {
+        ...SECURITY_HEADERS,
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : body);
+      return;
     }
 
+    const filePath = target;
     let bytes;
     try {
       bytes = await readFile(filePath);
@@ -248,15 +307,33 @@ export function createNexoraServer(options = {}) {
 
     // Content hash, not length: two builds can produce an index.html of identical size,
     // and a length-based tag would then keep serving the previous bundle to the browser.
-    const etag = `"${createHash('sha1').update(bytes).digest('base64url')}"`;
+    const digest = createHash('sha1').update(bytes).digest('base64url');
+    const compressible = isCompressible(type);
+    const useGzip = compressible && acceptsGzip(req) && bytes.length >= GZIP_MIN_BYTES;
+    const etag = useGzip ? `"${digest}-gz"` : `"${digest}"`;
+    if (compressible) headers.vary = 'accept-encoding';
+
     if (req.headers['if-none-match'] === etag) {
+      if (useGzip) headers['content-encoding'] = 'gzip';
       res.writeHead(304, headers);
       res.end();
       return;
     }
+
+    let body = bytes;
+    if (useGzip) {
+      body = gzipCache.get(digest);
+      if (!body) {
+        body = await gzip(bytes, { level: 6 });
+        if (gzipCache.size >= GZIP_CACHE_LIMIT) gzipCache.clear();
+        gzipCache.set(digest, body);
+      }
+      headers['content-encoding'] = 'gzip';
+    }
+
     headers.etag = etag;
     res.writeHead(200, headers);
-    res.end(req.method === 'HEAD' ? undefined : bytes);
+    res.end(req.method === 'HEAD' ? undefined : body);
   }
 
   async function handleRequest(req, res) {
@@ -268,10 +345,34 @@ export function createNexoraServer(options = {}) {
 
     const host = req.headers.host || 'localhost';
     let pathname;
+    let parsedUrl;
     try {
-      pathname = new URL(rawUrl, `http://${host}`).pathname;
+      parsedUrl = new URL(rawUrl, `http://${host}`);
+      pathname = parsedUrl.pathname;
     } catch {
       sendError(res, 400, 'Bad request');
+      return;
+    }
+
+    // One canonical origin: `www` and the explicit index document both resolve to the
+    // apex URL, so link equity and analytics never split across duplicates.
+    const hostname = host.toLowerCase().replace(/:\d+$/, '');
+    if (CANONICAL_HOST && hostname === `www.${CANONICAL_HOST}`) {
+      res.writeHead(301, {
+        ...SECURITY_HEADERS,
+        location: `https://${CANONICAL_HOST}${parsedUrl.pathname}${parsedUrl.search}`,
+        'cache-control': 'public, max-age=3600',
+      });
+      res.end();
+      return;
+    }
+    if (pathname === '/index.html') {
+      res.writeHead(301, {
+        ...SECURITY_HEADERS,
+        location: `/${parsedUrl.search}`,
+        'cache-control': 'public, max-age=3600',
+      });
+      res.end();
       return;
     }
 

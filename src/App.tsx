@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
+import { RouteSeo } from '@/components/RouteSeo';
 import { ToastProvider } from '@/components/ui/Toast';
 import { MARKETING_STUDIO_ENABLED } from '@/lib/features';
 import { useHashRoute } from '@/state/useHashRoute';
@@ -46,6 +47,7 @@ export function App() {
 
   return (
     <ToastProvider>
+      <RouteSeo route={route} />
       <Suspense fallback={<RouteFallback />}>
         {route.area === 'landing' ? <FrontendLandingPage /> : null}
         {route.area === 'erp' ? <ErpPortal route={route} /> : null}

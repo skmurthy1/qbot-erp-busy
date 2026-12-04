@@ -95,7 +95,7 @@ export function CloudLogin() {
   return (
     <PaperBackground>
       <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
-        <div className="flex items-center justify-between py-5">
+        <header className="flex items-center justify-between py-5">
           <a href="#/" aria-label="Nexora Books home" className="rounded-sm">
             <BrandLockup size={26} wordmarkClassName="text-lg" />
           </a>
@@ -105,16 +105,16 @@ export function CloudLogin() {
           >
             Public site
           </a>
-        </div>
+        </header>
 
-        <div className="grid flex-1 items-center gap-10 pb-16 lg:grid-cols-[1.05fr_0.95fr]">
+        <main className="grid flex-1 items-center gap-10 pb-16 lg:grid-cols-[1.05fr_0.95fr]">
           <div className="ledger-margin relative hidden pl-9 lg:block">
             <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
               Client ERP
             </p>
-            <h1 className="mt-4 max-w-[14ch] font-serif text-5xl leading-[1.03] tracking-[-0.025em]">
+            <p className="mt-4 max-w-[14ch] font-serif text-5xl leading-[1.03] tracking-[-0.025em]">
               Open the day book.
-            </h1>
+            </p>
             <p className="mt-5 max-w-[42ch] text-base leading-relaxed text-muted-foreground">
               One email, one password. Your company, vouchers and ledgers open on any
               device, exactly where you left them.
@@ -145,7 +145,7 @@ export function CloudLogin() {
               <span className="inline-flex size-9 items-center justify-center rounded-sm bg-primary/10 text-primary">
                 <ShieldCheck className="size-4" />
               </span>
-              <h2 className="mt-4 font-serif text-2xl leading-tight">Sign in</h2>
+              <h1 className="mt-4 font-serif text-2xl leading-tight">Sign in</h1>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 Use the email and password you registered with.
               </p>
@@ -236,7 +236,7 @@ export function CloudLogin() {
               </a>
             </div>
           </div>
-        </div>
+        </main>
       </div>
     </PaperBackground>
   );

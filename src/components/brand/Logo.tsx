@@ -22,7 +22,7 @@ export function Logo({ size = 28, className }: LogoProps) {
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-baseline gap-1.5 leading-none', className)}>
-      <span className="font-serif tracking-tight text-primary">Nexora</span>
+      <span className="font-serif tracking-tight text-primary">Nexora</span>{' '}
       <span className="font-mono text-[0.5em] uppercase tracking-[0.22em] text-muted-foreground">
         Books
       </span>
