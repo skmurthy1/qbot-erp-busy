@@ -103,6 +103,7 @@ import { pinMatches, roleLabel } from '@/lib/security';
 import { navigate } from '@/lib/route';
 import { openAdminConsole } from '@/lib/adminWindow';
 import { expiryDateFor } from '@/lib/subscription';
+import { voucherHasUnsavedChanges } from '@/lib/unsavedVoucher';
 import { operatorLock, operatorUnlock } from '@/services/operators';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
@@ -395,6 +396,12 @@ export function ErpShell({
   const switchCompany = (next: TenantClient) => {
     if (next.id === client.id || !next.isActive || state.impersonation) {
       setCompanyOpen(false);
+      return;
+    }
+    if (
+      voucherHasUnsavedChanges() &&
+      !window.confirm('This voucher has unsaved changes. Switch company and discard them?')
+    ) {
       return;
     }
     if (!cloud) {

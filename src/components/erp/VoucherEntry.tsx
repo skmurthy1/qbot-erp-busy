@@ -75,6 +75,7 @@ import { requestAccountMaster } from '@/lib/accountMaster';
 import { ledgerGroupChoices, masterListsOf, customGroup } from '@/lib/masterLists';
 import { navigate } from '@/lib/route';
 import { panFromGstin, quarterOf, TDS_SECTIONS } from '@/lib/tds';
+import { setVoucherUnsaved } from '@/lib/unsavedVoucher';
 import { INDIAN_STATES, stateCodeFromGstin, stateName } from '@/lib/states';
 import { isValidGstin } from '@/lib/validation';
 // P-071 — the class a desk is keyed under: which types it may raise and the heads it locks.
@@ -710,6 +711,63 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
 
   const resetGuard = useRef<Voucher | null>(null);
   const undoRef = useRef(new UndoStack<LineDraft[]>());
+  /**
+   * What counts as "the operator typed something": the editable fields, plus the
+   * line rows. UI-only state (errors, dialogs, acknowledged gates, undo depth) is
+   * deliberately absent, so opening a panel never looks like an unsaved voucher.
+   */
+  const draftSignature = useMemo(
+    () =>
+      JSON.stringify({
+        type,
+        voucherClassId,
+        projectId,
+        date,
+        partyName,
+        partyGstin,
+        placeOfSupply,
+        supplyOverride,
+        rcm,
+        lut,
+        narration,
+        paymentMode,
+        amount,
+        fromAccount,
+        toAccount,
+        debitAccount,
+        creditAccount,
+        consumptionLines,
+        chequeNo,
+        chequeDate,
+        chequePayableAt,
+        effectiveDate,
+        reversesOn,
+        optionalEntry,
+        lines,
+        currencyCode,
+        fxRateInput,
+        fxAmountInput,
+        entryMode,
+        alterReason,
+        manualNumber,
+        attachments,
+        tdsSection,
+        allocationPicks,
+      }),
+    [
+      type, voucherClassId, projectId, date, partyName, partyGstin, placeOfSupply,
+      supplyOverride, rcm, lut, narration, paymentMode, amount, fromAccount, toAccount,
+      debitAccount, creditAccount, consumptionLines, chequeNo, chequeDate, chequePayableAt,
+      effectiveDate, reversesOn, optionalEntry, lines, currencyCode, fxRateInput,
+      fxAmountInput, entryMode, alterReason, manualNumber, attachments, tdsSection,
+      allocationPicks,
+    ],
+  );
+  const cleanSignature = useRef('');
+  const [cleanToken, setCleanToken] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  /** Bump after a reset/post so the next render establishes the clean baseline. */
+  const markClean = () => setCleanToken((token) => token + 1);
 
   const dateRef = useRef<HTMLInputElement>(null);
   const firstChange = useRef(false);
@@ -883,7 +941,36 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setFxAmountInput('');
     undoRef.current.clear();
     setUndoDepth(0);
+    markClean();
   }, [type]);
+
+  // A baseline is moved only when the form itself resets (mount, type change, an
+  // alter load, a post, "New voucher"). Editing never moves it, which is what makes
+  // the comparison below meaningful.
+  useEffect(() => {
+    cleanSignature.current = draftSignature;
+    setDirty(false);
+    setVoucherUnsaved(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanToken]);
+
+  useEffect(() => {
+    const next = draftSignature !== cleanSignature.current;
+    setDirty(next);
+    setVoucherUnsaved(next);
+  }, [draftSignature]);
+
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  useEffect(() => () => setVoucherUnsaved(false), []);
 
   /** UI-353 / P-075 — pour a saved voucher back into the entry drafts for an alter. */
   const lineToDraft = (line: VoucherLine): LineDraft => {
@@ -961,6 +1048,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setFxAmountInput(voucher.currency ? String(voucher.currency.foreignAmount) : '');
     undoRef.current.clear();
     setUndoDepth(0);
+    markClean();
   };
 
   useEffect(() => {
@@ -978,6 +1066,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       if (next) loadAlter(next);
     };
     window.addEventListener(VOUCHER_ALTER_EVENT, handler);
+    markClean();
     return () => window.removeEventListener(VOUCHER_ALTER_EVENT, handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1870,6 +1959,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       });
       await saveBeforeConfirm();
       setPosted(voucher);
+      markClean();
       toast(
         `${voucher.number} altered · alteration #${alterationCount(alterTarget) + 1}${
           reApproval ? ' · back for re-approval' : ''
@@ -1893,6 +1983,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     });
     await saveBeforeConfirm();
     setPosted(voucher);
+    markClean();
     toast(
       needsPaymentApproval
         ? `${voucher.number} saved · waiting for payment approval (${workingAs?.name ?? 'this role'} cannot approve payments)`
@@ -2003,6 +2094,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setCurrencyCode(baseCurrency);
     setFxRateInput('');
     setFxAmountInput('');
+    markClean();
   };
 
   const shareText = posted
