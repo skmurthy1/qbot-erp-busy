@@ -58,17 +58,32 @@ function readBody(req) {
   return new Promise((resolveBody, rejectBody) => {
     const chunks = [];
     let size = 0;
-    req.on('data', (chunk) => {
+    let settled = false;
+
+    const finish = (settle, value) => {
+      if (settled) return;
+      settled = true;
+      settle(value);
+    };
+
+    const onData = (chunk) => {
       size += chunk.length;
       if (size > BODY_CAP) {
-        rejectBody(Object.assign(new Error('payload_too_large'), { status: 413 }));
-        req.destroy();
+        chunks.length = 0;
+        req.removeListener('data', onData);
+        // Keep consuming the rest instead of resetting the socket: the 413 response
+        // has to reach the client, otherwise a reverse proxy reports a dead upstream
+        // connection as 502.
+        req.resume();
+        finish(rejectBody, Object.assign(new Error('payload_too_large'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
-    });
-    req.on('end', () => resolveBody(Buffer.concat(chunks)));
-    req.on('error', rejectBody);
+    };
+
+    req.on('data', onData);
+    req.on('end', () => finish(resolveBody, Buffer.concat(chunks)));
+    req.on('error', (error) => finish(rejectBody, error));
   });
 }
 
@@ -271,7 +286,11 @@ export function createNexoraServer(options = {}) {
       try {
         body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req);
       } catch (error) {
-        sendError(res, error.status || 413, 'payload too large');
+        if (error?.status === 413) {
+          sendError(res, 413, 'payload too large');
+        } else {
+          sendError(res, 400, 'Bad request');
+        }
         return;
       }
 
