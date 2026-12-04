@@ -251,14 +251,14 @@ export function ConfigureInvoiceView({ client }: { client: TenantClient; today: 
                   Layout
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Three printable sheets. The chosen one is remembered for this workspace.
+                  Four printable sheets. The chosen one is remembered for this workspace.
                 </p>
               </div>
               <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
                 {layoutName(draft.layout)}
               </p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
               {PRINT_LAYOUTS.map((row) => {
                 const active = draft.layout === row.id;
                 return (

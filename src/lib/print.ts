@@ -26,6 +26,7 @@ import {
   voucherPrintExtras,
 } from './printTemplates';
 import { invoiceHeading, resolveInvoicePrint } from './printSettings';
+import { letterInvoiceHtml } from './printLetter';
 
 function escapeHtml(value: string): string {
   return value
@@ -65,6 +66,11 @@ export function voucherHtml(
   settingsInput?: InvoicePrintSettings,
 ): string {
   const settings = resolveInvoicePrint(settingsInput, client, extras);
+  // The BUSY-style letter is a complete sheet of its own: it owns its paper, rules and
+  // baselines, so it does not go through the flexible block renderer below.
+  if (settings.layout === 'letter') {
+    return letterInvoiceHtml(client, voucher, settings, extras);
+  }
   // The Configure Sales Invoice screen owns the sheet: its layout decides the blocks, and
   // its heading, footer and switches carry the firm's words. A legacy template still styles
   // the designer preview and supplies paper/accent, but cannot contradict the saved sheet.

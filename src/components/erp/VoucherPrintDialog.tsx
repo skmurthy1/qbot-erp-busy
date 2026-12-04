@@ -13,7 +13,7 @@ import { navigate } from '@/lib/route';
 import { useAppDispatch } from '@/state/AppStateProvider';
 import { useOperator } from './OperatorContext';
 
-/** The three sheets as thumbnails — the same renderer, scaled down. */
+/** The sheet layouts as thumbnails — the same renderer, scaled down. */
 function LayoutThumb({ html, label }: { html: string; label: string }) {
   return (
     <div className="relative h-24 overflow-hidden rounded-sm border border-border bg-white">
@@ -148,7 +148,7 @@ export function VoucherPrintDialog({
     >
       {voucher ? (
         <div className="space-y-3">
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {PRINT_LAYOUTS.map((row) => {
               const active = layout === row.id;
               return (
