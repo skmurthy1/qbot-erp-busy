@@ -7,6 +7,10 @@ on the Oracle host.
 
 The deploy target is never stored in the repository. Pass `SSH_TARGET` for every run.
 
+For the Oracle host specifically — DNS/SSH prerequisites, the staging-only commands,
+release/hash/HTTPS checks, the 17-flow suite and rollback — see
+[`deploy-oracle-staging.md`](deploy-oracle-staging.md).
+
 ---
 
 ## 1. Before shipping

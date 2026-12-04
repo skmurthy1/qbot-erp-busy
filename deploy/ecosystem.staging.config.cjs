@@ -33,6 +33,10 @@ module.exports = {
       instances: 1,
       max_memory_restart: '400M',
       env: {
+        // Read secrets first, then pin the listener, database and document root:
+        // copying live's env.secrets here must never point staging at live's port
+        // or books. SMTP and verification settings still come through.
+        ...readSecrets(ENV_FILE),
         NODE_ENV: 'production',
         PORT: '3302',
         // Caddy runs in Docker and reaches the host through this bridge address.
@@ -41,8 +45,8 @@ module.exports = {
         PUBLIC_DIR: `${APP_ROOT}/current/dist`,
         APP_ORIGINS: process.env.APP_ORIGINS
           || 'https://staging.nexorasoftwares.space',
+        // A public staging host never serves the seeded demo credentials.
         DEMO_MODE: '0',
-        ...readSecrets(ENV_FILE),
       },
     },
   ],

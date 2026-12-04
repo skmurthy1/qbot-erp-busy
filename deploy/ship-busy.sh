@@ -49,6 +49,18 @@ if [ "${1:-}" = "--status" ]; then
 fi
 
 STAMP=$(date -u +%Y%m%d-%H%M%S)
+
+# The staging runbook must never fall through to the live process. Refuse the
+# combination before building or touching the host.
+case "$ECOSYSTEM" in
+  *ecosystem.staging.config.cjs)
+    if [ "$PM2_APP" = "nexora-busy" ] || [ "$PORT" = "3301" ] || [ "$APP_ROOT" = "/root/nexora-busy" ]; then
+      echo "refusing: staging ecosystem with live APP_ROOT/PORT/PM2_APP" >&2
+      exit 1
+    fi
+    ;;
+esac
+
 echo "== build =="
 npm run build
 
