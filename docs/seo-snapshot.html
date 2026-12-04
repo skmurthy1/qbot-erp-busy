@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Nexora Books — final SEO snapshot</title>
+<style>
+:root{color-scheme:light}body{margin:0;background:#faf7ee;color:#241f1c;font:15px/1.6 "IBM Plex Sans",ui-sans-serif,system-ui,sans-serif}main{max-width:1100px;margin:0 auto;padding:48px 24px}h1{font:400 clamp(2rem,5vw,3rem)/1.05 Georgia,serif;margin:0 0 8px}h2{font:400 1.5rem/1.2 Georgia,serif;margin:40px 0 12px}p.kicker{font:10px ui-monospace,monospace;letter-spacing:.2em;text-transform:uppercase;color:#675f57;margin:0 0 20px}table{width:100%;border-collapse:collapse;background:#fffdf8;border:1px solid #ded7c8;font-size:13px}th,td{padding:8px 10px;border-bottom:1px solid #ece5d8;text-align:left;vertical-align:top}th{font:10px ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:#675f57;background:#f4efe4}code{font-family:ui-monospace,SFMono-Regular,monospace;font-size:12px}pre{background:#241f1c;color:#f6f1e6;padding:18px;border-radius:6px;overflow:auto;font-size:12px;line-height:1.5}.note{color:#5f564e;font-size:13px}ul{color:#3b342f}
+</style></head><body><main>
+<p class="kicker">Nexora Books · staging · 2026-12-04</p>
+<h1>Final SEO snapshot</h1>
+<p class="note">Captured from <code>https://staging.nexorasoftwares.space</code> after release 20261204-194857. The marketing page is the only indexable document; workspace routes are <code>noindex</code> by design.</p>
+<h2>Routes and metadata</h2>
+<table><thead><tr><th>Screen</th><th>Path</th><th>HTTP</th><th>Title</th><th>Robots</th><th>Canonical</th><th>H1</th><th>Main</th><th>Empty alt</th></tr></thead><tbody>
+<tr><td>home</td><td><code>/</code></td><td>200</td><td>Nexora Books — GST billing, accounting &amp; returns</td><td><code>index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1</code></td><td><code>https://nexorasoftwares.space/</code></td><td>1</td><td>1</td><td>2</td></tr>
+<tr><td>login</td><td><code>/#/erp/login</code></td><td>200</td><td>Sign in · Nexora Books</td><td><code>noindex, nofollow</code></td><td><code>—</code></td><td>1</td><td>1</td><td>1</td></tr>
+<tr><td>notFound</td><td><code>/pricing</code></td><td>404</td><td>Page not found — Nexora Books</td><td><code>noindex, follow</code></td><td><code>—</code></td><td>1</td><td>1</td><td>0</td></tr>
+<tr><td>dashboard</td><td><code>/#/erp/dashboard</code></td><td>200</td><td>Workspace · Nexora Books</td><td><code>noindex, nofollow</code></td><td><code>—</code></td><td>2</td><td>1</td><td>3</td></tr>
+</tbody></table>
+<p class="note">Empty alt counts include the decorative logo mark (intentionally <code>alt=""</code> inside a labelled home link).</p>
+<h2>Home page JSON-LD</h2>
+<pre>{
+  &quot;@context&quot;: &quot;https://schema.org&quot;,
+  &quot;@graph&quot;: [
+    {
+      &quot;@type&quot;: &quot;Organization&quot;,
+      &quot;@id&quot;: &quot;https://nexorasoftwares.space/#organization&quot;,
+      &quot;name&quot;: &quot;Nexora Books&quot;,
+      &quot;url&quot;: &quot;https://nexorasoftwares.space/&quot;,
+      &quot;logo&quot;: {
+        &quot;@type&quot;: &quot;ImageObject&quot;,
+        &quot;url&quot;: &quot;https://nexorasoftwares.space/brand/icon-512.png&quot;,
+        &quot;width&quot;: 512,
+        &quot;height&quot;: 512
+      }
+    },
+    {
+      &quot;@type&quot;: &quot;WebSite&quot;,
+      &quot;@id&quot;: &quot;https://nexorasoftwares.space/#website&quot;,
+      &quot;url&quot;: &quot;https://nexorasoftwares.space/&quot;,
+      &quot;name&quot;: &quot;Nexora Books&quot;,
+      &quot;description&quot;: &quot;GST billing, vouchers, day book, ledgers and subscription control for Indian businesses and CA firms.&quot;,
+      &quot;publisher&quot;: {
+        &quot;@id&quot;: &quot;https://nexorasoftwares.space/#organization&quot;
+      },
+      &quot;inLanguage&quot;: &quot;en-IN&quot;
+    },
+    {
+      &quot;@type&quot;: &quot;SoftwareApplication&quot;,
+      &quot;@id&quot;: &quot;https://nexorasoftwares.space/#software&quot;,
+      &quot;name&quot;: &quot;Nexora Books&quot;,
+      &quot;applicationCategory&quot;: &quot;BusinessApplication&quot;,
+      &quot;applicationSubCategory&quot;: &quot;Accounting software&quot;,
+      &quot;operatingSystem&quot;: &quot;Web&quot;,
+      &quot;url&quot;: &quot;https://nexorasoftwares.space/&quot;,
+      &quot;description&quot;: &quot;GST invoicing, vouchers, day book, ledgers and returns for Indian businesses and CA firms.&quot;,
+      &quot;publisher&quot;: {
+        &quot;@id&quot;: &quot;https://nexorasoftwares.space/#organization&quot;
+      },
+      &quot;offers&quot;: [
+        {
+          &quot;@type&quot;: &quot;Offer&quot;,
+          &quot;name&quot;: &quot;Individual — monthly&quot;,
+          &quot;price&quot;: &quot;500&quot;,
+          &quot;priceCurrency&quot;: &quot;INR&quot;,
+          &quot;url&quot;: &quot;https://nexorasoftwares.space/#pricing&quot;,
+          &quot;priceSpecification&quot;: {
+            &quot;@type&quot;: &quot;UnitPriceSpecification&quot;,
+            &quot;price&quot;: &quot;500&quot;,
+            &quot;priceCurrency&quot;: &quot;INR&quot;,
+            &quot;unitCode&quot;: &quot;MON&quot;,
+            &quot;billingDuration&quot;: 1
+          }
+        },
+        {
+          &quot;@type&quot;: &quot;Offer&quot;,
+          &quot;name&quot;: &quot;Individual — yearly&quot;,
+          &quot;price&quot;: &quot;4000&quot;,
+          &quot;priceCurrency&quot;: &quot;INR&quot;,
+          &quot;url&quot;: &quot;https://nexorasoftwares.space/#pricing&quot;,
+          &quot;priceSpecification&quot;: {
+            &quot;@type&quot;: &quot;UnitPriceSpecification&quot;,
+            &quot;price&quot;: &quot;4000&quot;,
+            &quot;priceCurrency&quot;: &quot;INR&quot;,
+            &quot;unitCode&quot;: &quot;ANN&quot;,
+            &quot;billingDuration&quot;: 1
+          }
+        },
+        {
+          &quot;@type&quot;: &quot;Offer&quot;,
+          &quot;name&quot;: &quot;CA Firm — monthly&quot;,
+          &quot;price&quot;: &quot;2000&quot;,
+          &quot;priceCurrency&quot;: &quot;INR&quot;,
+          &quot;url&quot;: &quot;https://nexorasoftwares.space/#pricing&quot;,
+          &quot;priceSpecification&quot;: {
+            &quot;@type&quot;: &quot;UnitPriceSpecification&quot;,
+            &quot;price&quot;: &quot;2000&quot;,
+            &quot;priceCurrency&quot;: &quot;INR&quot;,
+            &quot;unitCode&quot;: &quot;MON&quot;,
+            &quot;billingDuration&quot;: 1
+          }
+        },
+        {
+          &quot;@type&quot;: &quot;Offer&quot;,
+          &quot;name&quot;: &quot;CA Firm — yearly&quot;,
+          &quot;price&quot;: &quot;20000&quot;,
+          &quot;priceCurrency&quot;: &quot;INR&quot;,
+          &quot;url&quot;: &quot;https://nexorasoftwares.space/#pricing&quot;,
+          &quot;priceSpecification&quot;: {
+            &quot;@type&quot;: &quot;UnitPriceSpecification&quot;,
+            &quot;price&quot;: &quot;20000&quot;,
+            &quot;priceCurrency&quot;: &quot;INR&quot;,
+            &quot;unitCode&quot;: &quot;ANN&quot;,
+            &quot;billingDuration&quot;: 1
+          }
+        }
+      ]
+    }
+  ]
+}</pre>
+<h2>Evidence</h2>
+<ul><li><code>qa-artifacts/seo/after/crawl.json</code> — status, redirects, titles, descriptions, canonical, robots, headings, alt, links.</li><li><code>qa-artifacts/seo/after/axe.json</code> — zero violations on home, login and dashboard.</li><li><code>qa-artifacts/seo/after/lh-*.json</code> — four Lighthouse reports.</li><li><code>qa-artifacts/seo/after/screens/</code> — home, login, dashboard and 404 screenshots.</li></ul>
+</main></body></html>
