@@ -17,10 +17,14 @@ http:
       entryPoints: ["http"]
       middlewares: ["nexora-staging-redirect-https"]
       service: nexora-staging-app
+      # Coolify may also label a container for this hostname; an explicit high
+      # priority keeps the ERP staging service authoritative without touching it.
+      priority: 1000
     nexora-staging-https:
       rule: "Host(`staging.nexorasoftwares.space`)"
       entryPoints: ["https"]
       service: nexora-staging-app
+      priority: 1000
       tls:
         certResolver: letsencrypt
 
