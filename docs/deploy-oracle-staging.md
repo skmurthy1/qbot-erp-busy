@@ -240,6 +240,13 @@ The file routes:
 | `nexora-staging-http` | `http` | `Host(staging.nexorasoftwares.space)` | redirect to HTTPS |
 | `nexora-staging-https` | `https` | same host | `http://host.docker.internal:3302` |
 
+Both routers set `priority: 1000`. Coolify may also label a container for the same
+hostname (on 2026-12-04 an unrelated `nexora-books-staging` Next.js container claimed it);
+the explicit priority keeps the ERP staging service authoritative without touching that
+container. If the public host serves the wrong application, check
+`docker ps --format '{{.Names}}'` and the container's
+`traefik.http.routers.*.rule` labels before changing anything else.
+
 TLS uses the existing `letsencrypt` certificate resolver, so no new ACME account or
 resolver is created. The live `five-apps.yaml` uses the same resolver.
 
