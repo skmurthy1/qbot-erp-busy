@@ -199,6 +199,65 @@ describe('brs', () => {
     expect(lines[1]).toMatchObject({ debit: 0, credit: 12000 });
   });
 
+  it('reads a signed amount column as withdrawals and deposits', () => {
+    const csv = [
+      'Date,Narration,Amount',
+      '2026-11-05,ATM withdrawal,-2500',
+      '2026-11-06,Salary credit,50000',
+    ].join('\n');
+    const lines = parseBankCsv(csv);
+    expect(lines[0]).toMatchObject({ debit: 2500, credit: 0 });
+    expect(lines[1]).toMatchObject({ debit: 0, credit: 50000 });
+  });
+
+  it('honours Dr/Cr written into the amount cell or a one-letter type column', () => {
+    const suffixed = parseBankCsv(
+      ['Date,Narration,Amount', '2026-11-05,ATM withdrawal,2500 Dr', '2026-11-06,Salary,50000Cr'].join(
+        '\n',
+      ),
+    );
+    expect(suffixed[0]).toMatchObject({ debit: 2500, credit: 0 });
+    expect(suffixed[1]).toMatchObject({ debit: 0, credit: 50000 });
+
+    const typed = parseBankCsv(
+      ['Date,Narration,Amount,Type', '2026-11-05,ATM,2500,D', '2026-11-06,Salary,5000,C'].join('\n'),
+    );
+    expect(typed[0]).toMatchObject({ debit: 2500, credit: 0 });
+    expect(typed[1]).toMatchObject({ debit: 0, credit: 5000 });
+  });
+
+  it('ignores Dr/Cr markers in the Debit/Credit columns rather than reading zero', () => {
+    const csv = [
+      'Date,Narration,Debit,Credit',
+      '2026-11-05,ATM withdrawal,"2,500.00 Dr",',
+      '2026-11-06,Salary,,50000.00 Cr',
+    ].join('\n');
+    const lines = parseBankCsv(csv);
+    expect(lines[0]).toMatchObject({ debit: 2500, credit: 0 });
+    expect(lines[1]).toMatchObject({ debit: 0, credit: 50000 });
+  });
+
+  it('does not mistake an Address column for the Dr column', () => {
+    const csv = [
+      'Date,Narration,Address,Debit,Credit',
+      '2026-11-05,ATM withdrawal,12 MG Road,2500,',
+      '2026-11-06,Salary,12 MG Road,,50000',
+    ].join('\n');
+    const lines = parseBankCsv(csv);
+    expect(lines[0]).toMatchObject({ debit: 2500, credit: 0 });
+    expect(lines[1]).toMatchObject({ debit: 0, credit: 50000 });
+  });
+
+  it('drops rows carrying impossible calendar dates', () => {
+    const csv = [
+      'Date,Narration,Debit,Credit',
+      '2026-13-40,Bad month,100,',
+      '2026-02-30,Bad day,200,',
+      '2026-11-05,Good row,300,',
+    ].join('\n');
+    expect(parseBankCsv(csv).map((line) => line.date)).toEqual(['2026-11-05']);
+  });
+
   it('returns nothing for CSVs without a usable date column', () => {
     expect(parseBankCsv('Narration,Extra\nNo date here,1')).toEqual([]);
     expect(parseBankCsv('')).toEqual([]);

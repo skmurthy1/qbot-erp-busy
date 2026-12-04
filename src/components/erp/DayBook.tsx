@@ -55,6 +55,7 @@ import {
   copyOfVoucher,
   deleteReasonProblem,
   deriveState,
+  filedPeriodGate,
   isPostDatedVoucher,
   lifecycleRule,
   nextFreeNumber,
@@ -316,7 +317,17 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
     }
     const by = workingAs?.name || client.ownerName || 'Approver';
     if (decision === 'approved') {
-      dispatch({ type: 'voucher/approve', clientId: client.id, voucherId: voucher.id, by, comment: comment.trim() || undefined });
+      const lock = periodLockGate(dataset, voucher.date);
+      if (lock.blocked) {
+        toast(lock.note, 'error');
+        return;
+      }
+      const filed = filedPeriodGate(dataset, voucher.date);
+      if (filed.blocked) {
+        toast(filed.path, 'error');
+        return;
+      }
+      dispatch({ type: 'voucher/approve', clientId: client.id, voucherId: voucher.id, by, actor: by, comment: comment.trim() || undefined });
       await flushCloudWithin();
       toast(`${voucher.number} approved by ${by} — it now counts in the books and in the return (§17.3 approved)`, 'success');
     } else {
@@ -324,7 +335,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
         toast('A rejection needs the reason — the author edits and resubmits against it (§17.3 needs_review)', 'error');
         return;
       }
-      dispatch({ type: 'voucher/reject', clientId: client.id, voucherId: voucher.id, by, comment: comment.trim() });
+      dispatch({ type: 'voucher/reject', clientId: client.id, voucherId: voucher.id, by, actor: by, comment: comment.trim() });
       await flushCloudWithin();
       toast(`${voucher.number} sent back to ${voucher.partyName || 'the author'} as a draft with your note (TC-062)`, 'success');
       setRejecting(null);
@@ -345,6 +356,11 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
       const lock = periodLockGate(dataset, voucher.date);
       if (lock.blocked) {
         toast(lock.note, 'error');
+        return;
+      }
+      const filed = filedPeriodGate(dataset, voucher.date);
+      if (filed.blocked) {
+        toast(filed.path, 'error');
         return;
       }
       dispatch({ type: 'voucher/post', clientId: client.id, voucherId: voucher.id });
@@ -832,7 +848,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => {
+                        onClick={async () => {
                           dispatch({
                             type: 'voucher/alter',
                             clientId: client.id,
@@ -842,6 +858,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
                             // conduct summary never reads heavy approval use as book-tampering.
                             submission: true,
                           });
+                          await flushCloudWithin();
                           toast(`${selected.number} submitted for approval — it drops out of the return until someone signs it (§17.3)`, 'success');
                           setSelectedId(null);
                         }}

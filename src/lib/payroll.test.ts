@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { AttendanceRecord, Employee } from '@/types/erp';
+import type { AttendanceRecord, Employee, ErpDataset } from '@/types/erp';
+import type { ISODate } from '@/types/admin';
+import { emptyDataset } from './dataset';
 import { voucherToLedgerEntries } from './gst';
 import {
   buildPayrollVoucher,
@@ -7,6 +9,7 @@ import {
   missingRegister,
   monthLabel,
   monthlyPayrollCost,
+  payrollPostingGate,
   payrollTotals,
   payrollVoucherDate,
   prevMonth,
@@ -249,5 +252,38 @@ describe('buildPayrollVoucher (P-056)', () => {
     expect(
       buildPayrollVoucher(attended, { id: 'v', number: 'PRL/1', date: '2026-10-31' }).narration,
     ).toContain('22 paid days');
+  });
+});
+
+describe('payrollPostingGate — the Pay Voucher clears the same walls as any posting', () => {
+  const date = '2026-10-31' as ISODate;
+  const datasetWith = (patch: Partial<ErpDataset>): ErpDataset => ({
+    ...emptyDataset('2026-11-26'),
+    ...patch,
+  });
+
+  it('lets a run post in an open, unfiled month', () => {
+    expect(payrollPostingGate(datasetWith({}), date)).toBeNull();
+  });
+
+  it('refuses a month behind a periodic lock', () => {
+    const gate = payrollPostingGate(
+      datasetWith({ periodLock: { mode: 'periodic', tillDate: '2026-10-31' } }),
+      date,
+    );
+    expect(gate).toContain('periodic lock up to 2026-10-31');
+  });
+
+  it('refuses a month whose GSTR-1 is already filed', () => {
+    const gate = payrollPostingGate(
+      datasetWith({
+        gstFilings: [
+          { period: '2026-10', gstr1: { filedAt: '2026-11-10T00:00:00.000Z', ackNumber: 'ACK-1' } },
+        ],
+      }),
+      date,
+    );
+    expect(gate).toContain('2026-10 was filed');
+    expect(gate).toContain('ACK-1');
   });
 });

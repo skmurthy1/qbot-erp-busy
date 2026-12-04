@@ -472,7 +472,7 @@ export function BillsView({ client, today }: { client: TenantClient; today: ISOD
               <Tr key={bill.id}>
                 <Td mono>
                   {bill.number}
-                  {bill.kind === 'credit-note' ? (
+                  {bill.kind === 'credit-note' || bill.kind === 'debit-note' ? (
                     <span className="ml-2 font-mono text-[10px] uppercase text-muted-foreground">
                       note
                     </span>

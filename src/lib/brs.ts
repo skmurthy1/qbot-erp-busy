@@ -6,6 +6,7 @@ import type {
   LedgerEntry,
 } from '@/types/erp';
 import { round2, toNumber } from './money';
+import { isCalendarDate } from './date';
 import { uid } from './id';
 
 export interface BrsBookRow {
@@ -194,19 +195,23 @@ const MONTHS: Record<string, string> = {
 
 function normalizeDate(value: string): ISODate | null {
   const text = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text as ISODate;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return isCalendarDate(text) ? (text as ISODate) : null;
+  }
   const dmy = text.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/);
   if (dmy) {
     const [, d, m, y] = dmy;
     const year = y.length === 2 ? `20${y}` : y;
-    return `${year}-${m.padStart(2, '0')}-${d.padStart(2, '0')}` as ISODate;
+    const iso = `${year}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    return isCalendarDate(iso) ? (iso as ISODate) : null;
   }
   const textual = text.match(/^(\d{1,2})[\s-]+([a-z]+)[\s-]+(\d{2,4})$/i);
   if (textual) {
     const [, d, monthName, y] = textual;
     const month = MONTHS[monthName.toLowerCase().slice(0, 4)] ?? MONTHS[monthName.toLowerCase().slice(0, 3)];
     const year = y.length === 2 ? `20${y}` : y;
-    if (month) return `${year}-${month}-${d.padStart(2, '0')}` as ISODate;
+    const iso = month ? `${year}-${month}-${d.padStart(2, '0')}` : '';
+    if (iso && isCalendarDate(iso)) return iso as ISODate;
   }
   return null;
 }
@@ -249,8 +254,47 @@ function parseCsvRows(text: string): string[][] {
   return rows;
 }
 
+function cleanMoney(value: string): number {
+  const text = value
+    .replace(/[₹,\s]/g, '')
+    .replace(/^(dr|cr)\.?/i, '')
+    .replace(/(dr|cr)\.?$/i, '');
+  return toNumber(text);
+}
+
 function money(value: string): number {
-  return round2(Math.abs(toNumber(value.replace(/[₹,\s]/g, ''))));
+  return round2(Math.abs(cleanMoney(value)));
+}
+
+/** A Dr/Cr marker written into the amount cell or a type column. */
+function moneyDirection(value: string): 'debit' | 'credit' | null {
+  const text = value.trim().toLowerCase();
+  if (!text) return null;
+  if (text === 'd' || text === 'w') return 'debit';
+  if (text === 'c') return 'credit';
+  if (/(^|[\s(])(dr|debit|withdrawal)\b/.test(text) || /dr\.?$/.test(text)) return 'debit';
+  if (/(^|[\s(])(cr|credit|deposit)\b/.test(text) || /cr\.?$/.test(text)) return 'credit';
+  return null;
+}
+
+/** Header cells are compared on whole words, so "Address" cannot pose as "Dr". */
+function headerMatches(cell: string, name: string): boolean {
+  if (!name) return false;
+  if (name.length <= 2) {
+    return cell.split(/[^a-z0-9]+/).includes(name);
+  }
+  return cell.includes(name);
+}
+
+/** A statement is the same document when its rows carry the same date, money and text. */
+export function statementSignature(lines: BankStatementLine[]): string {
+  return lines
+    .map((line) => `${line.date}|${line.debit}|${line.credit}|${line.narration}|${line.ref}`)
+    .join('\n');
+}
+
+export function sameStatement(left: BankStatementLine[], right: BankStatementLine[]): boolean {
+  return statementSignature(left) === statementSignature(right);
 }
 
 export function parseBankCsv(text: string): BankStatementLine[] {
@@ -259,7 +303,7 @@ export function parseBankCsv(text: string): BankStatementLine[] {
 
   const header = rows[0].map((cell) => cell.trim().toLowerCase());
   const findColumn = (...names: string[]) =>
-    header.findIndex((cell) => names.some((name) => cell.includes(name)));
+    header.findIndex((cell) => names.some((name) => headerMatches(cell, name)));
 
   let dateColumn = findColumn('date', 'txn date', 'value date');
   let narrationColumn = findColumn('narration', 'description', 'particulars', 'remarks');
@@ -278,6 +322,8 @@ export function parseBankCsv(text: string): BankStatementLine[] {
     refColumn = 4;
   }
 
+  const typeColumn = findColumn('type', 'dr/cr', 'direction');
+
   const lines: BankStatementLine[] = [];
   for (const row of body) {
     const date = normalizeDate(row[dateColumn] ?? '');
@@ -286,13 +332,17 @@ export function parseBankCsv(text: string): BankStatementLine[] {
     let debit = 0;
     let credit = 0;
     if (amountColumn >= 0) {
-      const amount = money(row[amountColumn] ?? '');
-      const typeCell = (row[findColumn('type', 'dr/cr', 'direction')] ?? '').toLowerCase();
-      if (typeCell.startsWith('d') || typeCell.includes('debit') || typeCell.includes('withdrawal')) {
-        debit = amount;
-      } else {
-        credit = amount;
-      }
+      const raw = row[amountColumn] ?? '';
+      const amount = money(raw);
+      const cellDirection = moneyDirection(raw);
+      const typeDirection = typeColumn >= 0 ? moneyDirection(row[typeColumn] ?? '') : null;
+      if (cellDirection === 'debit') debit = amount;
+      else if (cellDirection === 'credit') credit = amount;
+      else if (typeDirection === 'debit') debit = amount;
+      else if (typeDirection === 'credit') credit = amount;
+      // No Dr/Cr marker: a signed amount is the bank convention — negative is money out.
+      else if (cleanMoney(raw) < 0) debit = amount;
+      else credit = amount;
     } else {
       debit = money(row[debitColumn] ?? '');
       credit = money(row[creditColumn] ?? '');

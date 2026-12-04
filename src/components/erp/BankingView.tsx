@@ -12,6 +12,7 @@ import type { PdcStatus } from '@/lib/pdc';
 import { cn } from '@/lib/cn';
 import { toCsv } from '@/lib/csv';
 import { formatDate, formatShortDate } from '@/lib/date';
+import { flushCloudWithin } from '@/lib/cloudFlush';
 import { formatINR, formatINRDecimal } from '@/lib/money';
 import {
   BRS_CSV_TEMPLATE,
@@ -21,6 +22,7 @@ import {
   brsSummary,
   matchCandidates,
   parseBankCsv,
+  sameStatement,
 } from '@/lib/brs';
 import {
   LEGAL_TRANSITIONS,
@@ -118,10 +120,14 @@ export function BankingView({ client, today }: { client: TenantClient; today: IS
   const staleCount = pdcCounts.stale.count + pdcCounts.cancelled.count;
   const visiblePdc = pdcRows.filter((row) => pdcFilter === 'all' || row.status === pdcFilter);
 
-  const importText = (text: string, fileName: string) => {
+  const importText = async (text: string, fileName: string) => {
     const lines = parseBankCsv(text);
     if (lines.length === 0) {
       toast('No statement rows found — check the CSV columns.', 'error');
+      return;
+    }
+    if (sameStatement(brs.lines, lines)) {
+      toast('This statement is already loaded — the reconciliation is unchanged.', 'default');
       return;
     }
     dispatch({
@@ -130,6 +136,7 @@ export function BankingView({ client, today }: { client: TenantClient; today: IS
       lines,
       fileName,
     });
+    await flushCloudWithin();
     toast(`${lines.length} statement lines imported`, 'success');
     setPasted('');
   };
@@ -141,12 +148,13 @@ export function BankingView({ client, today }: { client: TenantClient; today: IS
     reader.readAsText(file);
   };
 
-  const autoMatchAll = () => {
+  const autoMatchAll = async () => {
     const next = autoMatches(dataset, brs.lines, brs.matches);
     const added = next.length - brs.matches.length;
     for (const match of next.slice(brs.matches.length)) {
       dispatch({ type: 'brs/match', clientId: client.id, match });
     }
+    if (added > 0) await flushCloudWithin();
     toast(
       added > 0
         ? `${added} entr${added === 1 ? 'y' : 'ies'} auto-matched`

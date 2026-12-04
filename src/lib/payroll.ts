@@ -9,6 +9,7 @@ import type {
 } from '@/types/erp';
 import type { ISODate } from '@/types/admin';
 import { round2 } from './money';
+import { filedPeriodGate, periodLockGate } from './voucherLifecycle';
 
 const BASIC_RATIO = 0.5;
 const PF_RATE = 0.12;
@@ -264,4 +265,16 @@ export function payrollVoucherDate(month: string, today: ISODate): ISODate {
   if (!year || !mon) return today;
   const last = new Date(Date.UTC(year, mon, 0)).toISOString().slice(0, 10) as ISODate;
   return last > today ? today : last;
+}
+
+/**
+ * The gates a Pay Voucher has to clear, the same ones voucher entry applies to
+ * any posting: a locked period and a month whose GST return is already filed.
+ * Returns the reason the run may not post, or null when it is clear.
+ */
+export function payrollPostingGate(dataset: ErpDataset, date: ISODate): string | null {
+  const lock = periodLockGate(dataset, date);
+  if (lock.blocked) return lock.note;
+  const filed = filedPeriodGate(dataset, date);
+  return filed.blocked ? filed.path : null;
 }

@@ -157,6 +157,7 @@ import { depreciationForYear, fyLabelYear, normalizeFyLabel, sameFy } from '@/li
 import { nextVoucherNumber, voucherToLedgerEntries } from '@/lib/gst';
 import { baseCurrencyOf, cleanRate, currencyMeta, currencySymbol, isKnownCurrency } from '@/lib/fx';
 import { landedJournal } from '@/lib/landed';
+import { sameStatement } from '@/lib/brs';
 import { round2 } from '@/lib/money';
 import {
   canMove,
@@ -1381,6 +1382,14 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         : `${meta.label} ${action.voucher.number} altered · ${action.voucher.total.toFixed(2)}${
             reason ? ` · reason: ${reason}` : ''
           }${overrun ? ` · ${overrun}` : ''}`;
+      let approval: ApprovalRecord | undefined;
+      if (heldByBudget) {
+        approval = { requestedAt: at, requestedBy: actor, comment: budgetApprovalStamp(gate!) };
+      } else if (submission) {
+        approval = { requestedAt: at, requestedBy: actor };
+      } else {
+        approval = action.voucher.approval ?? existing.approval;
+      }
       const altered: Voucher = {
         ...action.voucher,
         clientId: action.clientId,
@@ -1390,9 +1399,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         status: heldByBudget
           ? 'approval'
           : (action.voucher.status ?? existing.status ?? 'posted'),
-        approval: heldByBudget
-          ? { requestedAt: at, requestedBy: actor, comment: budgetApprovalStamp(gate!) }
-          : (action.voucher.approval ?? existing.approval),
+        approval,
         postedAt: action.voucher.postedAt ?? existing.postedAt,
         // P-105 — a submission re-posts the same entry, so the reason the last alteration was
         // given stays on the record instead of being blanked by a status change.
@@ -2222,6 +2229,11 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
 
     case 'brs/import': {
       const base = datasetOf(state, action.clientId);
+      // A file that parsed to nothing is not a statement; replacing the loaded one with
+      // zero rows would wipe both the statement and the reconciliation work.
+      if (!action.lines.length) return state;
+      // Re-importing the same statement must not throw away the matches already made.
+      if (sameStatement(base.brs.lines, action.lines)) return state;
       const dataset = withAudit(
         {
           ...base,

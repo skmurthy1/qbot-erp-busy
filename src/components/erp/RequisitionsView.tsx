@@ -23,6 +23,7 @@ import { Select } from '@/components/ui/Select';
 import { Table, Td, Th, THead, Tr } from '@/components/ui/Table';
 import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
+import { flushCloudWithin } from '@/lib/cloudFlush';
 import { formatDate, formatDateTime, nowISO } from '@/lib/date';
 import { nextOrderNumber } from '@/lib/gst';
 import { uid } from '@/lib/id';
@@ -286,7 +287,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
         ...(line.note.trim() ? { note: line.note.trim() } : {}),
       }));
 
-  const submit = (status: 'draft' | 'pending') => {
+  const submit = async (status: 'draft' | 'pending') => {
     if (!draft) return;
     const lines = toLines(draft);
     const candidate: PurchaseRequisition = {
@@ -322,6 +323,9 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
     dispatch({ type: 'requisition/save', clientId: client.id, requisition: candidate, actor: actor() });
     if (status === 'pending') {
       dispatch({ type: 'requisition/status', clientId: client.id, requisitionId: draft.id, status: 'pending', actor: actor() });
+    }
+    await flushCloudWithin();
+    if (status === 'pending') {
       toast(
         `${candidate.number || 'Indent'} submitted for approval. ${
           candidate.raisedBy
@@ -335,7 +339,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
     setErrors([]);
   };
 
-  const move = (row: PurchaseRequisition, to: RequisitionStatus) => {
+  const move = async (row: PurchaseRequisition, to: RequisitionStatus) => {
     if (!canMoveRequisition(row.status, to)) {
       toast(`An indent marked ${requisitionStatusLabel(row.status)} cannot become ${requisitionStatusLabel(to)}.`, 'error');
       return;
@@ -363,6 +367,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
         return;
       }
       dispatch({ type: 'requisition/status', clientId: client.id, requisitionId: row.id, status: 'pending', actor: actor() });
+      await flushCloudWithin();
       toast(`${row.number} is with the approver now. The clock they are measured on starts today.`, 'success');
       return;
     }
@@ -376,7 +381,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
     }
   };
 
-  const decide = () => {
+  const decide = async () => {
     if (!ask) return;
     dispatch({
       type: 'requisition/status',
@@ -386,6 +391,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
       ...(comment.trim() ? { comment: comment.trim() } : {}),
       actor: actor(),
     });
+    await flushCloudWithin();
     toast(
       ask.to === 'approved'
         ? `${ask.row.number} approved at ${formatINR(ask.row.estimatedValue)}. It can become a purchase order now.`
@@ -403,7 +409,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
    * function the tests drive. The estimate rides across as the order rate, and the buyer is free
    * to change it — an indent is a request, not a quote.
    */
-  const convert = (row: PurchaseRequisition) => {
+  const convert = async (row: PurchaseRequisition) => {
     if (!can('voucher.create')) {
       toast(`${operator?.name ?? 'This role'} may not raise a purchase order.`, 'error');
       return;
@@ -415,6 +421,7 @@ export function RequisitionsView({ client, today }: { client: TenantClient; toda
       nextOrderNumber(dataset.orders, 'purchase_order', today),
     );
     dispatch({ type: 'requisition/convert', clientId: client.id, requisitionId: row.id, order, actor: actor() });
+    await flushCloudWithin();
     setViewId(null);
     toast(`${row.number} became ${order.number} against ${order.partyName}. The books still see nothing until the bill is entered.`, 'success');
   };

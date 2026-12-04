@@ -21,6 +21,7 @@ import { buildBusyDat, materializeBusyImport, parseBusyDat, sampleBusyDat } from
 import { VOUCHER_META } from '@/lib/constants';
 import { countOf } from '@/lib/count';
 import { activeVouchers } from '@/lib/dataset';
+import { flushCloudWithin } from '@/lib/cloudFlush';
 import { datasetForRestore } from '@/lib/restore';
 import { formatDate, nowISO } from '@/lib/date';
 import { slugify } from '@/lib/id';
@@ -853,13 +854,14 @@ export function DataBackupRestoreView({
             </Button>
             <Button
               variant="destructive"
-              onClick={() => {
+              onClick={async () => {
                 if (!restoreCandidate) return;
                 dispatch({
                   type: 'voucher/replaceAll',
                   clientId: client.id,
                   dataset: restoreCandidate.dataset,
                 });
+                await flushCloudWithin();
                 toast(
                   `Restored ${countOf(restoreCandidate.dataset.vouchers.length, 'voucher')} from ${restoreCandidate.filename}`,
                   'success',
