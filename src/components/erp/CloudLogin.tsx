@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
-import { cloudMessage } from '@/lib/cloud';
+import { cloudMessage, pickSignInClient } from '@/lib/cloud';
 import { navigate } from '@/lib/route';
 import { cloudLogin, cloudWorkspace } from '@/services/cloud';
 import { useAppDispatch } from '@/state/AppStateProvider';
@@ -62,15 +62,12 @@ export function CloudLogin() {
     }
 
     // The company last opened in this account wins, so a reload — or a fresh sign-in
-    // after switching companies — opens the same books. The email match is the first
-    // company the account ever created; it is the fallback for an older workspace.
-    const clients = remote.data.clients;
-    const sessionId = remote.data.erpSession?.clientId ?? '';
-    const client =
-      clients.find((entry) => entry.id === sessionId && entry.isActive) ??
-      clients.find((entry) => (entry.email ?? '').trim().toLowerCase() === account) ??
-      clients.find((entry) => entry.isActive) ??
-      clients[0];
+    // after switching companies — opens the same books.
+    const client = pickSignInClient(
+      remote.data.clients,
+      account,
+      remote.data.erpSession?.clientId,
+    );
     if (!client) {
       setBusy(false);
       setError('This account has no company yet. Start a free trial to create one.');
