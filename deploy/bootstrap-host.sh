@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Provision an Ubuntu 24.04 host for the self-hosted Nexora Books ERP.
 #
-#   sudo DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" ./deploy/bootstrap-hostinger.sh
+#   sudo DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" ./deploy/bootstrap-host.sh
 #
 # The script is idempotent: rerunning it installs missing packages, re-adds the deploy
 # key, rewrites the managed config files and leaves existing data untouched. It never
@@ -23,7 +23,7 @@ log() { printf '\n== %s ==\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Run this as root (sudo ./deploy/bootstrap-hostinger.sh)." >&2
+  echo "Run this as root (sudo ./deploy/bootstrap-host.sh)." >&2
   exit 1
 fi
 

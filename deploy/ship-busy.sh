@@ -7,8 +7,9 @@
 # The target is never stored in this repository: pass SSH_TARGET for every run (or keep
 # it in your shell profile). HEALTH_URL is optional and is only used for an extra
 # externally-visible check after the on-host health gate passes. On a host provisioned by
-# deploy/bootstrap-hostinger.sh use APP_ROOT=/srv/nexora, SSH_KEY=~/.ssh/nexora_deploy and
-# HEALTH_HOST=127.0.0.1.
+# deploy/bootstrap-host.sh use APP_ROOT=/srv/nexora, SSH_KEY=~/.ssh/nexora_deploy and
+# HEALTH_HOST=127.0.0.1. Staging on the Oracle host passes APP_ROOT=/srv/nexora-staging,
+# PORT=3302, PM2_APP=nexora-busy-staging and ECOSYSTEM=deploy/ecosystem.staging.config.cjs.
 #
 # The database is never part of a release: it lives in $APP_ROOT/data and a copy is taken
 # into $APP_ROOT/backups before the symlink flips. The health gate and a schema check run
@@ -16,14 +17,13 @@
 set -euo pipefail
 
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/nexora_deploy}
-if [ ! -f "$SSH_KEY" ] && [ -f "$HOME/.ssh/nexora_kvm1_ed25519" ]; then
-  SSH_KEY=$HOME/.ssh/nexora_kvm1_ed25519
-fi
 SSH_TARGET=${SSH_TARGET:-}
 : "${SSH_TARGET:?Set SSH_TARGET=user@host for the deployment target (e.g. SSH_TARGET=root@203.0.113.10 ./deploy/ship-busy.sh)}"
 APP_ROOT=${APP_ROOT:-/root/nexora-busy}
 KEEP_RELEASES=${KEEP_RELEASES:-5}
 PORT=${PORT:-3301}
+PM2_APP=${PM2_APP:-nexora-busy}
+ECOSYSTEM=${ECOSYSTEM:-deploy/ecosystem.config.cjs}
 HEALTH_HOST=${HEALTH_HOST:-172.17.0.1}
 HEALTH_URL=${HEALTH_URL:-}
 DB_FILE=${DB_FILE:-$APP_ROOT/data/nexora-books.db}
@@ -34,7 +34,7 @@ if [ "${1:-}" = "--status" ]; then
   ssh -i "$SSH_KEY" "$SSH_TARGET" "
     set -e
     echo '== pm2 =='
-    pm2 describe nexora-busy 2>/dev/null | sed -n '1,14p' || echo 'not registered'
+    pm2 describe $PM2_APP 2>/dev/null | sed -n '1,14p' || echo 'not registered'
     echo '== releases =='
     ls -1 $APP_ROOT/releases 2>/dev/null | tail -5
     echo '== current =='
@@ -56,7 +56,7 @@ echo "== collect =="
 rm -rf "server/.tmp-test"
 mkdir -p .tmp/ship
 tar --exclude=node_modules --exclude=.tmp-test --exclude=server/test -czf .tmp/ship/busy-$STAMP.tar.gz \
-  dist server deploy/ecosystem.config.cjs deploy/check-schema.mjs
+  dist server "$ECOSYSTEM" deploy/check-schema.mjs
 
 echo "== upload =="
 scp -i "$SSH_KEY" .tmp/ship/busy-$STAMP.tar.gz "$SSH_TARGET:/tmp/busy-$STAMP.tar.gz"
@@ -69,7 +69,7 @@ ssh -i "$SSH_KEY" "$SSH_TARGET" "
   mkdir -p \$REL $APP_ROOT/data $APP_ROOT/logs $APP_ROOT/backups
   tar xzf /tmp/busy-$STAMP.tar.gz -C \$REL
   rm -f /tmp/busy-$STAMP.tar.gz
-  cp \$REL/deploy/ecosystem.config.cjs $APP_ROOT/ecosystem.config.cjs
+  cp \$REL/$ECOSYSTEM $APP_ROOT/ecosystem.config.cjs
 
   cd \$REL/server
   npm install --omit=dev --no-audit --no-fund --silent
@@ -113,7 +113,7 @@ ssh -i "$SSH_KEY" "$SSH_TARGET" "
     ls -1d $APP_ROOT/releases/* | sort | head -n -$KEEP_RELEASES | xargs -r rm -rf
   else
     echo 'deploy gate: FAILED (health or schema)'
-    pm2 logs nexora-busy --lines 40 --nostream || true
+    pm2 logs $PM2_APP --lines 40 --nostream || true
     if [ -n \"\$PREVIOUS\" ] && [ -d \"\$PREVIOUS\" ]; then
       echo \"rollback: \$PREVIOUS\"
       ln -sfn \$PREVIOUS $APP_ROOT/current

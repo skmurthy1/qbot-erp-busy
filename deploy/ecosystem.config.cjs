@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // ship-busy.sh copies this file into $APP_ROOT, so its own directory is the release
-// root: /root/nexora-busy on the Oracle host, /srv/nexora on the provisioned VPS.
+// root: /root/nexora-busy for live on the Oracle host, /srv/nexora for the bootstrap layout.
 const APP_ROOT = process.env.NEXORA_BUSY_ROOT || __dirname;
 const ENV_FILE = process.env.NEXORA_BUSY_ENV || path.join(APP_ROOT, 'env.secrets');
 
