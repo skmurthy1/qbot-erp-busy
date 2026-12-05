@@ -1,281 +1,231 @@
-# ERP BUSY — Nexora Books
+# ERP-BUSY — Nexora Books
 
-Indian GST accounting and billing software, built to live alongside Tally and BUSY:
-invoicing, day book, ledgers, inventory, returns, payroll and management reports in one
-browser application, with a real database, real logins and email-delivered password
-recovery behind it.
+Nexora Books is a GST-first accounting and billing application for Indian businesses and
+their chartered accountants. It runs entirely in the browser: vouchers, day book, ledgers,
+inventory, GST returns, banking, payroll and management reports share one database, with
+real accounts, email sign-in and password recovery behind them.
 
-* **Production name:** <https://nexorasoftwares.space>
-* **Deploy target:** not stored in this repository — set `SSH_TARGET` when shipping
-  (see [Deploying](#deploying)).
+* **Production:** <https://nexorasoftwares.space>
+* **Staging:** <https://staging.nexorasoftwares.space>
 
-Observed infrastructure at the time of writing (context only, **not** configuration):
+The deployment target is not stored in this repository; every ship passes it explicitly.
+See [Build and deploy](#build-and-deploy).
 
-| Host | Address | State |
-| --- | --- | --- |
-| Oracle Cloud | `129.225.90.149` | **Live** — answers `nexorasoftwares.space` from `/root/nexora-busy` |
-| Oracle Cloud (staging) | `129.225.90.149` | Staging instance at `/srv/nexora-staging`, `staging.nexorasoftwares.space` |
+## What it does
 
-Check DNS (`dig +short nexorasoftwares.space`), the host's `pm2 describe nexora-busy`
-and the live certificate before treating either address as current.
-
----
-
-## What it is
-
-Nexora Books is a **GST-first accounting package** for a trading or manufacturing business
-and its chartered accountant. The whole product runs in the browser; the server stores one
-account document per login and serves the application. Nothing is installed on the
-bookkeeper's machine.
-
-It is deliberately Tally-shaped where operators expect it:
-
-* voucher entry with F-key conventions and a keyboard command shell,
-* a day book you can filter, print and share,
-* ledgers with opening balances that roll forward,
-* GST returns prepared from posted vouchers, not re-typed,
-
-and deliberately modern where Tally is not: the same figures can be shared to a client on
-WhatsApp in one click, the books live in the cloud, and every screen works on an ordinary
-laptop screen.
-
-## Main modules
+Nexora Books is deliberately Tally-shaped where operators expect it — voucher entry with
+F-key conventions, a filterable day book, ledgers with opening balances that roll forward,
+and GST returns prepared from posted vouchers instead of re-typed — and deliberately
+modern where Tally is not: cloud books, one-click WhatsApp sharing and an ordinary laptop
+screen as the only requirement.
 
 | Area | What it does |
 | --- | --- |
-| **Billing** | Sales, purchase, credit note, debit note and receipt vouchers; GST split by CGST/SGST/IGST; amount in words; print and WhatsApp share |
-| **Day book** | Every voucher by date, filterable by type, with print, email and WhatsApp actions |
-| **Masters** | Ledger accounts, stock items, units, godowns, attributes, parties with GSTIN, state code and mobile |
-| **Ledgers & statements** | Ledger balances, trial balance, profit & loss, balance sheet, ratio analysis, each exportable as CSV and shareable |
+| **Billing** | Sales, purchase, credit/debit notes and receipts; CGST/SGST/IGST split; amount in words; print and WhatsApp share |
+| **Day book** | Every voucher by date, filterable by type, with print, email and share actions |
+| **Masters** | Ledger accounts, stock items, units, godowns, attributes, parties with GSTIN and state code |
+| **Ledgers & statements** | Ledger balances, trial balance, P&L, balance sheet, ratio analysis; CSV export and sharing |
 | **Inventory** | Stock items, batches, serials, valuation, physical stock, landed cost |
 | **GST** | GSTR-1, GSTR-3B, HSN summary, annual return data, ITC reconciliation, e-way bill data |
 | **Banking** | Bank ledger, BRS, post-dated cheques, cash-flow projection |
 | **Payroll** | Employees, salary runs, payslips, attendance register |
-| **Reports** | GST summary, sales/purchase registers, cash flow, projections, saved report views |
+| **Reports** | GST summary, sales/purchase registers, cash flow, projections, saved views |
 | **Compliance** | TDS, compliance documents, audit trail |
 | **Admin** | Tenant companies, portal users, security controls, backup and restore |
-| **Cloud** | Per-account workspace in the server database with version conflict detection |
+| **Cloud** | Per-account workspace with version-conflict detection and session management |
 
-## Signing in
+### Signing in
 
-The cloud build has its own accounts — no third-party identity provider.
+* Accounts are first-party; there is no third-party identity provider.
+* Registration answers identically whether or not a name is free and does not sign the
+  user in by itself.
+* Email confirmation is recorded but only required when `REQUIRE_EMAIL_VERIFICATION=1`.
+* "Forgot password" sends a one-hour, single-use link; opening it revokes other sessions.
+  Without SMTP configured the endpoint answers `503 mail_unavailable` rather than
+  pretending a mail was sent.
+* Passwords use PBKDF2-HMAC-SHA256 (600,000 iterations, per-user salt); reset and
+  verification links are stored as SHA-256 digests and consumed atomically.
 
-* **Create an account** from the sign-in panel. Use an email address so the address can
-  be confirmed and so password recovery works; a short handle also works. Registration
-  answers identically whether or not the name is free and does not by itself sign you
-  in: sign in with the password you chose.
-* **Confirm your email** from the link in the verification mail. Verification is
-  recorded but not required to sign in unless `REQUIRE_EMAIL_VERIFICATION=1`; when it
-  is on, registration requires an email address and sign-in waits for confirmation.
-* **Forgot password?** — the panel's link emails a one-hour, single-use reset link. Opening
-  the link asks for a new password, revokes every other session, and issues one fresh
-  session for that browser. Without SMTP the endpoint answers `503 mail_unavailable`
-  for every account rather than pretending a message was sent.
-* Passwords are stored as PBKDF2-HMAC-SHA256 (600,000 iterations, per-user salt). Reset
-  and verification links are stored only as SHA-256 digests; the plain tokens exist only
-  in the mail. Both are consumed with an atomic `used_at` update, so concurrent clicks
-  cannot both succeed.
+## Tech stack
 
-Mail is sent from **skmurthy1@gmail.com** over Gmail SMTP (app password). The credentials
-live in the server environment only (`NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS`) — never in this
-repository, never in the browser bundle.
+* **Front end:** React 19, TypeScript (strict), Tailwind CSS v4, hash routing, Vite.
+  Accounting engines are pure TypeScript modules in `src/lib` with tests beside them.
+* **Cloud API:** Node 22+ ESM router in `cloud/functions/` — origin checks, database-backed
+  login limiter, PBKDF2 passwords, digest-only sessions in a `__Host-` cookie, versioned
+  per-account workspace. The same router also runs as a Qoder Function.
+* **Host:** `server/index.mjs` + `server/app.mjs` serve the built SPA and mount the router
+  at `/api`, backed by SQLite through a small PostgREST-style adapter.
+* **Database:** SQLite (`node:sqlite`), file outside the release tree; schema in
+  `server/schema.sql` and `cloud/schema.sql`.
+* **Tests:** Vitest for units, `node:test` for the cloud router and server, Playwright for
+  end-to-end and live-site checks.
+* **Runtime:** pm2 under Node 22; the current Oracle host fronts the app with Coolify's
+  Traefik proxy. A Caddyfile is still shipped for the generic bootstrap layout.
 
-## Sending bills and reports on WhatsApp
-
-Every share button produces a normal `wa.me` link, so it works on desktop WhatsApp, WhatsApp
-Web and the phone app without an API key or a business account:
-
-* **Voucher / bill / receipt** — day book dialog and the "posted" dialog after entry.
-* **Ledger statement** — the ledger detail dialog.
-* **Statements** — trial balance, P&L, balance sheet and ratios.
-* **Reports** — GST and register summary.
-
-The message addresses the party's own mobile when the ledger master carries one
-(`https://wa.me/91XXXXXXXXXX?text=…`), and falls back to WhatsApp's contact picker when it
-does not (`https://wa.me/?text=…`). Numbers are normalised, so `+91 98765 43210`,
-`09876543210` and `9876543210` all produce the same link.
-
-## Architecture
+## Repository layout
 
 ```
-Browser ── SPA (React 19 + TypeScript, Vite) ── /api/* ── Node host (server/index.mjs)
-                                                           │
-                                                           ├─ cloud/functions/router.mjs
-                                                           │   (accounts, sessions, workspace,
-                                                           │    password reset, limiter)
-                                                           ├─ SQLite (node:sqlite)
-                                                           └─ Gmail SMTP (nodemailer)
-```
-
-* **Front end**: `src/` — React 19, TypeScript strict, Tailwind v4, hash routing. All
-  accounting engines are pure TypeScript modules in `src/lib` with unit tests beside them.
-* **Cloud API**: `cloud/functions/` — the router, with origin checks, a database-backed
-  login limiter, PBKDF2 password derivation, digest-only sessions in a `__Host-` cookie,
-  and a versioned per-account workspace document. The same files also run as a Qoder
-  Function.
-* **Host**: `server/index.mjs` reads the environment and starts `server/app.mjs`, which
-  serves `dist/` and mounts the router at `/api`, backed by SQLite through a small
-  PostgREST-style adapter (`server/cloud-db.mjs`). One Node process behind Caddy; pm2
-  keeps it alive. `server/cloud/` is a verbatim copy of `cloud/functions/` because the
-  release tarball ships only `server/`.
-* **Database**: SQLite file outside the release directory, so a deploy never touches the
-  books. Schema: `server/schema.sql`.
-
-### Repository layout
-
-```
-src/                 SPA — screens, accounting engines, libraries, tests
-server/              Node host + SQLite adapter + mailer + runtime copy of the router
+src/                 SPA — screens, accounting engines, libraries, unit tests
+server/              Node host, SQLite adapter, mailer, runtime copy of the router
 cloud/               canonical cloud router (functions/, test/, schema.sql)
-deploy/              bootstrap, Caddy template, env example, ship script, schema check
-public/              static files served with the app
+deploy/              bootstrap, ecosystem configs, ship script, schema check, edge config
+public/              static files served with the app (404 page, robots, sitemap)
+e2e/                 Playwright end-to-end specs (app, portal, print, SEO)
+e2e-staging/         Full staging regression sweep against a public hostname
+docs/                Deployment runbooks, permissions scope, QA checklist, SEO audit
+qa-artifacts/        Generated audit evidence (not committed)
 ```
 
-## Running locally
+## Local development
+
+Prerequisites: Node.js 22 or newer, npm, and (for browser tests) Playwright Chromium.
 
 ```bash
-npm install
-npm run dev            # http://localhost:5173, local-only (no cloud, no server)
-npm run test           # 1200+ unit tests
+npm ci
+npm run dev            # http://localhost:5173 — SPA only, no API
 npm run typecheck
-npm run test:e2e       # Playwright: register, sign in, invoice, export, reset request
-npm run build          # dist/
+npm run test           # Vitest unit suite
 ```
 
-To run the full stack locally (accounts, database, password reset):
+### Environment
+
+Server settings come from the process environment or from an `env.secrets` file under the
+application root (mode `600`, never committed). Start from the annotated example:
 
 ```bash
-npm run build
-cd server && npm install
-PORT=3300 HOST=127.0.0.1 DB_PATH=./data/app.db PUBLIC_DIR=../dist \
-  APP_ORIGINS=http://localhost:3300 node index.mjs
+cp deploy/env.example env.secrets     # keep this file out of git
 ```
-
-Add `?cloud=1` to the URL to force the cloud panel on a development host.
-
-## Deploying
-
-The Oracle host runs the live site (`/root/nexora-busy`, port 3301) and a staging
-instance (`/srv/nexora-staging`, port 3302, pm2 `nexora-busy-staging`). A staging release
-never touches live files, the live pm2 process or the live database.
-
-A fresh Ubuntu 24.04 VPS is provisioned with the idempotent bootstrap (Node 22, Caddy,
-pm2, ufw, `/srv/nexora` layout, log rotation and a daily SQLite backup):
-
-```bash
-DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" \
-  sudo -E ./deploy/bootstrap-host.sh
-```
-
-Releases are shipped with the target passed per run and never stored in the repository.
-Staging on Oracle:
-
-```bash
-SSH_TARGET=root@129.225.90.149 \
-APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
-ECOSYSTEM=deploy/ecosystem.staging.config.cjs HEALTH_HOST=127.0.0.1 \
-  ./deploy/ship-busy.sh
-SSH_TARGET=root@129.225.90.149 \
-APP_ROOT=/srv/nexora-staging PORT=3302 PM2_APP=nexora-busy-staging \
-  ./deploy/ship-busy.sh --status
-```
-
-The full runbook — host provisioning, Caddy validation, health and schema gates,
-rollback, SQLite backup/restore and the Oracle staging layout — is in
-[docs/DEPLOY.md](docs/DEPLOY.md).
-
-`deploy/ship-busy.sh` builds the bundle, uploads a tarball, installs runtime
-dependencies, flips the `current` symlink, restarts pm2, then polls
-`http://$HEALTH_HOST:$PORT/api/health` and runs `deploy/check-schema.mjs` against the
-database. A non-200 or a missing verification column is a **failed deploy**: the script
-restores the previous release, restarts it and exits non-zero. Set
-`HEALTH_URL=https://nexorasoftwares.space/api/health` to add an externally-visible check
-after the on-host gate passes. The database lives outside `releases/` and is backed up
-before each ship.
-
-### Edge configuration
-
-`deploy/Caddyfile` covers zstd/gzip compression, immutable caching for `/assets/*`, HSTS
-and security headers, a `www` → apex 301, `/api/*` proxying and an SPA fallback that
-never serves `index.html` for a missing asset. The bootstrap installs it at
-`/etc/caddy/Caddyfile` with `NEXORA_DOMAIN`, `NEXORA_ROOT=/srv/nexora/current` and
-`NEXORA_UPSTREAM=127.0.0.1:3301`.
-
-The Oracle host runs the Coolify Traefik proxy in Docker and serves the live site from
-its file provider under `/data/coolify/proxy/dynamic/`. Add
-[`deploy/traefik/nexora-staging.yaml`](deploy/traefik/nexora-staging.yaml) as a new file
-there; it routes `staging.nexorasoftwares.space` to `host.docker.internal:3302` and gets
-its certificate from the existing `letsencrypt` resolver. Never edit the live
-`five-apps.yaml` router. Confirm Traefik accepted the file before relying on it:
-
-```bash
-ssh "$SSH_TARGET" 'docker logs --tail 80 coolify-proxy | grep -Ei "nexora-staging|error"'
-ssh "$SSH_TARGET" 'curl -fsS https://nexorasoftwares.space/api/health'
-```
-
-The staging listener binds `0.0.0.0:3302`; allow it from `10.0.0.0/8` only (the docker0
-gateway Traefik uses) and persist the rule with `netfilter-persistent save`. The full
-sequence is in [`docs/deploy-oracle-staging.md`](docs/deploy-oracle-staging.md).
-
-Secrets are read from `env.secrets` under each root — `/root/nexora-busy/env.secrets` for
-live and `/srv/nexora-staging/env.secrets` for staging — by
-`deploy/ecosystem*.config.cjs`; the file is mode `600` and is not part of any release.
-Start from [`deploy/env.example`](deploy/env.example). Live may override `APP_ORIGINS`
-and `DEMO_MODE` from that file; staging pins its own port, database, document root,
-staging origin and `DEMO_MODE=0` after reading it, so copying live's file to staging
-cannot point it at live's data. The full Oracle sequence is in
-[`docs/deploy-oracle-staging.md`](docs/deploy-oracle-staging.md).
-
-## Demo mode
-
-The published sample credentials (the fixed ERP OTP, the shared console PIN, the seeded
-CA-firm and portal passwords) work **only** when demo mode is on.
-
-* `vite dev` is demo mode.
-* A production build is **off** by default. The browser asks `GET /api/config` before
-  the first render; the server reports `{ "demoMode": false }` unless `DEMO_MODE=1` (or
-  `true`/`yes`/`on`) is set in the environment.
-* Turning demo mode on logs a loud `!!! DEMO MODE ENABLED` warning at startup. Never set
-  it on a public host.
-
-With demo mode off the seed still provides example companies, but their published
-passwords are rejected with a clear message, as are the fixed OTP and the default
-console PIN. A cloud account created in the sign-in panel gets its own random console
-PIN (`CloudSync` rolls one on the first sign-in that has no cloud copy yet). Real
-client/firm onboarding is the remaining product decision — see the pull request notes.
-
-### Server environment
 
 | Variable | Meaning |
 | --- | --- |
-| `PORT`, `HOST` | Listener (default `3300`, `172.17.0.1`) |
-| `PUBLIC_DIR`, `DB_PATH` | Built SPA and SQLite file |
-| `APP_ORIGINS` | Comma-separated trusted write origins (apex and `www`) |
-| `DEMO_MODE` | `1` accepts the published sample credentials; default off |
-| `REQUIRE_EMAIL_VERIFICATION` | `1` blocks sign-in until the address is confirmed; default off |
-| `TRUST_PROXY` | `1` reads the right-most `X-Forwarded-For` hop behind Caddy; default on |
-| `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS` | Gmail SMTP for reset and verification mail |
+| `PORT`, `HOST` | Listener; default `3300` / `127.0.0.1` for local use |
+| `PUBLIC_DIR`, `DB_PATH` | Built SPA directory and SQLite file |
+| `APP_ORIGINS` | Comma-separated trusted write origins |
+| `DEMO_MODE` | `1` accepts published sample credentials; off by default |
+| `REQUIRE_EMAIL_VERIFICATION` | `1` blocks sign-in until the address is confirmed |
+| `TRUST_PROXY` | `1` trusts the right-most `X-Forwarded-For` hop behind the proxy |
+| `NEXORA_SMTP_USER`, `NEXORA_SMTP_PASS` | SMTP identity for verification/reset mail |
 
-## Tests
+### Database init and full-stack run
 
-* `npm run test` — 67 Vitest files, 1200+ assertions over the accounting engines, GST
-  maths, WhatsApp link building, cloud state machine and storage migration.
-* `node --test cloud/test/check.mjs` (or `npm run test:cloud`) — the cloud router against
-  a fake database: non-enumerating registration, per-account and per-IP limits, origin
-  checks, workspace versioning, email verification, single-use reset (including a
-  concurrency race), retention sweep, `/api/config`.
-* `npm run test:server` — starts the real Node server on an ephemeral port against a
-  temporary SQLite database and checks malformed URLs, static caching, the non-committal
-  registration, the per-IP key, verification/reset single use and the SMTP-unconfigured
-  503. Run `cd server && npm install` once first.
-* `npm run test:e2e` — builds the SPA, starts the production server with a disposable
-  SQLite database and `DEMO_MODE=0`, and drives headless Chromium through workspace
-  registration, explicit sign-in, a sales invoice, JSON export and the password-reset
-  request. Run `cd server && npm install` and `npx playwright install chromium` once
-  first.
+The database is created on first boot; the schema is applied and additive column
+migrations run automatically. There is no separate migration command.
 
-## Scope
+```bash
+npm run build
+cd server && npm install && cd ..
+PORT=3300 HOST=127.0.0.1 DB_PATH=./data/nexora-books.db PUBLIC_DIR=./dist \
+  APP_ORIGINS=http://localhost:3300 node server/index.mjs
+```
 
-This repository is the working ERP plus its cloud application. The Qoder-hosted demo and
-the self-hosted deployment share the same cloud router; only the API prefix differs
+Open <http://localhost:3300/?cloud=1> to force the cloud panel on a development host.
+Demo mode is off for production builds; `npm run dev` is effectively demo mode. Never turn
+demo mode on for a public host — it accepts the published sample OTP, PIN and passwords.
+
+## Print templates
+
+The print engine (`src/lib/printTemplates.ts`) separates the firm's letterhead from the
+layout. Each company stores free-text heading/footer areas with `{placeholder}` tokens, a
+set of layout switches (columns, tax breakup, signature strip) and conditional blocks such
+as RCM wording. Four sheet layouts ship:
+
+| Layout | Use |
+| --- | --- |
+| `gst` | Formal GST tax invoice — the default standard sheet |
+| `retail` | Compact retail bill |
+| `classic` | Classic A5 invoice |
+| `letter` | BUSY-style GST letter tax invoice |
+
+### The `letter` layout
+
+`src/lib/printLetter.ts` reproduces the sheet firms already send: US Letter portrait, one
+ruled frame, company letterhead and "Original Copy" line, a two-column bill/ship block, and
+an item table with S.N., Description of Goods, HSN/SAC, Qty, Unit, List Price, Discount,
+Price and Amount. The CGST/SGST/IGST strip, rate-wise tax summary, amount in words and the
+Terms & Conditions / signature foot follow the sample's own measurements (558.5 pt of
+content on a 612 pt page, fixed baselines). Long item lists paginate with the letterhead,
+column header and page total repeated on every page; described lines keep their totals on
+the sample's baselines.
+
+## Testing and QA
+
+```bash
+npm run test           # Vitest: accounting engines, GST maths, print, cloud state
+npm run test:cloud     # cloud router against a fake database
+npm run test:server    # real Node server on an ephemeral port + temp SQLite
+npm run test:e2e       # builds, starts a disposable server, drives Chromium
+```
+
+* `e2e/` covers registration, sign-in, portal login, masters, vouchers, company switching,
+  print/letter output, escape routes and the SEO surface (canonical, JSON-LD, 404s,
+  noindex, gzip and security headers).
+* `e2e-staging/` is the full regression sweep run against a public hostname
+  (`playwright.staging.config.ts`, `STAGING_URL=…`), currently 17 flows.
+* `docs/seo-audit.md` records the Lighthouse/axe baseline and the fixes that produced it;
+  `docs/qa-checklist.md` is the manual release checklist.
+* `docs/permissions-scope.md` documents the server-side permission model (shadow mode by
+  default; enforcement is a separate opt-in).
+
+## Build and deploy
+
+```bash
+npm run build          # typecheck + production bundle into dist/
+```
+
+`deploy/ship-busy.sh` builds, uploads a release tarball, installs runtime dependencies,
+flips a `current` symlink, restarts pm2, then polls `/api/health` and runs
+`deploy/check-schema.mjs`. A failed health or schema gate restores the previous release and
+exits non-zero. The database lives outside the release tree and is copied before every
+flip. Releases are kept on disk for rollback.
+
+The Oracle host runs two independent instances:
+
+| Instance | Root | Listener | pm2 app |
+| --- | --- | --- | --- |
+| Production | separate app root | `3301` | `nexora-busy` |
+| Staging | its own root and database | `3302` | `nexora-busy-staging` |
+
+Both are shipped with the same script, passing the root, port, pm2 name and ecosystem
+file per release; the staging config pins its own port, database, document root and
+origin so a copied secret file cannot point it at production data.
+
+```bash
+SSH_TARGET=root@<host> SSH_KEY=~/.ssh/<deploy-key> \
+  APP_ROOT=<app-root> PORT=3301 PM2_APP=nexora-busy \
+  ECOSYSTEM=deploy/ecosystem.config.cjs HEALTH_HOST=127.0.0.1 \
+  HEALTH_URL=https://<production-host>/api/health ./deploy/ship-busy.sh
+```
+
+The full runbook — host provisioning, firewall, release/hash/HTTPS checks, the 17-flow
+suite and rollback — is in [`docs/deploy-oracle-staging.md`](docs/deploy-oracle-staging.md);
+the general guide is [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+### Edge and process management
+
+The current Oracle host serves the app through **Coolify's Traefik** (not Caddy). Traefik
+publishes 80/443 and watches its dynamic configuration directory; new routers are added as
+separate YAML files, never by editing Coolify-managed ones. TLS uses the existing
+`letsencrypt` resolver. The app listeners are reachable only from the proxy network
+(`10.0.0.0/8`), and the firewall rule is persisted with `netfilter-persistent`.
+
+`deploy/Caddyfile` remains the edge template for hosts provisioned by
+`deploy/bootstrap-host.sh`: compression, immutable asset caching, HSTS and security
+headers, `www` → apex redirect, `/api/*` proxying and a correct 404 (no SPA fallback for
+missing assets). Application-level headers and redirects are enforced in `server/app.mjs`,
+so they survive whichever proxy is in front.
+
+Secrets never enter a release: each root has an `env.secrets` file (mode `600`) read by
+`deploy/ecosystem*.config.cjs`. SMTP credentials exist only in that file.
+
+## Status and scope
+
+Production serves the release that also runs on staging; `main` is the deployable branch.
+The repository contains the ERP, its cloud router and the deployment tooling. Qoder-hosted
+functions and the self-hosted server share the router; only the API prefix differs
 (`/functions/v1/app` vs `/api`).
+
+## License and contact
+
+Proprietary software. No license is granted for redistribution or commercial use; the
+source is provided for review, deployment and backup of this project. For questions,
+open an issue on this repository.
