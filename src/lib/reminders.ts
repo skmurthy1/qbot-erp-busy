@@ -51,7 +51,7 @@ export function buildReminderContent(
     settings.upiId,
     settings.payeeName,
     amount,
-    `Nexora Books ${plan.name}`,
+    `CloudBills ${plan.name}`,
   );
   const message = interpolate(templateBody, {
     client_name: client.businessName,

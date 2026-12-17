@@ -45,7 +45,7 @@ export function invoiceLabel(
   issuedAt: ISODate,
 ): string {
   const sequence = existing.filter((invoice) => invoice.clientId === clientId).length + 1;
-  return `NX/${financialYearLabel(issuedAt)}/INV-${String(sequence).padStart(4, '0')}`;
+  return `CB/${financialYearLabel(issuedAt)}/INV-${String(sequence).padStart(4, '0')}`;
 }
 
 export function renewalBase(client: TenantClient, today: ISODate): ISODate {

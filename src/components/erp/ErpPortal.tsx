@@ -52,8 +52,8 @@ export function ErpPortal({ route }: { route: Route }) {
       <PaperBackground>
         <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
           <div className="flex items-center justify-between py-5">
-            <a href="#/" aria-label="Nexora Books home">
-              <BrandLockup size={26} wordmarkClassName="text-lg" />
+            <a href="#/" aria-label="CloudBills home">
+              <BrandLockup size={38} wordmarkClassName="text-2xl" />
             </a>
             <a
               href="#/"
@@ -70,7 +70,7 @@ export function ErpPortal({ route }: { route: Route }) {
               <h1 className="mt-2 font-serif text-2xl leading-tight">{client.businessName}</h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 This workspace is inactive, so the day book is locked. Reactivate the
-                subscription from the Nexora admin console to restore access.
+                subscription from the CloudBills admin console to restore access.
               </p>
               <div className="mt-5 flex flex-wrap gap-2">
                 <Button

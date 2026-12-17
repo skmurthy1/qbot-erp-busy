@@ -1,4 +1,6 @@
 export type Area = 'landing' | 'erp' | 'admin' | 'marketing' | 'firm';
+/** The public marketing site is a set of real pages, one per address. */
+export type SitePage = 'home' | 'product' | 'demo' | 'pricing' | 'portals';
 export type AdminTab = 'clients' | 'cafirms' | 'subscriptions' | 'pricing' | 'automation';
 export type FirmTab =
   | 'overview'
@@ -51,6 +53,9 @@ export type ErpScreen =
   /** P-126 — the ITC workbench sits beside the returns it feeds. */
   | 'itc'
   | 'statements'
+  /** The two sheets an owner opens daily get their own menu entries as well. */
+  | 'profit-loss'
+  | 'balance-sheet'
   | 'reports'
   | 'audit'
   | 'security'
@@ -63,6 +68,43 @@ export interface Route {
   firmTab: FirmTab;
   erpScreen: ErpScreen;
   marketingTab: MarketingTab;
+  sitePage: SitePage;
+}
+
+const SITE_PAGE_PATHS: Record<SitePage, string> = {
+  home: '/',
+  product: '/product',
+  demo: '/demo',
+  pricing: '/pricing',
+  portals: '/portals',
+};
+
+export function sitePagePath(page: SitePage): string {
+  return SITE_PAGE_PATHS[page];
+}
+
+/** Maps a marketing pathname (trailing slash tolerated) to its page, or null. */
+export function sitePageForPath(pathname: string): SitePage | null {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  const entry = (Object.entries(SITE_PAGE_PATHS) as [SitePage, string][]).find(
+    ([, path]) => path === clean,
+  );
+  return entry ? entry[0] : null;
+}
+
+/**
+ * Public pages live at real paths while the app areas stay behind the hash.
+ * A known area hash wins, so `/product#/erp/login` still opens the app.
+ */
+export function resolveRoute(pathname: string, hash: string): Route {
+  if (/^#?\/(erp|admin|firm|marketing)(\/|$)/.test(hash)) return parseRoute(hash);
+
+  if ((pathname.replace(/\/+$/, '') || '/') === '/admin') return parseRoute('#/admin');
+
+  const sitePage = sitePageForPath(pathname);
+  if (sitePage) return { ...parseRoute(''), sitePage };
+
+  return parseRoute(hash);
 }
 
 const ADMIN_TABS: AdminTab[] = [
@@ -124,6 +166,8 @@ const ERP_SCREENS: ErpScreen[] = [
   'gst',
   'itc',
   'statements',
+  'profit-loss',
+  'balance-sheet',
   'reports',
   'audit',
   'security',
@@ -140,6 +184,7 @@ export function parseRoute(hash: string): Route {
       firmTab: 'overview',
       erpScreen: 'dashboard',
       marketingTab: 'overview',
+      sitePage: 'home',
     };
   }
 
@@ -155,6 +200,7 @@ export function parseRoute(hash: string): Route {
       firmTab: 'overview',
       erpScreen: 'dashboard',
       marketingTab: 'overview',
+      sitePage: 'home',
     };
   }
 
@@ -168,6 +214,7 @@ export function parseRoute(hash: string): Route {
       firmTab: 'overview',
       erpScreen,
       marketingTab: 'overview',
+      sitePage: 'home',
     };
   }
 
@@ -179,6 +226,7 @@ export function parseRoute(hash: string): Route {
       firmTab,
       erpScreen: 'dashboard',
       marketingTab: 'overview',
+      sitePage: 'home',
     };
   }
 
@@ -192,6 +240,7 @@ export function parseRoute(hash: string): Route {
       firmTab: 'overview',
       erpScreen: 'dashboard',
       marketingTab,
+      sitePage: 'home',
     };
   }
 
@@ -201,6 +250,7 @@ export function parseRoute(hash: string): Route {
     firmTab: 'overview',
     erpScreen: 'dashboard',
     marketingTab: 'overview',
+    sitePage: 'home',
   };
 }
 

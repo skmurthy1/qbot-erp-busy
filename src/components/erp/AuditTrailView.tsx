@@ -88,7 +88,7 @@ export function AuditTrailView({ client, today }: { client: TenantClient; today:
 
   const download = () => {
     const csvRows: (string | number)[][] = [
-      ['Nexora Books · Audit trail', client.businessName],
+      ['CloudBills · Audit trail', client.businessName],
       ['Exported', today],
       [],
       ['Timestamp', 'Actor', 'Action', 'Entity', 'Detail'],
@@ -130,7 +130,7 @@ export function AuditTrailView({ client, today }: { client: TenantClient; today:
     downloadText(
       `nexora-conduct-${window.from}-to-${window.to}.csv`,
       toCsv([
-        ['Nexora Books · Conduct summary', client.businessName],
+        ['CloudBills · Conduct summary', client.businessName],
         ['Period', `${window.from} to ${window.to}`],
         [],
         [
@@ -456,7 +456,7 @@ export function AuditTrailView({ client, today }: { client: TenantClient; today:
             re-opened work, missing reasons, repeat deletions, after-hours movement. It ranks who to
             talk to first — it is not a judgement of anyone&apos;s work, and one correction of a
             genuinely wrong invoice is exactly what a good book looks like. A change made outside
-            Nexora is not here either: the log records what this app saw.
+            CloudBills is not here either: the log records what this app saw.
           </span>
         </p>
       </section>

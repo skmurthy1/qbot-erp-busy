@@ -67,7 +67,7 @@ test('register a workspace, sign in, raise an invoice, and export it', async ({ 
   await page.locator('textarea[id$="-description"]').first().fill('Advisory retainer, March');
   await page.locator('input[id$="-qty"]').first().fill('1');
   await page.locator('input[id$="-rate"]').first().fill('2500');
-  await page.getByRole('button', { name: 'Accept voucher' }).click();
+  await page.getByRole('button', { name: 'Post to ledgers' }).click();
   await expect(page.getByText('Balanced ledger entries are in the day book')).toBeVisible();
 
   await page.evaluate(() => {

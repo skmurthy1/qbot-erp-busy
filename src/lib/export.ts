@@ -11,7 +11,7 @@ export function buildClientExport(state: PersistedState, clientId: string) {
   const dataset = normalizeDataset(state.erpData[clientId]);
 
   return {
-    product: 'Nexora Books',
+    product: 'CloudBills',
     exportedAt: new Date().toISOString(),
     client,
     plan,

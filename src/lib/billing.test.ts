@@ -96,7 +96,7 @@ describe('buildRenewalInvoice', () => {
       methodLabel: 'UPI · sunrise@okaxis',
       paidAt: '2026-11-16T10:00:00.000Z',
     });
-    expect(invoice.number).toBe('NX/2026-27/INV-0001');
+    expect(invoice.number).toBe('CB/2026-27/INV-0001');
     expect(invoice.id).toBe('inv-cl-1-001');
     expect(invoice.periodStart).toBe('2026-11-16');
     expect(invoice.periodEnd).toBe('2026-12-15');
@@ -129,7 +129,7 @@ describe('buildRenewalInvoice', () => {
       status: 'paid',
       methodLabel: null,
     });
-    expect(invoiceLabel([first], 'cl-1', '2026-11-16')).toBe('NX/2026-27/INV-0002');
+    expect(invoiceLabel([first], 'cl-1', '2026-11-16')).toBe('CB/2026-27/INV-0002');
   });
 });
 

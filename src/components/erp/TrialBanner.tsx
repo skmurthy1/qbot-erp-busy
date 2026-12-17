@@ -53,7 +53,7 @@ export function TrialBanner({
   if (!client.isActive) {
     tone = 'danger';
     message = 'Workspace paused';
-    detail = 'Your Nexora workspace is inactive. Contact support to restore portal access.';
+    detail = 'Your CloudBills workspace is inactive. Contact support to restore portal access.';
   } else if (client.paymentPending) {
     tone = 'danger';
     message = `Payment pending · ${formatINR(client.amountDue)}`;

@@ -49,7 +49,7 @@ export const COPIES_MIN = 1;
 export const COPIES_MAX = 6;
 export const DEFAULT_MARGIN = 16;
 export const DEFAULT_PAPER: PrintPaper = 'A4';
-export const DEFAULT_ACCENT = '#2b2621';
+export const DEFAULT_ACCENT = '#11192c';
 const STAMP: ISODateTime = '2026-01-01T00:00:00.000Z';
 
 /** A block of the printed voucher the firm can switch off. */
@@ -416,7 +416,9 @@ export function voucherPrintExtras(
   };
   return {
     ...base,
-    billingAddress: addressOf('billing') ?? party?.address,
+    // The bill a voucher was read from prints the address the counterparty gave us; a
+    // ledger master's own address is the fallback for vouchers typed by hand.
+    billingAddress: voucher.partyAddress ?? addressOf('billing') ?? party?.address,
     shippingAddress: addressOf('shipping'),
     partyStateCode:
       party?.stateCode ||

@@ -1,4 +1,4 @@
-// pm2 definition for the Nexora Books staging instance on the Oracle host.
+// pm2 definition for the CloudBills staging instance on the Oracle host.
 //
 // It runs beside the live site (/root/nexora-busy, port 3301) under its own root and
 // port, so a staging release never touches live data or the live pm2 process.

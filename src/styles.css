@@ -13,23 +13,87 @@
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-background: oklch(0.976 0.012 88);
-  --color-foreground: oklch(0.235 0.016 62);
-  --color-card: oklch(0.995 0.004 90);
-  --color-card-foreground: oklch(0.235 0.016 62);
-  --color-muted: oklch(0.944 0.013 86);
-  --color-muted-foreground: oklch(0.49 0.017 65);
-  --color-border: oklch(0.872 0.016 82);
-  --color-sidebar: oklch(0.958 0.012 87);
-  --color-primary: oklch(0.355 0.135 274);
-  --color-primary-foreground: oklch(0.985 0.004 90);
-  --color-brand-red: oklch(0.555 0.205 27);
-  --color-brand-amber: oklch(0.842 0.152 85);
-  --color-brand-green: oklch(0.5 0.14 154);
-  --color-highlight: oklch(0.905 0.105 88);
-  --color-success: oklch(0.5 0.14 154);
-  --color-destructive: oklch(0.555 0.205 27);
-  --color-ring: oklch(0.355 0.135 274);
+  --color-background: #f5f9fc;
+  --color-foreground: #11192c;
+  --color-card: #ffffff;
+  --color-card-foreground: #11192c;
+  --color-muted: #eaf1f8;
+  --color-muted-foreground: #5b6b80;
+  --color-border: #d8e4ef;
+  --color-sidebar: #eef4fa;
+  --color-primary: #0682c5;
+  --color-primary-foreground: #ffffff;
+  --color-brand-ink: #11192c;
+  --color-brand-deep: #1d4582;
+  --color-brand-red: #b4453c;
+  --color-brand-amber: #e0b64f;
+  --color-brand-green: #17b484;
+  --color-highlight: #cfe7f8;
+  --color-success: #17b484;
+  --color-destructive: #b4453c;
+  --color-ring: #1d4582;
+
+  /* Brand-derived ramps so every state chip stays inside the logo palette. */
+  --color-red-50: #fbf6f5;
+  --color-red-100: #f6e9e8;
+  --color-red-200: #eacbc8;
+  --color-red-300: #ddaba7;
+  --color-red-400: #c97973;
+  --color-red-500: #b4453c;
+  --color-red-600: #943931;
+  --color-red-700: #7a2f29;
+  --color-red-800: #632621;
+  --color-red-900: #4c1d19;
+  --color-amber-50: #fdfaf4;
+  --color-amber-100: #faf3e6;
+  --color-amber-200: #f4e3c4;
+  --color-amber-300: #eed2a0;
+  --color-amber-400: #e4b666;
+  --color-amber-500: #d99a2b;
+  --color-amber-600: #b27e23;
+  --color-amber-700: #94691d;
+  --color-amber-800: #775518;
+  --color-amber-900: #5b4112;
+  --color-emerald-50: #f3fbf9;
+  --color-emerald-100: #e3f6f0;
+  --color-emerald-200: #beeadd;
+  --color-emerald-300: #97ddc8;
+  --color-emerald-400: #58c9a6;
+  --color-emerald-500: #17b484;
+  --color-emerald-600: #13946c;
+  --color-emerald-700: #107a5a;
+  --color-emerald-800: #0d6349;
+  --color-emerald-900: #0a4c37;
+  --color-sky-50: #f3f9fc;
+  --color-sky-100: #e1f0f8;
+  --color-sky-200: #b9dcef;
+  --color-sky-300: #8fc7e5;
+  --color-sky-400: #4ca5d5;
+  --color-sky-500: #0682c5;
+  --color-sky-600: #056ba2;
+  --color-sky-700: #045886;
+  --color-sky-800: #03486c;
+  --color-sky-900: #033753;
+  --color-stone-50: #f8f8f9;
+  --color-stone-100: #edeff1;
+  --color-stone-200: #d6dadf;
+  --color-stone-300: #bcc3cb;
+  --color-stone-400: #949fac;
+  --color-stone-500: #6b7a8c;
+  --color-stone-600: #586473;
+  --color-stone-700: #49535f;
+  --color-stone-800: #3b434d;
+  --color-stone-900: #2d333b;
+  --color-violet-50: #f4f6f9;
+  --color-violet-100: #e4e9f0;
+  --color-violet-200: #c0cbdc;
+  --color-violet-300: #99abc7;
+  --color-violet-400: #5c79a5;
+  --color-violet-500: #1d4582;
+  --color-violet-600: #18396b;
+  --color-violet-700: #142f58;
+  --color-violet-800: #102648;
+  --color-violet-900: #0c1d37;
 
   --radius-sm: 0.375rem;
 }
@@ -57,7 +121,7 @@
   }
 
   ::selection {
-    background: color-mix(in oklch, var(--color-brand-amber) 55%, white);
+    background: color-mix(in oklch, var(--color-highlight) 75%, white);
     color: var(--color-foreground);
   }
 
@@ -96,7 +160,7 @@
   bottom: 0.25rem;
   left: -1rem;
   width: 1px;
-  background: color-mix(in oklch, var(--color-brand-red) 34%, transparent);
+  background: color-mix(in oklch, var(--color-primary) 34%, transparent);
 }
 
 @media (min-width: 768px) {

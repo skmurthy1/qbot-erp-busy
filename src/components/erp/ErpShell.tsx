@@ -40,6 +40,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Stamp,
+  TrendingUp,
   Users,
   UserCog,
   Warehouse,
@@ -64,7 +65,9 @@ import type {
   VoucherType,
 } from '@/types/erp';
 import type { ErpScreen } from '@/lib/route';
-import { partyPhone, waShareLink } from '@/lib/whatsapp';
+import { partyPhone } from '@/lib/whatsapp';
+import { deliverInvoiceOnWhatsApp } from '@/lib/invoicePdf';
+import { isStaleBuildError } from '@/lib/staleBuild';
 import { cn } from '@/lib/cn';
 import {
   companyStatusOf,
@@ -125,6 +128,8 @@ const NAV: {
 }[] = [
   { screen: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { screen: 'daybook', label: 'Day book', icon: BookOpenCheck },
+  { screen: 'profit-loss', label: 'Profit & loss', icon: TrendingUp },
+  { screen: 'balance-sheet', label: 'Balance sheet', icon: Landmark },
   { screen: 'voucher', label: 'New voucher', icon: PlusSquare },
   { screen: 'pos', label: 'POS billing', icon: ShoppingCart, feature: 'inventory' },
   { screen: 'masters', label: 'Masters', icon: Boxes },
@@ -225,6 +230,14 @@ const TITLES: Record<string, { title: string; description: string }> = {
     description: 'GSTR-2B against the books: the nine dispositions, the IMS consent layer, and the reversal journals they create.',
   },
   statements: { title: 'Statements', description: 'Trial balance, P&L, balance sheet and ratio analysis.' },
+  'profit-loss': {
+    title: 'Profit & loss',
+    description: 'Income and expenses for the period, with margins and the ledgers behind every figure.',
+  },
+  'balance-sheet': {
+    title: 'Balance sheet',
+    description: 'Assets against liabilities and equity as on a date, down to the ledgers behind each line.',
+  },
   reports: { title: 'Reports', description: 'GST summary, profit & loss and voucher registers.' },
   audit: { title: 'Audit trail', description: 'Every voucher, master and period change in one log, with the conduct summary that reads it person by person.' },
   security: {
@@ -331,6 +344,7 @@ export function ErpShell({
   const [periodOpen, setPeriodOpen] = useState(false);
   const [gotoOpen, setGotoOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [sharingVoucherId, setSharingVoucherId] = useState<string | null>(null);
   const [gotoQuery, setGotoQuery] = useState('');
   const [periodDraft, setPeriodDraft] = useState<ErpPeriod>(dataset.period);
   const [periodError, setPeriodError] = useState('');
@@ -779,6 +793,39 @@ export function ErpShell({
       voucher.partyName || '—'
     }\nDate: ${formatDate(voucher.date)}\nTotal: ${formatINRDecimal(voucher.total)}`;
 
+  const shareVoucherPdf = (voucher: Voucher) => {
+    if (sharingVoucherId) return;
+    setSharingVoucherId(voucher.id);
+    deliverInvoiceOnWhatsApp(
+      dataset,
+      client,
+      voucher,
+      shareMessage(voucher),
+      partyPhone(dataset.accounts, voucher.partyName),
+    )
+      .then((outcome) => {
+        if (outcome === 'shared') {
+          toast('Invoice PDF handed to WhatsApp', 'success');
+        } else if (outcome === 'downloaded') {
+          toast(
+            'PDF downloaded and WhatsApp opened — attach the downloaded PDF to the message.',
+            'default',
+          );
+        } else if (outcome === 'blocked') {
+          toast('PDF downloaded — allow pop-ups to open WhatsApp, or attach it yourself.', 'default');
+        }
+      })
+      .catch((error) =>
+        toast(
+          isStaleBuildError(error)
+            ? 'CloudBills just updated — reload to prepare the PDF.'
+            : 'Could not prepare the invoice PDF',
+          'error',
+        ),
+      )
+      .finally(() => setSharingVoucherId(null));
+  };
+
   const meta = TITLES[screen] ?? TITLES.dashboard;
   const expiry = expiryDateFor(client);
   const openTickets = state.tickets.filter(
@@ -841,8 +888,8 @@ export function ErpShell({
 
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[224px] flex-col border-r border-border bg-sidebar lg:flex">
         <div className="border-b border-border px-4 py-4">
-          <a href="#/" aria-label="Nexora Books public site" className="inline-block rounded-sm">
-            <BrandLockup size={24} wordmarkClassName="text-lg" />
+          <a href="#/" aria-label="CloudBills public site" className="inline-block rounded-sm">
+            <BrandLockup size={34} wordmarkClassName="text-xl" />
           </a>
           <p className="mt-3 truncate font-serif text-sm leading-tight">{client.businessName}</p>
           <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
@@ -943,7 +990,7 @@ export function ErpShell({
             Sign out
           </Button>
           <div className="flex items-center gap-2 px-2 pt-1">
-            <Logo size={16} />
+            <Logo size={24} />
             <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
               {cloud ? 'Cloud · saved to account' : 'Demo · local data'}
             </span>
@@ -954,8 +1001,8 @@ export function ErpShell({
       <div className="lg:pl-[224px]">
         <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
           <div className="flex items-center justify-between gap-3 px-4 py-3 lg:hidden">
-            <a href="#/" aria-label="Nexora Books public site">
-              <BrandLockup size={22} wordmarkClassName="text-base" />
+            <a href="#/" aria-label="CloudBills public site">
+              <BrandLockup size={30} wordmarkClassName="text-lg" />
             </a>
             <div className="flex items-center gap-2">
               <Button
@@ -1229,7 +1276,7 @@ export function ErpShell({
         open={printOpen}
         onClose={() => setPrintOpen(false)}
         title="Print or share"
-        description="Alt+P lists the most recent vouchers. Printing uses the browser dialog; sharing prefills a WhatsApp message."
+        description="Alt+P lists the most recent vouchers. Printing uses the browser dialog; sharing sends the invoice sheet on WhatsApp as a PDF."
         size="lg"
       >
         {recentVouchers.length === 0 ? (
@@ -1283,15 +1330,15 @@ export function ErpShell({
                   <Mail className="size-3.5" />
                   Email
                 </a>
-                <a
-                  href={waShareLink(partyPhone(dataset.accounts, voucher.partyName), shareMessage(voucher))}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={buttonClasses({ variant: 'secondary', size: 'sm' })}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => shareVoucherPdf(voucher)}
+                  disabled={sharingVoucherId === voucher.id}
                 >
                   <MessageCircle className="size-3.5" />
-                  Share
-                </a>
+                  {sharingVoucherId === voucher.id ? 'Preparing…' : 'Share PDF'}
+                </Button>
               </li>
             ))}
           </ul>

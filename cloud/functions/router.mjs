@@ -10,7 +10,7 @@ import {
 import { boundedPassword, canonicalAccount, optionalEmail, validateBaseVersion, validateDoc, validatePassword } from './validate.mjs';
 import { hashPassword, verifyPassword, verifyPasswordAgainstDummy } from './passwords.mjs';
 import {
-  SESSION_TTL_MS, clearSessionCookie, createSession, newSessionToken, revokeSession, sessionCookie,
+  SESSION_TTL_MS, clearSessionCookie, createSession, newSessionToken, revokeSession, sessionCookie, sessionTtlMs,
   sha256Hex, validateSession,
 } from './sessions.mjs';
 import { loadWorkspace, saveWorkspace } from './workspace.mjs';
@@ -307,12 +307,12 @@ async function login(db, request, ip, { requireEmailVerification }) {
     return errorJson('email_unverified', 403);
   }
 
-  // A successful login does not reset the window: quota already spent stays spent.
-  const { token } = await createSession(db, user.id);
+  const ttlMs = sessionTtlMs(user.username);
+  const { token } = await createSession(db, user.id, Date.now(), ttlMs);
   // Sign-in is one of the two moments this app has a spare round trip, so it is also
   // where expired rows get cleaned up. sweep() is throttled and never throws.
   await sweep(db);
-  return json({ user: { id: user.id, account: user.username } }, 200, { 'set-cookie': sessionCookie(token, SESSION_TTL_SECONDS) });
+  return json({ user: { id: user.id, account: user.username } }, 200, { 'set-cookie': sessionCookie(token, Math.floor(ttlMs / 1000)) });
 }
 
 async function logout(db, request) {
@@ -537,9 +537,10 @@ async function resetPassword(db, request) {
   }
   await db.from('password_resets').delete().eq('user_id', row.user_id);
 
-  const { token: sessionToken } = await createSession(db, user.id);
+  const ttlMs = sessionTtlMs(user.username);
+  const { token: sessionToken } = await createSession(db, user.id, Date.now(), ttlMs);
   return json({ ok: true, user: { id: user.id, account: user.username } }, 200,
-    { 'set-cookie': sessionCookie(sessionToken, SESSION_TTL_SECONDS) });
+    { 'set-cookie': sessionCookie(sessionToken, Math.floor(ttlMs / 1000)) });
 }
 
 

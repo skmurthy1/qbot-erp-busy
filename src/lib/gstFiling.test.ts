@@ -11,6 +11,9 @@ import {
   fiscalYearStartYear,
   gstr9Summary,
   hsnSummary,
+  quarterCalendar,
+  quarterFor,
+  qrmpGstr3bDay,
 } from './gstFiling';
 
 const TODAY = '2026-11-23';
@@ -205,6 +208,72 @@ describe('filingCalendar', () => {
     expect(calendar[1].zeroRated).toEqual({ taxable: 5000, documents: 1 });
     expect(calendar[2].rcmLiability).toBe(400);
     expect(calendar[2].rcmItc).toBe(400);
+  });
+});
+
+describe('quarterFor', () => {
+  it('maps each month to its GST quarter', () => {
+    expect(quarterFor('2026-04')).toMatchObject({
+      start: '2026-04', end: '2026-06', index: 0, from: '2026-04-01', to: '2026-06-30',
+    });
+    expect(quarterFor('2026-11')).toMatchObject({
+      start: '2026-10', end: '2026-12', index: 1, from: '2026-10-01', to: '2026-12-31',
+    });
+    expect(quarterFor('2027-02')).toMatchObject({
+      start: '2027-01', end: '2027-03', index: 1,
+    });
+    expect(qrmpGstr3bDay('29AABCM1234K1Z5')).toBe(22);
+    expect(qrmpGstr3bDay('07AABCM1234K1Z5')).toBe(24);
+  });
+});
+
+describe('quarterCalendar', () => {
+  const quarters = quarterCalendar(demoDataset(), 2026, TODAY, '29');
+
+  it('builds four quarters with QRMP due dates', () => {
+    expect(quarters).toHaveLength(4);
+    expect(quarters[0]).toMatchObject({
+      period: '2026-06', label: 'Q1 · April – June 2026',
+      gstr1Due: '2026-07-13', gstr3bDue: '2026-07-22',
+    });
+    expect(quarters[2]).toMatchObject({
+      period: '2026-12', gstr1Due: '2027-01-13', gstr3bDue: '2027-01-22',
+      from: '2026-10-01', to: '2026-12-31',
+    });
+  });
+
+  it('uses the 24th for states outside the early group', () => {
+    const late = quarterCalendar(demoDataset(), 2026, TODAY, '07');
+    expect(late[0].gstr3bDue).toBe('2026-07-24');
+  });
+
+  it('rolls monthly liability into the quarter and keeps its IFF windows', () => {
+    const q1 = quarters[0];
+    expect(q1.liability).toEqual({
+      taxable: 6000, cgst: 90, sgst: 90, igst: 0, total: 180,
+    });
+    expect(q1.rcmLiability).toBe(400);
+    expect(q1.zeroRated).toEqual({ taxable: 5000, documents: 1 });
+    expect(q1.iffWindows).toEqual([
+      { period: '2026-04', label: 'April 2026', due: '2026-05-13', pmt06Due: '2026-05-25', closed: true },
+      { period: '2026-05', label: 'May 2026', due: '2026-06-13', pmt06Due: '2026-06-25', closed: true },
+    ]);
+    expect(quarters[3].iffWindows[1].closed).toBe(false);
+  });
+
+  it('marks a quarter filed from the stamp on its closing month', () => {
+    const filed = quarterCalendar(
+      dataset({
+        gstFilings: [{ period: '2026-06', gstr1: { filedAt: '2026-07-10T10:00:00.000Z' } }],
+      }),
+      2026,
+      TODAY,
+      '29',
+    );
+    expect(filed[0].gstr1).toBe('filed');
+    expect(filed[0].gstr3b).toBe('overdue');
+    expect(filed[1].gstr1).toBe('overdue');
+    expect(filed[2].gstr1).toBe('pending');
   });
 });
 

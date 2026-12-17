@@ -103,7 +103,7 @@ export const DEFAULT_RULES: ReminderRule[] = [
 
 export const DEFAULT_TEMPLATE = {
   body:
-    'Namaste {client_name}, this is a payment reminder from Nexora Books. Your {plan_name} subscription of {amount} is due on {due_date}. Pay securely via UPI: {payment_link} — Nexora Books',
+    'Namaste {client_name}, this is a payment reminder from CloudBills. Your {plan_name} subscription of {amount} is due on {due_date}. Pay securely via UPI: {payment_link} — CloudBills',
 };
 
 export const DEFAULT_SETTINGS: NotificationSettings = {
@@ -402,7 +402,7 @@ export const TALLY_KEY_AUDIT: {
     key: 'F11',
     action: 'Company features',
     status: 'demo',
-    note: 'Read-only view of the features in your Nexora plan',
+    note: 'Read-only view of the features in your CloudBills plan',
   },
   {
     key: 'F12',
@@ -448,25 +448,25 @@ export const TALLY_KEY_AUDIT: {
     key: 'Ctrl+F8',
     action: 'Credit note',
     status: 'demo',
-    note: 'Nexora convenience mapping, not a Tally default',
+    note: 'CloudBills convenience mapping, not a Tally default',
   },
   {
     key: 'Ctrl+F9',
     action: 'Debit note',
     status: 'demo',
-    note: 'Nexora convenience mapping, not a Tally default',
+    note: 'CloudBills convenience mapping, not a Tally default',
   },
   {
     key: 'Alt+F8',
     action: 'Quotation',
     status: 'demo',
-    note: 'Nexora convenience mapping, not a Tally default',
+    note: 'CloudBills convenience mapping, not a Tally default',
   },
   {
     key: 'Alt+F9',
     action: 'Delivery challan',
     status: 'demo',
-    note: 'Nexora convenience mapping, not a Tally default',
+    note: 'CloudBills convenience mapping, not a Tally default',
   },
   {
     key: 'Ctrl+F6',

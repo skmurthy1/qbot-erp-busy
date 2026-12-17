@@ -1,5 +1,5 @@
 import { BookUser, CheckCircle2, Pencil, Plus, Search, Trash2, XCircle } from 'lucide-react';
-import { useMemo, useState, useEffect, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useEffect, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { CreatableSelect } from '@/components/ui/CreatableSelect';
 import { Field } from '@/components/ui/Field';
@@ -33,6 +33,12 @@ import {
   type AccountFieldErrors,
   type AccountMasterDraft,
 } from '@/lib/accountMaster';
+import {
+  clearMasterHandoff,
+  peekMasterHandoff,
+  settleMasterHandoff,
+} from '@/lib/masterHandoff';
+import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
@@ -123,6 +129,17 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
   const [query, setQuery] = useState('');
   const [groupFilter, setGroupFilter] = useState<LedgerGroup | ''>('');
   const [showSystem, setShowSystem] = useState(false);
+  /** The voucher this master was opened from, if any — saving returns there. */
+  const handoff = useRef(peekMasterHandoff());
+  const handoffSettled = useRef(false);
+
+  useEffect(
+    () => () => {
+      // Leaving the master without saving abandons the return trip.
+      if (!handoffSettled.current) clearMasterHandoff();
+    },
+    [],
+  );
 
   const needle = query.trim().toLowerCase();
   const rows = useMemo(
@@ -294,6 +311,15 @@ export function AccountMasterView({ client, today }: { client: TenantClient; tod
         : `${account.name} added — it is now available to vouchers`,
       'success',
     );
+    const returnTo = handoff.current;
+    if (returnTo) {
+      settleMasterHandoff(returnTo, { id: account.id, name: account.name });
+      handoffSettled.current = true;
+      setDraft(null);
+      setErrors({});
+      navigate({ area: 'erp', erpScreen: returnTo.screen });
+      return;
+    }
     if (keepOpen) {
       setDraft({
         ...EMPTY_ACCOUNT_MASTER,

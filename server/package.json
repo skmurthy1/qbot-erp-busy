@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Node host for the Nexora Books cloud application (accounts, workspace, password reset)",
+  "description": "Node host for the CloudBills cloud application (accounts, workspace, password reset)",
   "main": "index.mjs",
   "scripts": {
     "start": "node index.mjs"
@@ -12,6 +12,8 @@
     "node": ">=22.5"
   },
   "dependencies": {
-    "nodemailer": "^7.0.9"
+    "mammoth": "^1.13.1",
+    "nodemailer": "^7.0.9",
+    "pdf-parse": "^1.1.1"
   }
 }

@@ -1,20 +1,23 @@
 import { BrandLockup } from '@/components/brand/Logo';
+import { PageLink } from './PageLink';
 
 const PRODUCT_LINKS = [
-  { id: 'demo', label: 'Product tour' },
-  { id: 'product', label: 'Day book' },
-  { id: 'product', label: 'GST vouchers' },
-  { id: 'product', label: 'BUSY .DAT migration' },
-  { id: 'product', label: 'WhatsApp reminders' },
+  { path: '/demo', label: 'Product tour' },
+  { path: '/product#masters', label: 'Day book' },
+  { path: '/product#gst', label: 'GST vouchers' },
+  { path: '/product#busy', label: 'BUSY .DAT migration' },
+  { path: '/product#whatsapp', label: 'WhatsApp reminders' },
 ];
 
-export function LandingFooter({ onAdminClick }: { onAdminClick: () => void }) {
+export function LandingFooter() {
   return (
     <footer className="border-t border-border bg-background">
       <div className="mx-auto max-w-[1180px] px-5 py-12">
         <div className="grid gap-8 md:grid-cols-[1.3fr_1fr_1fr_1fr]">
           <div>
-            <BrandLockup size={24} wordmarkClassName="text-lg" />
+            <PageLink href="/" aria-label="CloudBills home" className="inline-block rounded-sm">
+              <BrandLockup size={34} wordmarkClassName="text-xl" />
+            </PageLink>
             <p className="mt-3 max-w-[32ch] text-xs leading-relaxed text-muted-foreground">
               GST-ready books for Indian businesses and the CA firms that keep them
               honest.
@@ -28,17 +31,12 @@ export function LandingFooter({ onAdminClick }: { onAdminClick: () => void }) {
             <ul className="mt-3 space-y-2 text-xs">
               {PRODUCT_LINKS.map((link) => (
                 <li key={link.label}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      document
-                        .getElementById(link.id)
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }
+                  <PageLink
+                    href={link.path}
                     className="text-foreground/80 transition-colors hover:text-primary"
                   >
                     {link.label}
-                  </button>
+                  </PageLink>
                 </li>
               ))}
             </ul>
@@ -50,27 +48,22 @@ export function LandingFooter({ onAdminClick }: { onAdminClick: () => void }) {
             </p>
             <ul className="mt-3 space-y-2 text-xs">
               <li>
-                <a href="#/erp" className="text-foreground/80 transition-colors hover:text-primary">
-                  Client portal
+                <a href="/#/erp/login" className="text-foreground/80 transition-colors hover:text-primary">
+                  Client Login
+                </a>
+              </li>
+              <li>
+                <a href="/#/firm" className="text-foreground/80 transition-colors hover:text-primary">
+                  CA firm Login
                 </a>
               </li>
               <li>
                 <a
-                  href="#/erp/signup"
+                  href="/#/erp/signup"
                   className="text-foreground/80 transition-colors hover:text-primary"
                 >
                   Start a trial
                 </a>
-              </li>
-              <li>
-                <button
-                  type="button"
-                  onClick={onAdminClick}
-                  title="Open the Super Admin console in a separate window"
-                  className="text-foreground/80 transition-colors hover:text-primary"
-                >
-                  Super admin
-                </button>
               </li>
             </ul>
           </div>
@@ -88,7 +81,7 @@ export function LandingFooter({ onAdminClick }: { onAdminClick: () => void }) {
         </div>
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          <span>© 2026 Nexora Books</span>
+          <span>© 2026 CloudBills</span>
           <span>Made for Indian businesses</span>
         </div>
       </div>

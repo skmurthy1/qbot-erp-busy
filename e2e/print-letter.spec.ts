@@ -46,13 +46,16 @@ async function postVoucher(page: Page) {
   await expect(page.locator('#voucher-party')).toBeVisible();
   await page.locator('#voucher-party').fill('Nexora Print Buyer');
   await page.locator('#voucher-gstin').fill('27AAPFU0939F1ZV');
+  await page
+    .locator('#voucher-party-address')
+    .fill('Westline Towers, 14 MG Road\nBengaluru 560001');
   await page.locator('input[id$="-ledger"]').first().fill('Consulting services');
   await page.locator('textarea[id$="-description"]').first().fill('Annual maintenance, 2026-27');
   await page.locator('input[id$="-hsn"]').first().fill('998313');
   await page.locator('input[id$="-qty"]').first().fill('2');
   await page.locator('input[id$="-rate"]').first().fill('500');
   await page.locator('select[id$="-gst"]').first().selectOption('18');
-  await page.getByRole('button', { name: 'Accept voucher' }).click();
+  await page.getByRole('button', { name: 'Post to ledgers' }).click();
   await expect(page.getByRole('dialog').filter({ hasText: /posted/i })).toBeVisible();
 }
 
@@ -127,6 +130,8 @@ test('the letter sheet prints from the voucher preview with the sample geometry'
   }
   expect(html).toContain('data-layout="letter"');
   expect(html).toContain('Annual maintenance, 2026-27');
+  expect(html).toContain('Westline Towers, 14 MG Road');
+  expect(html).toContain('Bengaluru 560001');
 
   // The nine columns keep the sample's order and widths.
   const headers = [

@@ -84,6 +84,19 @@ describe('invoice layouts and print settings', () => {
     expect(classic).toContain('SAL/2026-27/0099');
   });
 
+  it('labels a purchase party as the supplier, never as the billed party', () => {
+    const purchase: Voucher = {
+      ...voucher,
+      type: 'purchase',
+      number: 'PUR/2026-27/0001',
+      partyName: 'Fixnow IT Services',
+    };
+    const html = voucherHtml(client, purchase, undefined, undefined, settings());
+
+    expect(html).toContain('<p class="label">Supplier</p>');
+    expect(html).not.toContain('<p class="label">Billed to</p>');
+  });
+
   it('splits tax per line by supply type', () => {
     const intra = voucherHtml(
       client,
@@ -193,6 +206,19 @@ describe('invoice layouts and print settings', () => {
     expect(retail).toContain('40s combed cotton, 63 inch width, dyed lot 22-B');
   });
 
+  it('does not repeat the item name as its own description', () => {
+    const repeated: Voucher = {
+      ...voucher,
+      lines: [{ ...voucher.lines[0], description: voucher.lines[0].ledgerName.toUpperCase() }],
+    };
+
+    const gst = voucherHtml(client, repeated, undefined, undefined, settings());
+    const retail = voucherHtml(client, repeated, undefined, undefined, settings({ layout: 'retail' }));
+
+    expect(gst.match(/Consulting services/gi) ?? []).toHaveLength(1);
+    expect(retail.match(/Consulting services/gi) ?? []).toHaveLength(1);
+  });
+
   it('prints custom headings and leaves the header blank for pre-printed stationery', () => {
     const custom = voucherHtml(
       client,
@@ -281,6 +307,33 @@ describe('statutory compliance block', () => {
     expect(html).toContain('(ACK eeeeeeeeeeeeeeee) — CANCELLED 17 Nov 2026 · reason code 2');
     expect(html).toContain('e-Way Bill: 120034567890124 — CANCELLED · reason code 1');
     expect(html).not.toContain('valid till');
+  });
+
+  it("prints the supplier's own e-way number when this workspace generated none", () => {
+    const purchase: Voucher = {
+      ...voucher,
+      type: 'purchase',
+      partyName: 'FIXNOW IT SERVICES INDIA PVT LTD',
+      ewayBillNo: '123456789012',
+    };
+    const html = voucherHtml(client, purchase);
+
+    expect(html).toContain('Statutory compliance');
+    expect(html).toContain("e-Way Bill: 123456789012 · from the supplier's bill");
+
+    // A bill generated here outranks the number typed off the paper.
+    const both = voucherHtml(client, {
+      ...purchase,
+      ewayBill: {
+        number: '120034567890123',
+        vehicle: 'TN09AB1234',
+        validUntil: '2026-11-19',
+        generatedAt: '2026-11-17T10:00:00.000Z',
+        distanceKm: 500,
+      },
+    });
+    expect(both).toContain('e-Way Bill: 120034567890123 · Vehicle TN09AB1234');
+    expect(both).not.toContain('from the supplier\'s bill');
   });
 });
 

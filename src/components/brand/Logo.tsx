@@ -1,31 +1,34 @@
 import { cn } from '@/lib/cn';
 
 interface LogoProps {
+  /** Rendered height of the mark in px; the artwork is wider than it is tall. */
   size?: number;
   className?: string;
 }
 
-export function Logo({ size = 28, className }: LogoProps) {
+/** The tight crop of the cloud-and-receipt mark is 755x528. */
+const MARK_RATIO = 755 / 528;
+
+export function Logo({ size = 34, className }: LogoProps) {
+  const width = Math.round(size * MARK_RATIO);
   return (
     <img
-      src="/brand/nexora-logo.png"
+      src="/brand/cloudbills-mark.png"
       alt=""
-      width={size}
+      width={width}
       height={size}
-      style={{ width: size, height: size }}
+      style={{ width, height: size }}
       draggable={false}
-      className={cn('shrink-0 select-none', className)}
+      className={cn('shrink-0 select-none object-contain', className)}
     />
   );
 }
 
 export function Wordmark({ className }: { className?: string }) {
   return (
-    <span className={cn('inline-flex items-baseline gap-1.5 leading-none', className)}>
-      <span className="font-serif tracking-tight text-primary">Nexora</span>{' '}
-      <span className="font-mono text-[0.5em] uppercase tracking-[0.22em] text-muted-foreground">
-        Books
-      </span>
+    <span className={cn('font-sans font-semibold leading-none tracking-tight', className)}>
+      <span className="text-brand-ink">Cloud</span>
+      <span className="text-primary">Bills</span>
     </span>
   );
 }

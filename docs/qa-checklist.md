@@ -1,7 +1,7 @@
 # QA checklist — Nexora Books staging
 
 Run this on <https://staging.nexorasoftwares.space> with the staging demo account
-(`demo+staging@nexorasoftwares.space`, company `Nexora Demo Books`). Every row is a
+(`demo+staging@cloudbills.in`, company `Nexora Demo Books`). Every row is a
 black-box check: click through the screen, compare with the expected result, note pass or
 fail. Vouchers post immediately, so use the demo company and delete nothing you did not
 create.

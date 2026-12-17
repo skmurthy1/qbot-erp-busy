@@ -1,7 +1,7 @@
 /**
  * P-140 / P-142 / P-143 — the two documents a goods invoice travels with.
  *
- * Both live on the government side. Nexora never reaches the IRP or the e-way
+ * Both live on the government side. CloudBills never reaches the IRP or the e-way
  * bill portal, so what this module owns is the *record*: the number, the dates,
  * the reason codes and the rules about what may still be changed. That matters
  * because the portal refuses some edits, and a book that lets you do anything

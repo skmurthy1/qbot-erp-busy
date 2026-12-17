@@ -244,8 +244,8 @@ export function SignupForm() {
     <PaperBackground>
       <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
         <div className="flex items-center justify-between py-5">
-          <a href="#/" aria-label="Nexora Books home" className="rounded-sm">
-            <BrandLockup size={26} wordmarkClassName="text-lg" />
+          <a href="#/" aria-label="CloudBills home" className="rounded-sm">
+            <BrandLockup size={38} wordmarkClassName="text-2xl" />
           </a>
           <a
             href="#/erp"
@@ -262,7 +262,7 @@ export function SignupForm() {
                 Free trial
               </p>
               <h1 className="mt-2 font-serif text-2xl leading-tight">
-                Start {state.trialDays} days on Nexora Books.
+                Start {state.trialDays} days on CloudBills.
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 {cloud

@@ -1,4 +1,4 @@
-// Nexora Books — command-line entry for the self-hosted application.
+// CloudBills — command-line entry for the self-hosted application.
 //
 // Configuration is environment only (see README):
 //   PORT, HOST, PUBLIC_DIR, DB_PATH, APP_ORIGINS, DEMO_MODE, TRUST_PROXY,
@@ -34,11 +34,11 @@ const { server, close, dbPath, appOrigin } = createNexoraServer({
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[nexora-books] ${appOrigin} on http://${HOST}:${PORT} · db ${dbPath} · demo ${DEMO_MODE ? 'ON' : 'off'}` +
+  console.log(`[cloudbills] ${appOrigin} on http://${HOST}:${PORT} · db ${dbPath} · demo ${DEMO_MODE ? 'ON' : 'off'}` +
   ` · permissions ${PERMISSIONS_ENFORCE ? 'ENFORCE' : 'shadow'}${PERMISSIONS_SHADOW ? '' : ' (logging off)'}`);
   if (DEMO_MODE) {
     console.warn(
-      '[nexora-books] !!! DEMO MODE ENABLED: the shared ERP OTP, console PIN and CA-firm password are accepted. ' +
+      '[cloudbills] !!! DEMO MODE ENABLED: the shared ERP OTP, console PIN and CA-firm password are accepted. ' +
         'This is for demonstrations only. Unset DEMO_MODE (or set it to 0) on a public host.',
     );
   }
@@ -48,7 +48,7 @@ let stopping = false;
 function shutdown(signal) {
   if (stopping) return;
   stopping = true;
-  console.log(`[nexora-books] ${signal}: shutting down`);
+  console.log(`[cloudbills] ${signal}: shutting down`);
   void close().then(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
 }

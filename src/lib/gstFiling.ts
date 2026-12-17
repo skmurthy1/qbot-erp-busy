@@ -58,6 +58,44 @@ function dueDate(period: string, day: number): ISODate {
   return `${year}-${MONTH_PAD(month)}-${MONTH_PAD(clamped)}`;
 }
 
+export type GstFrequency = 'monthly' | 'quarterly';
+
+/**
+ * Quarter boundaries are April, July, October and January, so a month's position inside its
+ * quarter is its offset from the latest quarter-opening month.
+ */
+export function quarterFor(period: string): {
+  start: string;
+  end: string;
+  index: 0 | 1 | 2;
+  from: ISODate;
+  to: ISODate;
+} {
+  const [year, month] = period.split('-').map(Number);
+  const index = ((month - 4 + 12) % 12) % 3;
+  const startMonth = month - index;
+  const endMonth = startMonth + 2;
+  return {
+    start: `${year}-${MONTH_PAD(startMonth)}`,
+    end: `${year}-${MONTH_PAD(endMonth)}`,
+    index: index as 0 | 1 | 2,
+    from: periodBounds(`${year}-${MONTH_PAD(startMonth)}`).from,
+    to: periodBounds(`${year}-${MONTH_PAD(endMonth)}`).to,
+  };
+}
+
+/**
+ * QRMP notifies the GSTR-3B due date by state group: these states file the quarterly return
+ * on the 22nd, the rest on the 24th. The state code is the first two digits of the GSTIN.
+ */
+export function qrmpGstr3bDay(stateCode?: string): 22 | 24 {
+  const code = (stateCode ?? '').slice(0, 2);
+  const early = new Set([
+    '22', '23', '24', '26', '27', '29', '30', '31', '32', '33', '34', '35', '36', '37',
+  ]);
+  return early.has(code) ? 22 : 24;
+}
+
 export type FilingStatus = 'filed' | 'pending' | 'overdue' | 'not_due';
 
 export interface FilingHead {
@@ -152,6 +190,80 @@ export function filingCalendar(
     });
   }
   return months;
+}
+
+export interface FilingQuarter {
+  /** Quarter-end month. The quarterly GSTR-1/GSTR-3B stamp is stored on this period. */
+  period: string;
+  label: string;
+  from: ISODate;
+  to: ISODate;
+  gstr1Due: ISODate;
+  gstr3bDue: ISODate;
+  gstr1: FilingStatus;
+  gstr3b: FilingStatus;
+  liability: FilingHead;
+  rcmLiability: number;
+  zeroRated: { taxable: number; documents: number };
+  /** The two IFF windows inside the quarter, with the PMT-06 payment due for each month. */
+  iffWindows: { period: string; label: string; due: ISODate; pmt06Due: ISODate; closed: boolean }[];
+}
+
+/**
+ * A QRMP filer's compliance calendar: four rows, each a quarter. GSTR-1 is due on the 13th and
+ * GSTR-3B on the 22nd or 24th (by state) of the month after the quarter closes; the first two
+ * months of the quarter carry an optional IFF window on the 13th and a PMT-06 payment on the 25th.
+ */
+export function quarterCalendar(
+  dataset: ErpDataset,
+  fyStartYear: number,
+  today: ISODate,
+  stateCode?: string,
+): FilingQuarter[] {
+  const months = filingCalendar(dataset, fyStartYear, today);
+  const quarters: FilingQuarter[] = [];
+  for (let start = 0; start < months.length; start += 3) {
+    const group = months.slice(start, start + 3);
+    const closing = group[2];
+    const bounds = quarterFor(closing.period);
+    const gstr1Due = dueDate(closing.period, 13);
+    const gstr3bDue = dueDate(closing.period, qrmpGstr3bDay(stateCode));
+    const liability: FilingHead = {
+      taxable: round2(group.reduce((sum, month) => sum + month.liability.taxable, 0)),
+      cgst: round2(group.reduce((sum, month) => sum + month.liability.cgst, 0)),
+      sgst: round2(group.reduce((sum, month) => sum + month.liability.sgst, 0)),
+      igst: round2(group.reduce((sum, month) => sum + month.liability.igst, 0)),
+      total: 0,
+    };
+    liability.total = round2(liability.cgst + liability.sgst + liability.igst);
+    quarters.push({
+      period: closing.period,
+      label: `Q${start / 3 + 1} · ${group[0].label.split(' ')[0]} – ${closing.label}`,
+      from: bounds.from,
+      to: bounds.to,
+      gstr1Due,
+      gstr3bDue,
+      gstr1: statusFor(dataset, closing.period, gstr1Due, today, 'gstr1'),
+      gstr3b: statusFor(dataset, closing.period, gstr3bDue, today, 'gstr3b'),
+      liability,
+      rcmLiability: round2(group.reduce((sum, month) => sum + month.rcmLiability, 0)),
+      zeroRated: {
+        taxable: round2(group.reduce((sum, month) => sum + month.zeroRated.taxable, 0)),
+        documents: group.reduce((sum, month) => sum + month.zeroRated.documents, 0),
+      },
+      iffWindows: group.slice(0, 2).map((month) => {
+        const due = dueDate(month.period, 13);
+        return {
+          period: month.period,
+          label: month.label,
+          due,
+          pmt06Due: dueDate(month.period, 25),
+          closed: today > due,
+        };
+      }),
+    });
+  }
+  return quarters;
 }
 
 export interface Gstr9Summary {

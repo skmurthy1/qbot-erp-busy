@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Voucher, VoucherLine } from '@/types/erp';
 import { createSeedState } from '@/services/seed';
 import { voucherHtml } from './print';
+import { letterUpiLink, payeeUpi } from './printLetter';
 import { defaultInvoicePrintSettings } from './printSettings';
 import { rupeeInWordsBusy } from './printTemplates';
 
@@ -48,8 +49,12 @@ const settings = (patch: Partial<ReturnType<typeof defaultInvoicePrintSettings>>
   ...patch,
 });
 
-const render = (voucher: Voucher = sample, patch = {}) =>
-  voucherHtml(client, voucher, undefined, extras, settings(patch));
+const render = (
+  voucher: Voucher = sample,
+  patch = {},
+  extrasOverride: Partial<typeof extras> = extras,
+  clientOverride: typeof client = client,
+) => voucherHtml(clientOverride, voucher, undefined, extrasOverride, settings(patch));
 
 describe('BUSY letter tax invoice', () => {
   it('prints the sample’s literal labels and blocks', () => {
@@ -140,6 +145,59 @@ describe('BUSY letter tax invoice', () => {
     expect(html).toContain('.sheet { position: relative; width: 558.5pt; height: 728.4pt');
   });
 
+  it('prints a purchase bill with the supplier as seller and the firm as the billed party', () => {
+    const purchase: Voucher = {
+      ...sample,
+      type: 'purchase',
+      number: 'PUR/2026-27/0001',
+      partyName: 'FIXNOW IT SERVICES INDIA PVT LTD',
+      partyGstin: '29AAECF7311E1ZT',
+    };
+    const html = render(purchase, {}, {
+      billingAddress:
+        '399/1, 1st Floor, KSM Complex K. Channasandra. Kalkere, Post, Horamavu, Bengaluru, Karnataka 560113',
+      partyStateCode: '29',
+    });
+
+    // The sheet reproduces the bill the supplier issued: their name heads the letter,
+    // their GSTIN sits under it, and the signature block is theirs.
+    expect(html).toContain('<p class="coname">FIXNOW IT SERVICES INDIA PVT LTD</p>');
+    expect(html).toContain('GSTIN : 29AAECF7311E1ZT');
+    expect(html).toContain('for FIXNOW IT SERVICES INDIA PVT LTD');
+    expect(html.match(/FIXNOW IT SERVICES INDIA PVT LTD/g) ?? []).toHaveLength(2);
+
+    // The billed/shipped block belongs to the buyer, so it names the firm, not the supplier.
+    expect(html).toContain('<p class="pname">NEXORA SOFTWARES</p>');
+    expect(html).toContain('GSTIN / UIN</span><span>: 29AOYPM2785A2ZD');
+    expect(html.match(/<p class="pname">NEXORA SOFTWARES<\/p>/g) ?? []).toHaveLength(2);
+
+    // The firm's five-line address still fits the fixed party block without
+    // clipping the GSTIN row, so the sheet switches to the tighter type.
+    expect(html).toContain('class="parties dense"');
+    expect(html).toContain('.parties.dense .paddr { font-size: 8.5pt; line-height: 10pt; }');
+  });
+
+  it('takes the purchase place of supply from the firm GSTIN, not the workspace default', () => {
+    const purchase: Voucher = { ...sample, type: 'purchase', partyGstin: '29AAECF7311E1ZT' };
+    const html = render(purchase, {}, { ...extras, partyStateCode: '29' }, {
+      ...client,
+      stateCode: '27',
+    });
+
+    expect(html).toContain('Karnataka (29)');
+    expect(html).not.toContain('Maharashtra (27)');
+  });
+
+  it('keeps the firm as seller and the customer as billed party on a sales bill', () => {
+    const html = render();
+
+    expect(html).toContain('<p class="coname">NEXORA SOFTWARES</p>');
+    expect(html).toContain('<p class="pname">ASHWA TECHNOLOGIES</p>');
+    expect(html).toContain('GSTIN / UIN</span><span>: 29ACFFA2490P1ZU');
+    expect(html).toContain('class="parties"');
+    expect(html).not.toContain('parties dense');
+  });
+
   it('splits inter-state tax into IGST only', () => {
     const inter: Voucher = { ...sample, cgst: 0, sgst: 0, igst: 174938.4 };
     const html = render(inter);
@@ -206,6 +264,44 @@ describe('BUSY letter tax invoice', () => {
     expect(html).toContain('height:226.7pt');
   });
 
+  it('prints every sub-line a dealer prints under the item and reserves their height', () => {
+    const dealerLine = {
+      ...LINE,
+      ledgerName: 'DELL LAPTOPS',
+      hsn: '8471',
+      quantity: 1,
+      rate: 100000,
+      unit: "NO'S",
+      description: 'Dell Latitude 5440\nI5 8gb 512gb Ssd\nWindows 11\nms office',
+    };
+    const html = render({ ...sample, lines: [dealerLine], subtotal: 100000 });
+    const height = Number(html.match(/<tr class="line" style="height:([\d.]+)pt">/)?.[1]);
+
+    expect(html).toContain(
+      'Dell Latitude 5440<br />I5 8gb 512gb Ssd<br />Windows 11<br />ms office',
+    );
+    expect(html).not.toContain('text-overflow: ellipsis');
+    expect(height).toBeGreaterThanOrEqual(7 + 9 + 8.5 * 4);
+  });
+
+  it('reserves a second name line for a long item name so the foot stays on the sheet', () => {
+    const long = { ...sample, lines: [{ ...LINE, ledgerName: 'IT CONSULTING AND SUPPORT SERVICES' }] };
+    const html = render(long);
+    const height = Number(html.match(/<tr class="line" style="height:([\d.]+)pt">/)?.[1]);
+
+    expect(height).toBeGreaterThanOrEqual(25.3);
+  });
+
+  it('does not print the item name twice when the description only repeats it', () => {
+    const plain = render({ ...sample, lines: [LINE] });
+    const repeated = render({ ...sample, lines: [{ ...LINE, description: 'Digital marketing services' }] });
+    const lineHeightOf = (html: string) => html.match(/<tr class="line" style="height:([\d.]+)pt">/)?.[1];
+
+    expect(repeated).not.toContain('class="desc"');
+    expect(lineHeightOf(repeated)).toBe(lineHeightOf(plain));
+    expect(repeated.match(/DIGITAL MARKETING SERVICES/gi) ?? []).toHaveLength(1);
+  });
+
   it('keeps ten described lines on one sheet and rolls the eleventh over', () => {
     const lines: VoucherLine[] = Array.from({ length: 11 }, (_, index) => ({
       ledgerName: `Item ${index + 1}`,
@@ -242,6 +338,91 @@ describe('BUSY letter tax invoice', () => {
     expect(
       render(free, { toggles: { ...defaultInvoicePrintSettings().toggles, zeroAmountItems: false } }),
     ).not.toContain('Free sample');
+  });
+
+  const BANK = {
+    bankDetails:
+      'Kotak Mahindra Bank · A/c 3920392018 · IFSC KKBK0008090\nUPI: sulakhe.murthy86@kotak',
+  };
+
+  it('prints bank details and a scan-to-pay QR on a sales bill', () => {
+    const html = render(sample, BANK);
+
+    expect(html).toContain('class="fright withpay"');
+    expect(html).toContain('class="paybank"');
+    expect(html).toContain('Bank details');
+    expect(html).toContain('Kotak Mahindra Bank');
+    expect(html).toContain('A/c 3920392018');
+    expect(html).toContain('IFSC KKBK0008090');
+    expect(html).toContain('UPI: sulakhe.murthy86@kotak');
+    expect(html).toContain('Scan to pay');
+    expect(html).toContain('₹ 11,46,818.40');
+    expect(html).toContain('class="qrbox"');
+    expect(html).toContain('<svg');
+  });
+
+  it('encodes the bill amount in the UPI intent the QR carries', () => {
+    const link = letterUpiLink(settings(BANK), sample);
+
+    expect(link).toContain('upi://pay?');
+    expect(link).toContain('pa=sulakhe.murthy86%40kotak');
+    expect(link).toContain('pn=NEXORA%20SOFTWARES');
+    expect(link).toContain('am=1146818.40');
+    expect(link).toContain('tn=Invoice%2019');
+    expect(payeeUpi('HDFC Bank · A/c 123 · IFSC HDFC0001234')).toBe('');
+  });
+
+  it('leaves the payment band off a bill with no bank details', () => {
+    const html = render();
+
+    expect(html).not.toContain('Bank details');
+    expect(html).not.toContain('Scan to pay');
+    expect(html).not.toContain('<svg');
+  });
+
+  it('keeps the payment band on the last sheet of a long bill', () => {
+    const lines: VoucherLine[] = Array.from({ length: 25 }, (_, index) => ({
+      ledgerName: `Item ${index + 1}`,
+      taxable: 1000,
+      gstRate: 18,
+      hsn: '9983',
+      quantity: 1,
+      rate: 1000,
+      unit: 'Nos',
+    }));
+    const html = render(
+      { ...sample, lines, subtotal: 25000, cgst: 2250, sgst: 2250, total: 29500 },
+      BANK,
+    );
+
+    expect(html.match(/<section class="sheet"/g) ?? []).toHaveLength(3);
+    expect(html.match(/class="paybank"/g) ?? []).toHaveLength(1);
+  });
+
+  it('keeps the BUSY item-body height when the bank block is printed', () => {
+    const described = { ...LINE, description: 'Digital marketing services, June 2026' };
+    const withBank = render({ ...sample, lines: [described] }, BANK);
+
+    expect(withBank).toContain('height:226.7pt');
+    expect(withBank).toContain('class="paybank"');
+
+    const lines: VoucherLine[] = Array.from({ length: 11 }, (_, index) => ({
+      ledgerName: `Item ${index + 1}`,
+      description: `Service description ${index + 1}`,
+      taxable: 1000,
+      gstRate: 18,
+      hsn: '9983',
+      quantity: 1,
+      rate: 1000,
+      unit: 'Nos',
+    }));
+    const paginated = render(
+      { ...sample, lines, subtotal: 11000, cgst: 990, sgst: 990, total: 12980 },
+      BANK,
+    );
+
+    expect(paginated.match(/<section class="sheet" data-layout="letter">/g) ?? []).toHaveLength(2);
+    expect(paginated).toContain('Page 1 of 2');
   });
 });
 

@@ -38,6 +38,10 @@ const PRESETS: { id: Preset; label: string }[] = [
   { id: 'custom', label: 'Custom' },
 ];
 
+/** Month-to-date statements read as zero sales right after the month turns over, so every
+ *  statement opens on the financial year until the accountant picks a period. */
+const DEFAULT_PRESET: Preset = 'fy';
+
 function balanceLabel(value: number): string {
   if (!value) return '—';
   return value < 0 ? `Cr ${formatINR(Math.abs(value))}` : `Dr ${formatINR(value)}`;
@@ -124,19 +128,35 @@ function SheetRows({
   );
 }
 
-export function StatementsView({ client, today }: { client: TenantClient; today: ISODate }) {
+export function StatementsView({
+  client,
+  today,
+  initialTab = 'trial',
+}: {
+  client: TenantClient;
+  today: ISODate;
+  /** The sidebar's Profit & loss / Balance sheet entries open the same screen on their tab. */
+  initialTab?: TabId;
+}) {
   const state = useAppState();
   const { toast } = useToast();
   const dataset = datasetFor(state, client.id);
 
-  const [tab, setTab] = useState<TabId>('trial');
-  const [preset, setPreset] = useState<Preset>('month');
+  const [tab, setTab] = useState<TabId>(initialTab);
+  const [preset, setPreset] = useState<Preset>(DEFAULT_PRESET);
+  // Once the accountant picks a period, switching tabs stops resetting it.
+  const presetPicked = useRef(false);
+  const pickPreset = (value: Preset) => {
+    presetPicked.current = true;
+    setPreset(value);
+  };
   const [customFrom, setCustomFrom] = useState(startOfMonth(today));
   const [customTo, setCustomTo] = useState(today);
   const fromRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const focusFilter = () => {
+      presetPicked.current = true;
       setPreset('custom');
       window.setTimeout(() => fromRef.current?.focus(), 0);
     };
@@ -232,7 +252,7 @@ export function StatementsView({ client, today }: { client: TenantClient; today:
 
   const downloadTrial = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · Trial balance', client.businessName],
+      ['CloudBills · Trial balance', client.businessName],
       ['As on', range.to],
       [],
       ['Ledger', 'Group', 'Opening', 'Debit', 'Credit', 'Closing'],
@@ -253,7 +273,7 @@ export function StatementsView({ client, today }: { client: TenantClient; today:
 
   const downloadPnl = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · Profit & loss', client.businessName],
+      ['CloudBills · Profit & loss', client.businessName],
       ['Period', range.from, range.to],
       [],
       ['Particulars', 'Amount'],
@@ -275,7 +295,7 @@ export function StatementsView({ client, today }: { client: TenantClient; today:
 
   const downloadSheet = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · Balance sheet', client.businessName],
+      ['CloudBills · Balance sheet', client.businessName],
       ['As on', range.to],
       [],
       ['Assets', 'Amount'],
@@ -294,7 +314,7 @@ export function StatementsView({ client, today }: { client: TenantClient; today:
 
   const downloadRatios = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · Ratio analysis', client.businessName],
+      ['CloudBills · Ratio analysis', client.businessName],
       ['Period', range.from, range.to],
       [],
       ['Ratio', 'Value'],
@@ -335,7 +355,7 @@ export function StatementsView({ client, today }: { client: TenantClient; today:
           <SegmentedControl
             ariaLabel="Statement period"
             value={preset}
-            onChange={(value) => setPreset(value as Preset)}
+            onChange={(value) => pickPreset(value as Preset)}
             items={PRESETS.map((item) => ({ id: item.id, label: item.label }))}
           />
         </div>
@@ -399,7 +419,11 @@ export function StatementsView({ client, today }: { client: TenantClient; today:
         <Tabs
           ariaLabel="Statement type"
           value={tab}
-          onChange={(value) => setTab(value as TabId)}
+          onChange={(value) => {
+            const next = value as TabId;
+            setTab(next);
+            if (!presetPicked.current) setPreset(DEFAULT_PRESET);
+          }}
           items={[
             { id: 'trial', label: 'Trial balance' },
             { id: 'pnl', label: 'Profit & loss' },

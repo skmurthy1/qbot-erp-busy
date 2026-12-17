@@ -69,7 +69,7 @@ export function createSupportTicket(args: {
       makeTicketMessage('client', args.description),
       makeTicketMessage(
         'support',
-        `Namaste, your ${TICKET_CATEGORY_LABEL[args.category].toLowerCase()} ticket is in the queue. A Nexora specialist will reply within one business day. Your reference is ${ticketReference(id)}.`,
+        `Namaste, your ${TICKET_CATEGORY_LABEL[args.category].toLowerCase()} ticket is in the queue. A CloudBills specialist will reply within one business day. Your reference is ${ticketReference(id)}.`,
       ),
     ],
   };

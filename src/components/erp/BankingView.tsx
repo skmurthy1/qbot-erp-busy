@@ -254,7 +254,7 @@ export function BankingView({ client, today }: { client: TenantClient; today: IS
 
   const exportBrs = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · Bank reconciliation', client.businessName],
+      ['CloudBills · Bank reconciliation', client.businessName],
       ['Statement', brs.fileName ?? '—', 'Imported', brs.importedAt ?? '—'],
       [],
       ['Book balance', summary.bookBalance],
@@ -298,7 +298,7 @@ export function BankingView({ client, today }: { client: TenantClient; today: IS
    * One grid feeds both downloads, so the CSV and the workbook can never disagree.
    */
   const registerRows = (): (string | number)[][] => [
-    ['Nexora Books · Cheque and instrument register', client.businessName, client.gstin],
+    ['CloudBills · Cheque and instrument register', client.businessName, client.gstin],
     ['As at', today],
     ['Outstanding instruments', outstanding.count, formatINRDecimal(outstanding.value)],
     [],
@@ -348,7 +348,7 @@ export function BankingView({ client, today }: { client: TenantClient; today: IS
             ],
           },
         ],
-        { title: `${client.businessName} · cheque register`, subject: `As at ${today}`, creator: 'Nexora Books' },
+        { title: `${client.businessName} · cheque register`, subject: `As at ${today}`, creator: 'CloudBills' },
       );
       toast('Cheque register workbook downloaded · 2 sheets', 'success');
       return;

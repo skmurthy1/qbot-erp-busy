@@ -41,7 +41,7 @@ ExecStart=/usr/local/sbin/nexora-coolify-guard
 EOF
   cat > /etc/systemd/system/nexora-coolify-guard.timer <<'EOF'
 [Unit]
-Description=Run the Nexora Coolify guard every minute
+Description=Run the CloudBills Coolify guard every minute
 
 [Timer]
 OnBootSec=20s

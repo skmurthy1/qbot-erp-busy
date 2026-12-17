@@ -78,7 +78,7 @@ export function PlatformPreview({
             nx
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-medium leading-tight">Nexora Books (demo)</p>
+            <p className="text-sm font-medium leading-tight">CloudBills (demo)</p>
             <p className="font-mono text-[10px] text-muted-foreground">
               {handle ?? `@${meta.utmSource}.demo`} · {isManual ? 'manual task' : 'simulated account'}
             </p>

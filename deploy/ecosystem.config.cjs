@@ -1,4 +1,4 @@
-// pm2 definition for the self-hosted Nexora Books ERP.
+// pm2 definition for the self-hosted CloudBills ERP.
 //
 // Secrets are read from a file outside every release, so a rollback to an older release
 // never rolls the mail password back with it.
@@ -44,7 +44,7 @@ module.exports = {
         // Set APP_ORIGINS in env.secrets (comma-separated) when the public hostnames
         // change. No deployment address is baked in here.
         APP_ORIGINS: process.env.APP_ORIGINS
-          || 'https://nexorasoftwares.space,https://www.nexorasoftwares.space',
+          || 'https://cloudbills.in,https://www.cloudbills.in',
         // Demo mode is off unless env.secrets explicitly turns it on. The fixed OTP,
         // console PIN and seeded credentials are rejected while it is off.
         DEMO_MODE: '0',

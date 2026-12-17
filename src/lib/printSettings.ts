@@ -129,8 +129,8 @@ export function defaultInvoicePrintSettings(): InvoicePrintSettings {
     logo: {
       enabled: false,
       dataUrl: '',
-      widthMm: 24,
-      heightMm: 24,
+      widthMm: 32,
+      heightMm: 22.4,
       position: 'left',
       printType: 'both',
     },

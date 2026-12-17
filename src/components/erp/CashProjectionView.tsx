@@ -115,7 +115,7 @@ export function CashProjectionView({
     downloadWorkbook(
       `nexora-cash-projection-${today}.xlsx`,
       [{ name: 'Projection', headerRow: 5, rows, note: `${basis} · ${projectionHeadline(projection)}` }],
-      { title: `${client.businessName} · cash projection`, subject: `${projection.from} to ${projection.to}`, creator: 'Nexora Books' },
+      { title: `${client.businessName} · cash projection`, subject: `${projection.from} to ${projection.to}`, creator: 'CloudBills' },
     );
     toast('Cash projection workbook downloaded', 'success');
   };

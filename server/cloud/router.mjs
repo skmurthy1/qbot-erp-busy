@@ -10,7 +10,7 @@ import {
 import { boundedPassword, canonicalAccount, optionalEmail, validateBaseVersion, validateDoc, validatePassword } from './validate.mjs';
 import { hashPassword, verifyPassword, verifyPasswordAgainstDummy } from './passwords.mjs';
 import {
-  SESSION_TTL_MS, clearSessionCookie, createSession, newSessionToken, revokeSession, sessionCookie,
+  SESSION_TTL_MS, clearSessionCookie, createSession, newSessionToken, revokeSession, sessionCookie, sessionTtlMs,
   sha256Hex, validateSession,
 } from './sessions.mjs';
 import { loadWorkspace, saveWorkspace } from './workspace.mjs';
@@ -25,9 +25,35 @@ import {
   revokeOperatorSessionForRequest, revokeOperatorSessionsForAccount,
   revokeOperatorSessionsForUser, validateOperatorSession,
 } from './operator-sessions.mjs';
+import { intakeDownloadRoute, intakeUploadRoute } from '../intake/routes.mjs';
 
 const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
 const USER_COLUMNS = 'id,username,email,password_salt,password_hash,password_iterations,email_verified_at,created_at';
+
+/** Accounts moved to cloudbills.in; people still type the address they have used for years. */
+const RETIRED_LOGIN_DOMAINS = { 'nexorasoftwares.space': 'cloudbills.in' };
+
+async function accountIsKnown(db, account) {
+  if (rows(await db.from('users').select('username').eq('username', account).limit(1)).length > 0) return true;
+  return account.includes('@')
+    && rows(await db.from('users').select('username').eq('email', account).limit(1)).length > 0;
+}
+
+/**
+ * The account to authenticate against. The retired domain is rewritten only when
+ * nothing is known under the name as typed, so an account that genuinely lives on the
+ * old domain keeps signing into itself and a recovery mailbox there stays reachable.
+ * An unknown name resolves to its current-domain spelling, which puts both spellings in
+ * the same limiter bucket instead of buying a second budget.
+ */
+async function canonicalLogin(db, typed) {
+  const at = typed.lastIndexOf('@');
+  if (at < 0) return typed;
+  const current = RETIRED_LOGIN_DOMAINS[typed.slice(at + 1)];
+  if (!current) return typed;
+  if (await accountIsKnown(db, typed)) return typed;
+  return `${typed.slice(0, at)}@${current}`;
+}
 
 class SessionRequired extends Error {
   constructor(state) {
@@ -279,7 +305,7 @@ async function register(db, request, ip, { sendMail, mailReady, origins, require
 
 async function login(db, request, ip, { requireEmailVerification }) {
   const body = await readJson(request);
-  const account = canonicalAccount(body?.account ?? body?.username);
+  const account = await canonicalLogin(db, canonicalAccount(body?.account ?? body?.username));
 
   // Both windows are consumed before touching the user table: unknown accounts are
   // counted too, so failed attempts cannot be used to probe which accounts exist.
@@ -307,12 +333,12 @@ async function login(db, request, ip, { requireEmailVerification }) {
     return errorJson('email_unverified', 403);
   }
 
-  // A successful login does not reset the window: quota already spent stays spent.
-  const { token } = await createSession(db, user.id);
+  const ttlMs = sessionTtlMs(user.username);
+  const { token } = await createSession(db, user.id, Date.now(), ttlMs);
   // Sign-in is one of the two moments this app has a spare round trip, so it is also
   // where expired rows get cleaned up. sweep() is throttled and never throws.
   await sweep(db);
-  return json({ user: { id: user.id, account: user.username } }, 200, { 'set-cookie': sessionCookie(token, SESSION_TTL_SECONDS) });
+  return json({ user: { id: user.id, account: user.username } }, 200, { 'set-cookie': sessionCookie(token, Math.floor(ttlMs / 1000)) });
 }
 
 async function logout(db, request) {
@@ -347,7 +373,7 @@ function validToken(raw) {
  */
 async function forgotPassword(db, request, ip, { sendMail, mailReady, origins }) {
   const body = await readJson(request);
-  const account = canonicalAccount(body?.account ?? body?.username);
+  const account = await canonicalLogin(db, canonicalAccount(body?.account ?? body?.username));
   const ipLimit = await consume(db, 'resetIp', ip);
   if (!ipLimit.allowed) return errorJson('rate_limited', 429, retryAfter(ipLimit));
   const limit = await consume(db, 'reset', account);
@@ -446,7 +472,7 @@ async function verifyEmail(db, request) {
 /** "Send the verification link again". Same answer whether or not the account exists. */
 async function resendVerification(db, request, ip, { sendMail, mailReady, origins }) {
   const body = await readJson(request);
-  const account = canonicalAccount(body?.account ?? body?.username);
+  const account = await canonicalLogin(db, canonicalAccount(body?.account ?? body?.username));
   const ipLimit = await consume(db, 'verifyIp', ip);
   if (!ipLimit.allowed) return errorJson('rate_limited', 429, retryAfter(ipLimit));
   const limit = await consume(db, 'verify', account);
@@ -537,9 +563,10 @@ async function resetPassword(db, request) {
   }
   await db.from('password_resets').delete().eq('user_id', row.user_id);
 
-  const { token: sessionToken } = await createSession(db, user.id);
+  const ttlMs = sessionTtlMs(user.username);
+  const { token: sessionToken } = await createSession(db, user.id, Date.now(), ttlMs);
   return json({ ok: true, user: { id: user.id, account: user.username } }, 200,
-    { 'set-cookie': sessionCookie(sessionToken, SESSION_TTL_SECONDS) });
+    { 'set-cookie': sessionCookie(sessionToken, Math.floor(ttlMs / 1000)) });
 }
 
 
@@ -802,12 +829,12 @@ async function operatorRosterRoute(db, request, session, flags) {
   });
 }
 
-async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip, flags }) {
+async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip, flags, intakeDir }) {
   requireTrustedOrigin(request, origins);
   const path = applicationPath(request);
 
   if (path === '/api/health' && request.method === 'GET') {
-    return json({ ok: true, service: 'nexora-books-cloud', release: 1 });
+    return json({ ok: true, service: 'cloudbills-cloud', release: 1 });
   }
   // The browser must know whether the shared demo credentials are accepted. This is
   // not a secret: it only says which sign-in methods the deployment has configured.
@@ -842,6 +869,16 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
   if (path === '/api/me' && request.method === 'GET') {
     const session = await requireSession(db, request);
     return json({ user: await loadUser(db, session.userId) });
+  }
+
+  if (path === '/api/intake' && request.method === 'POST') {
+    const session = await requireSession(db, request);
+    return intakeUploadRoute(db, request, session, intakeDir);
+  }
+  const intakeFile = path.match(/^\/api\/intake\/([0-9a-fA-F-]{36})$/);
+  if (intakeFile && request.method === 'GET') {
+    const session = await requireSession(db, request);
+    return intakeDownloadRoute(db, request, session, intakeFile[1], intakeDir);
   }
 
   if (path === '/api/operator/session') {
@@ -929,7 +966,7 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
   const known = [
     '/api/health', '/api/config', '/api/register', '/api/login', '/api/logout', '/api/me', '/api/workspace',
     '/api/accounts', '/api/operator/session', '/api/operators', '/api/operators/update',
-    '/api/operators/delete',
+    '/api/operators/delete', '/api/intake',
     '/api/password/forgot', '/api/password/reset', '/api/verify/email', '/api/verify/resend',
   ];
   if (known.includes(path)) throw new AppError('method_not_allowed', 405);
@@ -951,6 +988,7 @@ export function createApplication({
   permissionsShadow = true,
   rosterServerOwned = false,
   operatorIdleMinutes = 15,
+  intakeDir = null,
 }) {
   const origins = Array.isArray(publicOrigins) ? publicOrigins : [publicOrigins];
   const mailer = typeof sendMail === 'function' ? sendMail : async () => {};
@@ -977,6 +1015,7 @@ export function createApplication({
         requireEmailVerification,
         ip,
         flags,
+        intakeDir,
       });
     } catch (error) {
       if (error instanceof SessionRequired) return unauthorized(error.state);

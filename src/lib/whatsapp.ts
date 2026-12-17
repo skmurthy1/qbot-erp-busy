@@ -41,12 +41,7 @@ export function buildUpiLink(
   amount: number,
   note: string,
 ): string {
-  const params = new URLSearchParams({
-    pa: upiId,
-    pn: payeeName,
-    am: amount.toFixed(2),
-    cu: 'INR',
-    tn: note,
-  });
-  return `upi://pay?${params.toString()}`;
+  // Strict percent-encoding, not form encoding: UPI apps read `+` literally in a payee name.
+  const part = (value: string) => encodeURIComponent(value);
+  return `upi://pay?pa=${part(upiId)}&pn=${part(payeeName)}&am=${amount.toFixed(2)}&cu=INR&tn=${part(note)}`;
 }

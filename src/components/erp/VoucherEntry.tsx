@@ -18,6 +18,7 @@ import { Button, buttonClasses } from '@/components/ui/Button';
 import { CreatableSelect } from '@/components/ui/CreatableSelect';
 import { Dialog } from '@/components/ui/Dialog';
 import { VoucherPrintDialog } from './VoucherPrintDialog';
+import { DocumentIntakePanel } from './DocumentIntakePanel';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { MasterCombobox } from '@/components/ui/MasterCombobox';
@@ -69,9 +70,27 @@ import { uid } from '@/lib/id';
 import { stockSummary } from '@/lib/inventory';
 import { formatINRDecimal, round2, toNumber } from '@/lib/money';
 import { documentMessage, mailtoLink } from '@/lib/delivery';
-import { partyPhone, waShareLink } from '@/lib/whatsapp';
-import { itemRateFor, requestItemMaster } from '@/lib/itemMaster';
+import { deliverInvoiceOnWhatsApp } from '@/lib/invoicePdf';
+import { isStaleBuildError } from '@/lib/staleBuild';
+import {
+  intakeAttachment,
+  intakeFileUrl,
+  uploadIntakeFile,
+  type IntakeFile,
+  type IntakeResult,
+} from '@/lib/intake';
+import { partyPhone } from '@/lib/whatsapp';
+import { gstCategoryOf, itemRateFor, requestItemMaster } from '@/lib/itemMaster';
+import {
+  serviceSuggestionsFromVouchers,
+  type ServiceSuggestion,
+} from '@/lib/serviceSuggestions';
 import { requestAccountMaster } from '@/lib/accountMaster';
+import {
+  stageMasterHandoff,
+  takeMasterHandoff,
+  type MasterHandoff,
+} from '@/lib/masterHandoff';
 import { ledgerGroupChoices, masterListsOf, customGroup } from '@/lib/masterLists';
 import { navigate } from '@/lib/route';
 import { panFromGstin, quarterOf, TDS_SECTIONS } from '@/lib/tds';
@@ -94,6 +113,7 @@ import {
   editConflict,
   evaluateGates,
   narrationLibrary,
+  nextFreeNumber,
   sameInvoiceMatches,
   UndoStack,
   type DraftEntryMode,
@@ -105,12 +125,31 @@ import { useOperator } from './OperatorContext';
 
 const GST_RATES = [0, 5, 12, 18, 28];
 
+/** Types a read document cannot reconstruct row by row — the file is only attached. */
+const MANUAL_INTAKE_TYPES = new Set<VoucherType>([
+  'stock_journal',
+  'physical_stock',
+  'payroll',
+  'attendance',
+  'memorandum',
+]);
+
+/** Types whose postings come from an amount plus named heads, not from the item grid. */
+const MONEY_INTAKE_TYPES = new Set<VoucherType>([
+  'receipt',
+  'payment',
+  'contra',
+  'journal',
+  'expense_report',
+]);
+
 interface QuickStockDraft {
   lineId: string;
   side: 'production' | 'consumption';
   name: string;
   sku: string;
   description: string;
+  gstCategory: 'HSN' | 'SAC';
   hsn: string;
   unit: string;
   gstRate: string;
@@ -133,6 +172,75 @@ interface LineDraft {
   serialsText: string;
   /** UI-334 / P-068 — a note carried by the line, not the voucher. */
   note: string;
+}
+
+/**
+ * Everything typed on a voucher, kept while the operator steps into a full master so the
+ * return trip lands on the same half-typed bill instead of a blank entry screen.
+ */
+interface VoucherResume {
+  type: VoucherType;
+  voucherClassId: string;
+  projectId: string;
+  date: string;
+  partyName: string;
+  partyGstin: string;
+  partyAddress: string;
+  placeOfSupply: string;
+  supplyOverride: SupplyType | '';
+  rcm: boolean;
+  lut: boolean;
+  narration: string;
+  paymentMode: 'bank' | 'cash';
+  amount: string;
+  fromAccount: string;
+  toAccount: string;
+  debitAccount: string;
+  creditAccount: string;
+  consumptionLines: LineDraft[];
+  chequeNo: string;
+  chequeDate: string;
+  chequePayableAt: ChequePayableAt;
+  effectiveDate: string;
+  reversesOn: string;
+  optionalEntry: boolean;
+  lines: LineDraft[];
+  roundTotal: boolean;
+  currencyCode: string;
+  fxRateInput: string;
+  fxAmountInput: string;
+  entryMode: DraftEntryMode;
+  alterTargetId: string;
+  alterReason: string;
+  manualNumber: string;
+  attachments: VoucherAttachment[];
+  tdsSection: string;
+  tdsNotApplicable: boolean;
+  ewayBillNo: string;
+  allocationPicks: Record<string, number>;
+}
+
+const VOUCHER_RESUME_KEY = 'nexora.voucher.resume';
+
+function saveVoucherResume(resume: VoucherResume): void {
+  try {
+    window.sessionStorage.setItem(VOUCHER_RESUME_KEY, JSON.stringify(resume));
+  } catch {
+    // Storage disabled: the master still opens, only the typed voucher is lost.
+  }
+}
+
+function takeVoucherResume(): VoucherResume | null {
+  try {
+    const stored = window.sessionStorage.getItem(VOUCHER_RESUME_KEY);
+    if (!stored) return null;
+    window.sessionStorage.removeItem(VOUCHER_RESUME_KEY);
+    const parsed = JSON.parse(stored) as Partial<VoucherResume>;
+    if (!parsed.type || !(VOUCHER_ORDER as string[]).includes(parsed.type)) return null;
+    return parsed as VoucherResume;
+  } catch {
+    return null;
+  }
 }
 
 /** UI-340 / P-067 — the allocation methods the bill-allocation overlay offers. */
@@ -230,11 +338,15 @@ function initialVoucherType(): VoucherType {
   return pendingVoucherType() ?? 'sales';
 }
 
+/** Prefix that tells a picker row for a previously billed service apart from a stock item id. */
+const SERVICE_OPTION_PREFIX = 'svc:';
+
 function VoucherLineRow({
   line,
   index,
   stockItems,
   pickItems,
+  services = [],
   godowns,
   onPatch,
   onRemove,
@@ -246,12 +358,15 @@ function VoucherLineRow({
   hideRate = false,
   bookInfo = null,
   priceKind = 'sales',
+  gstAttention = false,
 }: {
   line: LineDraft;
   index: number;
   stockItems: StockItem[];
   /** P-166 — the attribute pick list: what the dropdown offers, which can be narrower. */
   pickItems?: StockItem[];
+  /** Services already billed as free-text lines, offered beside the stock items. */
+  services?: ServiceSuggestion[];
   godowns: string[];
   onPatch: (id: string, patch: Partial<LineDraft>) => void;
   onRemove: () => void;
@@ -263,6 +378,7 @@ function VoucherLineRow({
   hideRate?: boolean;
   bookInfo?: { bookQty: number; avgRate: number } | null;
   priceKind?: 'sales' | 'purchase';
+  gstAttention?: boolean;
 }) {
   const item = stockItems.find((entry) => entry.id === line.stockItemId);
   // The filter narrows what is offered, never what is already on the bill: a line carrying an
@@ -270,6 +386,8 @@ function VoucherLineRow({
   // the line has no item at all.
   const options = pickItems ?? stockItems;
   const optionList = item && !options.includes(item) ? [...options, item] : options;
+  // A service line carries no stock item, so the field prints the ledger name it was saved with.
+  const shown = item?.name ?? line.ledgerName;
   const lineAmount = round2(toNumber(line.qty) * toNumber(line.rate));
   const counted = toNumber(line.qty);
   const difference = bookInfo ? round2(counted - bookInfo.bookQty) : null;
@@ -286,13 +404,20 @@ function VoucherLineRow({
           <MasterCombobox
             id={`${line.id}-item`}
             ariaLabel={`Item ${index + 1}`}
-            value={item?.name ?? ''}
+            value={shown}
             options={[
               { value: '', label: 'Service / ledger line' },
               ...optionList.map((entry) => ({
                 value: entry.id,
-                label: `${entry.name} (${entry.sku}) · HSN ${entry.hsn}`,
+                label: `${entry.name} (${entry.sku}) · ${gstCategoryOf(entry)} ${entry.hsn}`,
                 keywords: `${entry.name} ${entry.sku} ${entry.alias ?? ''} ${(entry.aliases ?? []).join(' ')} ${entry.hsn}`,
+              })),
+              ...services.map((entry) => ({
+                value: `${SERVICE_OPTION_PREFIX}${entry.name}`,
+                label: `${entry.name} · service${entry.hsn ? ` · HSN ${entry.hsn}` : ''}`,
+                keywords: [entry.description, entry.hsn ? `HSN ${entry.hsn}` : '']
+                  .filter(Boolean)
+                  .join(' · '),
               })),
             ]}
             placeholder="Search item or service"
@@ -307,6 +432,19 @@ function VoucherLineRow({
                   ledgerName: '',
                   hsn: '',
                   gstRate: line.gstRate,
+                });
+                return;
+              }
+              if (option.value.startsWith(SERVICE_OPTION_PREFIX)) {
+                const name = option.value.slice(SERVICE_OPTION_PREFIX.length);
+                const service = services.find((entry) => entry.name === name);
+                onPatch(line.id, {
+                  stockItemId: '',
+                  ledgerName: name,
+                  description: service?.description || line.description,
+                  hsn: service?.hsn ?? line.hsn,
+                  rate: service?.rate ? String(service.rate) : line.rate,
+                  gstRate: service?.gstRate ?? line.gstRate,
                 });
                 return;
               }
@@ -325,7 +463,9 @@ function VoucherLineRow({
           />
           {stockItems.length === 0 ? (
             <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.1em] text-muted-foreground">
-              No stock items yet — choose “Create new stock item”
+              {services.length
+                ? 'No stock items yet — services billed before are listed above'
+                : 'No stock items yet — choose “Create new stock item”'}
             </p>
           ) : optionList.length < stockItems.length ? (
             <p className="mt-1 text-[10px] text-muted-foreground">
@@ -465,7 +605,11 @@ function VoucherLineRow({
               id={`${line.id}-gst`}
               value={String(line.gstRate)}
               onChange={(event) => onPatch(line.id, { gstRate: Number(event.target.value) })}
-              className="mt-1 h-10 font-mono text-xs"
+              className={cn(
+                'mt-1 h-10 font-mono text-xs',
+                gstAttention &&
+                  'ring-2 ring-brand-amber ring-offset-1 ring-offset-card',
+              )}
             >
               {GST_RATES.map((rate) => (
                 <option key={rate} value={rate}>
@@ -493,15 +637,14 @@ function VoucherLineRow({
           htmlFor={`${line.id}-description`}
           className="block font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground"
         >
-          Item description <span className="text-brand-red">*</span>
+          Item description (optional)
         </label>
         <textarea
           id={`${line.id}-description`}
           rows={2}
-          aria-required="true"
           value={line.description}
           onChange={(event) => onPatch(line.id, { description: event.target.value })}
-          placeholder="What is being sold — printed under the item name"
+          placeholder="Optional — what is being sold, printed under the item name"
           className="mt-1 w-full rounded-sm border border-border bg-card px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:outline-none"
         />
       </div>
@@ -626,6 +769,12 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     () => filterByAttributes(dataset.stockItems, dataset.attributes, attributeFilter),
     [dataset.stockItems, dataset.attributes, attributeFilter],
   );
+  // Services billed on earlier invoices live only on those voucher lines, so the picker reads
+  // them back from the saved vouchers instead of claiming the firm has none.
+  const serviceSuggestions = useMemo(
+    () => serviceSuggestionsFromVouchers(dataset.vouchers, dataset.stockItems),
+    [dataset.vouchers, dataset.stockItems],
+  );
   const attributeFilterOn = dataset.attributes.some(
     (dimension) => (attributeFilter[dimension.name] ?? '').trim(),
   );
@@ -638,8 +787,11 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   // P-036 — the job this entry is booked against, so its revenue and cost land on the project.
   const [projectId, setProjectId] = useState('');
   const [date, setDate] = useState(today);
+  const [roundTotal, setRoundTotal] = useState(true);
   const [partyName, setPartyName] = useState('');
   const [partyGstin, setPartyGstin] = useState('');
+  // Read from the uploaded bill; printed under "Billed to" without touching the ledger master.
+  const [partyAddress, setPartyAddress] = useState('');
   const [placeOfSupply, setPlaceOfSupply] = useState(client.stateCode);
   const [supplyOverride, setSupplyOverride] = useState<SupplyType | ''>('');
   const [rcm, setRcm] = useState(false);
@@ -672,6 +824,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   const [formError, setFormError] = useState('');
   const [posted, setPosted] = useState<Voucher | null>(null);
   const [saving, setSaving] = useState(false);
+  const [sharingPdf, setSharingPdf] = useState(false);
   const savingRef = useRef(false);
   const [printTarget, setPrintTarget] = useState<Voucher | null>(null);
   const [quickStock, setQuickStock] = useState<QuickStockDraft | null>(null);
@@ -701,15 +854,33 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   /** F12 numbering — the typed number when the company enters vouchers manually. */
   const [manualNumber, setManualNumber] = useState('');
   const [attachments, setAttachments] = useState<VoucherAttachment[]>([]);
+  /** What the last read document put into this form, so the operator knows to check it. */
+  const [intakeNote, setIntakeNote] = useState<null | {
+    title: string;
+    detail: string;
+    warnings: string[];
+  }>(null);
   const [ackedGates, setAckedGates] = useState<string[]>([]);
   const [allocationMethod, setAllocationMethod] = useState<AllocationMethod>('fifo');
   const [allocationPicks, setAllocationPicks] = useState<Record<string, number>>({});
   const [allocationOpen, setAllocationOpen] = useState(false);
   const [undoDepth, setUndoDepth] = useState(0);
   const [tdsSection, setTdsSection] = useState('');
+  const [tdsNotApplicable, setTdsNotApplicable] = useState(false);
+  /** The supplier's own e-way number; typed here or read off the uploaded bill. */
+  const [ewayBillNo, setEwayBillNo] = useState('');
+  const [tdsAttention, setTdsAttention] = useState(false);
+  const [gstAttention, setGstAttention] = useState(false);
+  const [totalsAttention, setTotalsAttention] = useState(false);
   const [peek, setPeek] = useState<'number' | 'invoice' | null>(null);
 
-  const resetGuard = useRef<Voucher | null>(null);
+  const resetGuard = useRef<Voucher | true | null>(null);
+  const tdsSelectRef = useRef<HTMLSelectElement>(null);
+  const numberInputRef = useRef<HTMLInputElement>(null);
+  const totalsRef = useRef<HTMLElement>(null);
+  const tdsAttentionTimer = useRef<number | undefined>(undefined);
+  const gstAttentionTimer = useRef<number | undefined>(undefined);
+  const totalsAttentionTimer = useRef<number | undefined>(undefined);
   const undoRef = useRef(new UndoStack<LineDraft[]>());
   /**
    * What counts as "the operator typed something": the editable fields, plus the
@@ -725,6 +896,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         date,
         partyName,
         partyGstin,
+        partyAddress,
         placeOfSupply,
         supplyOverride,
         rcm,
@@ -752,14 +924,17 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         manualNumber,
         attachments,
         tdsSection,
+        tdsNotApplicable,
+        ewayBillNo,
         allocationPicks,
       }),
     [
-      type, voucherClassId, projectId, date, partyName, partyGstin, placeOfSupply,
+      type, voucherClassId, projectId, date, partyName, partyGstin, partyAddress, placeOfSupply,
       supplyOverride, rcm, lut, narration, paymentMode, amount, fromAccount, toAccount,
       debitAccount, creditAccount, consumptionLines, chequeNo, chequeDate, chequePayableAt,
       effectiveDate, reversesOn, optionalEntry, lines, currencyCode, fxRateInput,
       fxAmountInput, entryMode, alterReason, manualNumber, attachments, tdsSection,
+      tdsNotApplicable, ewayBillNo,
       allocationPicks,
     ],
   );
@@ -919,6 +1094,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setOptionalEntry(false);
     setPartyName('');
     setPartyGstin('');
+    setPartyAddress('');
     setSupplyOverride('');
     setRcm(false);
     setLut(false);
@@ -932,10 +1108,13 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setAlterTarget(null);
     setManualNumber('');
     setAttachments([]);
+    setIntakeNote(null);
     setAckedGates([]);
     setAllocationPicks({});
     setAllocationOpen(false);
     setTdsSection('');
+    setTdsNotApplicable(false);
+    setEwayBillNo('');
     setCurrencyCode(baseCurrency);
     setFxRateInput('');
     setFxAmountInput('');
@@ -1003,6 +1182,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setDate(voucher.date);
     setPartyName(voucher.partyName);
     setPartyGstin(voucher.partyGstin ?? '');
+    setPartyAddress(voucher.partyAddress ?? '');
     setSupplyOverride(
       voucher.supplyType && voucher.supplyType !== 'intra' ? voucher.supplyType : '',
     );
@@ -1043,6 +1223,8 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setAllocationPicks({});
     setAllocationOpen(voucher.type === 'receipt' || voucher.type === 'payment');
     setTdsSection(voucher.tds?.[0]?.section ?? '');
+    setTdsNotApplicable(Boolean(voucher.tdsNotApplicable));
+    setEwayBillNo(voucher.ewayBillNo ?? '');
     setCurrencyCode(voucher.currency?.code ?? baseCurrency);
     setFxRateInput(voucher.currency ? String(voucher.currency.rate) : '');
     setFxAmountInput(voucher.currency ? String(voucher.currency.foreignAmount) : '');
@@ -1060,13 +1242,105 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       return dataset.vouchers.find((voucher) => voucher.id === stored) ?? null;
     };
     const pending = take();
-    if (pending) loadAlter(pending);
+    const handoff = takeMasterHandoff();
+    const resume = pending ? null : takeVoucherResume();
+    if (pending) {
+      loadAlter(pending);
+    } else if (resume) {
+      // The type watcher must not wipe the restored form — only the restored type may run.
+      if (resume.type !== type) resetGuard.current = true;
+      setType(resume.type);
+      setVoucherClassId(resume.voucherClassId ?? '');
+      setProjectId(resume.projectId ?? '');
+      setDate(resume.date || today);
+      setPartyName(resume.partyName ?? '');
+      setPartyGstin(resume.partyGstin ?? '');
+      setPartyAddress(resume.partyAddress ?? '');
+      setPlaceOfSupply(resume.placeOfSupply || client.stateCode);
+      setSupplyOverride(resume.supplyOverride ?? '');
+      setRcm(Boolean(resume.rcm));
+      setLut(Boolean(resume.lut));
+      setNarration(resume.narration ?? dataset.config.defaultNarration);
+      setPaymentMode(resume.paymentMode === 'cash' ? 'cash' : 'bank');
+      setAmount(resume.amount ?? '');
+      setFromAccount(resume.fromAccount ?? 'Cash');
+      setToAccount(resume.toAccount ?? 'Bank');
+      setDebitAccount(resume.debitAccount ?? 'Office rent');
+      setCreditAccount(resume.creditAccount ?? 'Cash');
+      setChequeNo(resume.chequeNo ?? '');
+      setChequeDate(resume.chequeDate ?? '');
+      setChequePayableAt(resume.chequePayableAt ?? 'at-par');
+      setEffectiveDate(resume.effectiveDate ?? '');
+      setReversesOn(resume.reversesOn ?? '');
+      setOptionalEntry(Boolean(resume.optionalEntry));
+      setRoundTotal(resume.roundTotal ?? true);
+      setCurrencyCode(resume.currencyCode || baseCurrency);
+      setFxRateInput(resume.fxRateInput ?? '');
+      setFxAmountInput(resume.fxAmountInput ?? '');
+      setEntryMode(
+        MODE_ALIASES[resume.entryMode ?? ''] ??
+          modeForType(VOUCHER_META[resume.type].inventory, dataset.config.entryMode),
+      );
+      setAlterReason(resume.alterReason ?? '');
+      setManualNumber(resume.manualNumber ?? '');
+      setAttachments(resume.attachments ?? []);
+      setTdsSection(resume.tdsSection ?? '');
+      setTdsNotApplicable(Boolean(resume.tdsNotApplicable));
+      setEwayBillNo(resume.ewayBillNo ?? '');
+      setAllocationPicks(resume.allocationPicks ?? {});
+      const alter = resume.alterTargetId
+        ? dataset.vouchers.find((voucher) => voucher.id === resume.alterTargetId) ?? null
+        : null;
+      if (alter) setAlterTarget(alter);
+
+      let lines = resume.lines?.length ? resume.lines : [makeLine()];
+      let consumption = resume.consumptionLines?.length
+        ? resume.consumptionLines
+        : [makeLine()];
+      // The full master saved an account or item — drop it where the quick prompt would have.
+      if (handoff?.pickName) {
+        if (handoff.kind === 'account') {
+          setPartyName(handoff.pickName);
+          setPartyGstin(
+            dataset.accounts.find((account) => account.id === handoff.pickId)?.gstin ?? '',
+          );
+          setPartyAddress('');
+        } else {
+          const item =
+            dataset.stockItems.find((row) => row.id === handoff.pickId) ??
+            dataset.stockItems.find((row) => row.name === handoff.pickName);
+          if (item) {
+            const landed = {
+              stockItemId: item.id,
+              ledgerName: item.name,
+              description: item.description ?? '',
+              hsn: item.hsn,
+              rate: String(itemRateFor(item, resume.type.startsWith('purchase') ? 'purchase' : 'sales')),
+              gstRate: item.gstRate,
+            };
+            const patch = (rows: LineDraft[]) => {
+              if (!rows.length) return rows;
+              const target = rows.find((row) => row.id === handoff.lineId) ?? rows[0];
+              return rows.map((row) => (row === target ? { ...row, ...landed } : row));
+            };
+            if (handoff.side === 'consumption') {
+              consumption = patch(consumption);
+            } else {
+              lines = patch(lines);
+            }
+          }
+        }
+      }
+      setLines(lines);
+      setConsumptionLines(consumption);
+      // Deliberately no markClean: the resumed voucher is still unsaved work.
+    }
     const handler = () => {
       const next = take();
       if (next) loadAlter(next);
     };
     window.addEventListener(VOUCHER_ALTER_EVENT, handler);
-    markClean();
+    if (!resume) markClean();
     return () => window.removeEventListener(VOUCHER_ALTER_EVENT, handler);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1140,7 +1414,13 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     if (lutZero) {
       return { subtotal: base.subtotal, cgst: 0, sgst: 0, igst: 0, total: base.subtotal };
     }
-    return base;
+    // Bills are settled in whole rupees; the paise the rounded total moves are posted
+    // to a Round Off ledger so the party account still agrees with the printed bill.
+    const roundable =
+      inventory &&
+      roundTotal &&
+      (type === 'sales' || type === 'credit_note' || type === 'purchase' || type === 'debit_note');
+    return roundable ? { ...base, total: round2(Math.round(base.total)) } : base;
   }, [
     isStockJournal,
     isPhysicalStock,
@@ -1153,15 +1433,20 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     intraState,
     amountValue,
     lutZero,
+    roundTotal,
+    type,
   ]);
+
+  const roundDiff = round2(
+    totals.total - (totals.subtotal + totals.cgst + totals.sgst + totals.igst),
+  );
 
   /**
    * P-188 — the documents that may carry a foreign currency: the five that create or
    * settle a receivable or payable. Order-class papers stay in rupees, and a credit or
    * debit note inherits its currency by altering the bill it references, so the strip
    * is offered here rather than being forced onto every voucher type.
-   */
-  const currencySupported =
+   */  const currencySupported =
     dataset.features.multiCurrency &&
     (type === 'sales' ||
       type === 'purchase' ||
@@ -1265,6 +1550,87 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
   const tdsApplicable =
     type === 'purchase' && dataset.features.tds && totals.subtotal >= TDS_ENTRY_THRESHOLD;
 
+  /**
+   * The TDS gate's fix is on this same form, so it must not navigate away and lose the
+   * draft: scroll the section picker into view, focus it, and flash it so the operator
+   * sees where to choose.
+   */
+  const revealTdsSection = () => {
+    const select = tdsSelectRef.current;
+    if (!select) return;
+    select.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    select.focus({ preventScroll: true });
+    setTdsAttention(true);
+    window.clearTimeout(tdsAttentionTimer.current);
+    tdsAttentionTimer.current = window.setTimeout(() => setTdsAttention(false), 2600);
+  };
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(tdsAttentionTimer.current);
+      window.clearTimeout(gstAttentionTimer.current);
+      window.clearTimeout(totalsAttentionTimer.current);
+    },
+    [],
+  );
+
+  /**
+   * Other gate fixes also live on this form (the number, the line's HSN, a tracked
+   * batch). They move the operator to the field instead of rendering as dead text.
+   */
+  const focusFirstEmpty = (suffix: string) => {
+    const fields = [
+      ...document.querySelectorAll<HTMLInputElement>(`input[id$="${suffix}"]`),
+    ];
+    const field = fields.find((input) => !input.value.trim()) ?? fields[0];
+    if (!field) return;
+    field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    field.focus({ preventScroll: true });
+  };
+
+  /** The line-vs-header mismatch is settled on the line's own GST slab. */
+  const revealLineGst = () => {
+    const select =
+      document.querySelector<HTMLSelectElement>('#voucher-lines select[id$="-gst"]') ??
+      [...document.querySelectorAll<HTMLSelectElement>('select[id$="-gst"]')].find(
+        (element) => element.id !== 'quick-stock-gst',
+      );
+    if (!select) return;
+    select.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    select.focus({ preventScroll: true });
+    setGstAttention(true);
+    window.clearTimeout(gstAttentionTimer.current);
+    gstAttentionTimer.current = window.setTimeout(() => setGstAttention(false), 2600);
+  };
+
+  /** The unbalanced gate points at the totals card that carries the difference. */
+  const revealTotals = () => {
+    const card = totalsRef.current;
+    if (!card) return;
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTotalsAttention(true);
+    window.clearTimeout(totalsAttentionTimer.current);
+    totalsAttentionTimer.current = window.setTimeout(() => setTotalsAttention(false), 2600);
+  };
+
+  const focusFirstField = (suffix: string) => {
+    const field = document.querySelector<HTMLInputElement>(`input[id$="${suffix}"]`);
+    if (!field) return;
+    field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    field.focus({ preventScroll: true });
+  };
+
+  const useFreeNumber = () => {
+    setManualNumber(nextFreeNumber(dataset, type, date));
+    requestAnimationFrame(() => numberInputRef.current?.focus());
+  };
+
+  const batchFieldExists = normalizedLines.some(
+    (line) =>
+      !line.batchNumber &&
+      dataset.stockItems.some((item) => item.id === line.stockItemId && item.batchTracking),
+  );
+
   const gateDraft: DraftLike = {
     id: alterTarget?.id,
     type,
@@ -1276,15 +1642,18 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     subtotal: totals.subtotal,
     tax: round2(totals.cgst + totals.sgst + totals.igst),
     total: totals.total,
+    roundOff: roundDiff || undefined,
     lines: normalizedLines.map((line) => ({
       ledgerName: line.ledgerName,
       taxable: line.taxable,
-      gstRate: line.gstRate,
+      // Under LUT the header tax is zero by design; the line may still print its
+      // slab, so comparing it against the withheld header would always misfire.
+      gstRate: lutZero ? 0 : line.gstRate,
       hsn: line.hsn,
       narration: line.narration,
     })),
     rcm: type === 'purchase' && rcm,
-    tdsExpected: tdsApplicable && !tdsSection,
+    tdsExpected: tdsApplicable && !tdsSection && !tdsNotApplicable,
     tdsSection: tdsSection || null,
     negatives: stockNegatives,
     creditLimit: exposure?.creditLimit ?? undefined,
@@ -1319,7 +1688,9 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       lines,
       rcm,
       tdsSection,
+      tdsNotApplicable,
       totals,
+      lutZero,
       stockNegatives,
       exposure,
       alterTarget,
@@ -1446,6 +1817,14 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       ).sort(),
     [dataset.accounts, dataset.ledgers],
   );
+  // The free "Service or ledger name" field suggests the services already billed, too.
+  const ledgerSuggestions = useMemo(
+    () =>
+      Array.from(
+        new Set([...accountOptions, ...serviceSuggestions.map((service) => service.name)]),
+      ).sort(),
+    [accountOptions, serviceSuggestions],
+  );
 
   const postings = useMemo(() => {
     if (type === 'receipt') {
@@ -1544,18 +1923,134 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setUndoDepth(undoRef.current.depth);
   };
 
-  const pickAttachments = (files: FileList | null) => {
+  /** Link stored intake files to this voucher, skipping ones already linked. */
+  const attachIntakeFiles = (files: IntakeFile[]) => {
+    if (files.length === 0) return;
+    const actor = client.ownerName || 'Author';
+    setAttachments((previous) => {
+      const known = new Set(previous.map((entry) => entry.fileId).filter(Boolean));
+      const added = files
+        .filter((file) => !known.has(file.id))
+        .map((file) => intakeAttachment(file, actor));
+      return added.length ? [...previous, ...added] : previous;
+    });
+  };
+
+  /**
+   * Pour a read document into the form. The type is switched first, and the reset guard
+   * keeps that switch from wiping the fields filled immediately after it. Nothing is
+   * saved here: the operator still presses Post to ledgers or Save as draft.
+   */
+  const applyIntakeResult = (result: IntakeResult, files: IntakeFile[]) => {
+    const proposal = result.proposal;
+    const nextType = proposal.voucherType;
+    if (nextType !== type) {
+      resetGuard.current = true;
+      setType(nextType);
+      setEntryMode(modeForType(VOUCHER_META[nextType].inventory, dataset.config.entryMode));
+    }
+
+    if (proposal.date) setDate(proposal.date);
+    if (proposal.partyName) {
+      setPartyName(proposal.partyName);
+      setPartyAddress(proposal.partyAddress ?? '');
+    }
+    if (proposal.partyGstin) setPartyGstin(proposal.partyGstin);
+    if (nextType === 'purchase' && proposal.ewayBillNo) setEwayBillNo(proposal.ewayBillNo);
+    const gstinState = stateCodeFromGstin(proposal.partyGstin ?? '');
+    if (gstinState) setPlaceOfSupply(gstinState);
+    if (proposal.narration) setNarration(proposal.narration);
+
+    attachIntakeFiles(files.length ? files : [result.file]);
+
+    if (MONEY_INTAKE_TYPES.has(nextType)) {
+      if (proposal.amount && proposal.amount > 0) setAmount(String(proposal.amount));
+      const heads = proposal.ledger;
+      if (nextType === 'contra') {
+        if (heads.from) setFromAccount(heads.from);
+        if (heads.to) setToAccount(heads.to);
+      } else if (nextType === 'journal' || nextType === 'expense_report') {
+        if (heads.debit) setDebitAccount(heads.debit);
+        if (heads.credit) setCreditAccount(heads.credit);
+      }
+    } else if (!MANUAL_INTAKE_TYPES.has(nextType)) {
+      const rows = proposal.lines.slice(0, 40).map((line) => {
+        const match = dataset.stockItems.find(
+          (item) => item.name.trim().toLowerCase() === line.description.trim().toLowerCase(),
+        );
+        const details = (line.details ?? []).join('\n').trim();
+        return {
+          ...makeLine(line.gstRate ?? 18),
+          stockItemId: match?.id ?? '',
+          ledgerName: match ? match.name : line.description,
+          description: details || (match ? line.description : ''),
+          hsn: line.hsn || match?.hsn || '',
+          qty: String(line.qty > 0 ? line.qty : 1),
+          rate: String(line.rate ?? line.amount),
+        };
+      });
+      if (rows.length === 0) {
+        // The reader promised "one line for the total" when rows could not be split.
+        const base = proposal.taxable ?? proposal.amount ?? 0;
+        if (base > 0) {
+          const taxSum = (proposal.tax.cgst ?? 0) + (proposal.tax.sgst ?? 0) + (proposal.tax.igst ?? 0);
+          const derived = proposal.taxable ? (taxSum / proposal.taxable) * 100 : 18;
+          const gst = GST_RATES.find((rate) => Math.abs(rate - derived) < 0.5) ?? 18;
+          rows.push({
+            ...makeLine(gst),
+            ledgerName: 'As per bill',
+            description: proposal.invoiceNumber ? `Invoice ${proposal.invoiceNumber}` : '',
+            qty: '1',
+            rate: String(base),
+          });
+        }
+      }
+      if (rows.length > 0) setLines(rows);
+    }
+
+    setIntakeNote({
+      title:
+        files.length > 1
+          ? `${files.length} pages of ${result.file.name}`
+          : result.file.name,
+      detail:
+        proposal.ocr
+          ? 'Read from a scan by OCR. Check every field, then post or save as draft.'
+          : proposal.confidence === 'high'
+            ? 'Read with high confidence. Check the fields, then post or save as draft.'
+            : 'Read with some uncertainty. Check the fields before posting.',
+      warnings: proposal.warnings,
+    });
+  };
+
+  /** Attach-only path: the document is stored, the rows were not guessed. */
+  const attachIntakeOnly = (files: IntakeFile[], result?: IntakeResult) => {
+    attachIntakeFiles(files);
+    const proposal = result?.proposal;
+    if (proposal?.date && !date) setDate(proposal.date);
+    if (proposal?.narration && !narration.trim()) setNarration(proposal.narration);
+    setIntakeNote({
+      title: files.length > 1 ? `${files.length} documents` : (files[0]?.name ?? 'Document'),
+      detail:
+        'Stored and linked to this voucher. The date and narration were filled where they could be read; type the rest from the document.',
+      warnings: [],
+    });
+  };
+
+  const pickAttachments = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const added = Array.from(files).map((file) => ({
-      id: uid('att'),
-      name: file.name,
-      mime: file.type || 'application/octet-stream',
-      size: file.size,
-      addedAt: nowISO(),
-      addedBy: client.ownerName || 'Author',
-    }));
-    setAttachments((previous) => [...previous, ...added]);
-    toast(`${added.length} document(s) attached — the file itself stays off-device (UI-345)`, 'success');
+    const stored: IntakeFile[] = [];
+    for (const file of Array.from(files)) {
+      try {
+        const result = await uploadIntakeFile(file, client.id, type);
+        stored.push(result.file);
+      } catch (error) {
+        toast((error as Error)?.message ?? `${file.name} could not be attached.`, 'error');
+      }
+    }
+    if (stored.length === 0) return;
+    attachIntakeFiles(stored);
+    toast(`${stored.length} document(s) stored with this voucher`, 'success');
   };
 
   const openQuickStock = (lineId: string, side: 'production' | 'consumption' = 'production') => {
@@ -1566,6 +2061,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       name: '',
       sku: '',
       description: '',
+      gstCategory: 'HSN',
       hsn: '',
       unit: unitNames[0] ?? 'Nos',
       gstRate: '18',
@@ -1580,6 +2076,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     if (existing) {
       setPartyName(existing.name);
       setPartyGstin(existing.gstin ?? '');
+      setPartyAddress('');
       resetAutoSupply();
       return { value: existing.name };
     }
@@ -1606,6 +2103,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     });
     setPartyName(name);
     setPartyGstin('');
+    setPartyAddress('');
     resetAutoSupply();
     toast(`${name} added to ledgers`, 'success');
     return { value: name };
@@ -1616,6 +2114,52 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     toast(`${name} godown created`, 'success');
   };
 
+  /** Leave the half-typed voucher for a full master, keeping everything typed here. */
+  const parkForMaster = (target: Omit<MasterHandoff, 'screen' | 'pickName' | 'pickId'>) => {
+    saveVoucherResume({
+      type,
+      voucherClassId,
+      projectId,
+      date,
+      partyName,
+      partyGstin,
+      partyAddress,
+      placeOfSupply,
+      supplyOverride,
+      rcm,
+      lut,
+      narration,
+      paymentMode,
+      amount,
+      fromAccount,
+      toAccount,
+      debitAccount,
+      creditAccount,
+      consumptionLines,
+      chequeNo,
+      chequeDate,
+      chequePayableAt,
+      effectiveDate,
+      reversesOn,
+      optionalEntry,
+      lines,
+      roundTotal,
+      currencyCode,
+      fxRateInput,
+      fxAmountInput,
+      entryMode,
+      alterTargetId: alterTarget?.id ?? '',
+      alterReason,
+      manualNumber,
+      attachments,
+      tdsSection,
+      tdsNotApplicable,
+      ewayBillNo,
+      allocationPicks,
+    });
+    stageMasterHandoff({ screen: 'voucher', ...target });
+  };
+
   const saveQuickStock = () => {
     if (!quickStock) return;
     const name = quickStock.name.trim();
@@ -1624,10 +2168,6 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       return;
     }
     const description = quickStock.description.trim();
-    if (!description) {
-      setQuickStockError('Item description is required — it prints on every invoice line.');
-      return;
-    }
     if (
       dataset.stockItems.some((entry) => entry.name.trim().toLowerCase() === name.toLowerCase())
     ) {
@@ -1644,7 +2184,8 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       id: uid('item'),
       name,
       sku: quickStock.sku.trim().toUpperCase() || name.slice(0, 6).toUpperCase(),
-      description,
+      description: description || undefined,
+      gstCategory: quickStock.gstCategory,
       hsn: quickStock.hsn.trim() || '0000',
       unit: quickStock.unit,
       gstRate: toNumber(quickStock.gstRate),
@@ -1692,7 +2233,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     return stored;
   };
 
-  const accept = async () => {
+  const accept = async (asDraft = false) => {
     if (savingRef.current) return;
     setPartyError('');
     setGstinError('');
@@ -1764,12 +2305,6 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         );
         return;
       }
-      if (
-        [...normalizedLines, ...normalizedConsumption].some((line) => !line.description?.trim())
-      ) {
-        setFormError('Add an item description on every consumed and produced line.');
-        return;
-      }
       if (journalConsumed <= 0 && journalProduced <= 0) {
         setFormError('A stock journal needs at least one consumed or produced item.');
         return;
@@ -1802,10 +2337,6 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       }
       if (voucherLines.some((line) => line.taxable <= 0)) {
         setFormError('Every line needs a quantity and rate above zero.');
-        return;
-      }
-      if (voucherLines.some((line) => !line.description?.trim())) {
-        setFormError('Add an item description on every line — it prints on the invoice.');
         return;
       }
     } else {
@@ -1862,7 +2393,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     // P-210 — how the operator's rights reshape this save.
     const savedAsDraft = !alterTarget && meta.posting && !mayPost;
     const needsPaymentApproval =
-      !alterTarget && (type === 'payment' || type === 'contra') && !mayApprovePayment;
+      !alterTarget && !asDraft && (type === 'payment' || type === 'contra') && !mayApprovePayment;
 
     const voucher: Voucher = {
       // An alter keeps the fields the form does not own: IRN, e-way bill,
@@ -1875,6 +2406,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       date,
       partyName: partyLabel,
       partyGstin: partyGstin.trim().toUpperCase() || undefined,
+      partyAddress: partyAddress.trim() || undefined,
       narration: narration.trim() || undefined,
       lines: voucherLines,
       ...totals,
@@ -1883,7 +2415,9 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         type === 'receipt' || type === 'payment' ? paymentMode : undefined,
       // P-210 — voucher.post decides whether the save reaches the ledger. An alter
       // keeps whatever posting state the voucher already had.
-      posting: alterTarget ? (alterTarget.posting ?? meta.posting) : meta.posting && mayPost,
+      posting: alterTarget
+        ? (alterTarget.posting ?? meta.posting)
+        : meta.posting && mayPost && !asDraft,
       orderId: order?.id,
       supplyType: inventory ? supplyType : undefined,
       rcm: type === 'purchase' && rcm ? true : undefined,
@@ -1924,26 +2458,33 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         ? reApproval
           ? 'approval'
           : alterTarget.status
-        : needsPaymentApproval
-          ? 'approval'
-          : savedAsDraft
-            ? 'draft'
-            : undefined,
-      tds: tdsSection
-        ? [
-            {
-              id: uid('tds'),
-              section: tdsSection,
-              rate: sectionRate(tdsSection),
-              base: totals.subtotal,
-              amount: round2((totals.subtotal * sectionRate(tdsSection)) / 100),
-              deducteeName: partyLabel,
-              deducteePan: panFromGstin(partyGstin.trim().toUpperCase()) || '',
-              quarter: quarterOf(date),
-              natureOfPayment: sectionSubject(tdsSection),
-            },
-          ]
-        : alterTarget?.tds,
+        : asDraft
+          ? 'draft'
+          : needsPaymentApproval
+            ? 'approval'
+            : savedAsDraft
+              ? 'draft'
+              : undefined,
+      tds: tdsNotApplicable
+        ? []
+        : tdsSection
+          ? [
+              {
+                id: uid('tds'),
+                section: tdsSection,
+                rate: sectionRate(tdsSection),
+                base: totals.subtotal,
+                amount: round2((totals.subtotal * sectionRate(tdsSection)) / 100),
+                deducteeName: partyLabel,
+                deducteePan: panFromGstin(partyGstin.trim().toUpperCase()) || '',
+                quarter: quarterOf(date),
+                natureOfPayment: sectionSubject(tdsSection),
+              },
+            ]
+          : alterTarget?.tds,
+      // The supplier's number belongs to their bill; a generated bill keeps its own record.
+      ewayBillNo: type === 'purchase' ? ewayBillNo.trim() || undefined : alterTarget?.ewayBillNo,
+      tdsNotApplicable: type === 'purchase' && tdsNotApplicable ? true : undefined,
     };
 
     if (alterTarget) {
@@ -1985,17 +2526,19 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setPosted(voucher);
     markClean();
     toast(
-      needsPaymentApproval
-        ? `${voucher.number} saved · waiting for payment approval (${workingAs?.name ?? 'this role'} cannot approve payments)`
-        : savedAsDraft
-          ? `${voucher.number} saved as a draft · ${workingAs?.name ?? 'this role'} cannot post to the ledger`
-          : meta.posting
-            ? `${voucher.number} posted · ${formatINRDecimal(voucher.total)}${
-                voucher.currency
-                  ? ` · ${formatINRDecimal(voucher.currency.foreignAmount)} ${voucher.currency.code}`
-                  : ''
-              }`
-            : `${voucher.number} saved as ${meta.label.toLowerCase()}`,
+      asDraft
+        ? `${voucher.number} saved as a draft · nothing reached the ledger yet`
+        : needsPaymentApproval
+          ? `${voucher.number} saved · waiting for payment approval (${workingAs?.name ?? 'this role'} cannot approve payments)`
+          : savedAsDraft
+            ? `${voucher.number} saved as a draft · ${workingAs?.name ?? 'this role'} cannot post to the ledger`
+            : meta.posting
+              ? `${voucher.number} posted · ${formatINRDecimal(voucher.total)}${
+                  voucher.currency
+                    ? ` · ${formatINRDecimal(voucher.currency.foreignAmount)} ${voucher.currency.code}`
+                    : ''
+                }`
+              : `${voucher.number} saved as ${meta.label.toLowerCase()}`,
       'success',
     );
     setSaving(false);
@@ -2067,10 +2610,13 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setAlterTarget(null);
     setManualNumber('');
     setAttachments([]);
+    setIntakeNote(null);
     setAckedGates([]);
     setAllocationPicks({});
     setAllocationOpen(false);
     setTdsSection('');
+    setTdsNotApplicable(false);
+    setEwayBillNo('');
     undoRef.current.clear();
     setUndoDepth(0);
     setLines([makeLine()]);
@@ -2083,6 +2629,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
     setOptionalEntry(false);
     setPartyName('');
     setPartyGstin('');
+    setPartyAddress('');
     setSupplyOverride('');
     setRcm(false);
     setLut(false);
@@ -2114,6 +2661,40 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
       ?.writeText(shareText)
       .then(() => toast('Message copied', 'success'))
       .catch(() => toast('Could not copy the message', 'error'));
+  };
+
+  const sendWhatsApp = () => {
+    const voucher = posted;
+    if (!voucher || sharingPdf) return;
+    setSharingPdf(true);
+    deliverInvoiceOnWhatsApp(
+      dataset,
+      client,
+      voucher,
+      shareText,
+      partyPhone(dataset.accounts, voucher.partyName),
+    )
+      .then((outcome) => {
+        if (outcome === 'shared') {
+          toast('Invoice PDF handed to WhatsApp', 'success');
+        } else if (outcome === 'downloaded') {
+          toast(
+            'PDF downloaded and WhatsApp opened — attach the downloaded PDF to the message.',
+            'default',
+          );
+        } else if (outcome === 'blocked') {
+          toast('PDF downloaded — allow pop-ups to open WhatsApp, or attach it yourself.', 'default');
+        }
+      })
+      .catch((error) =>
+        toast(
+          isStaleBuildError(error)
+            ? 'CloudBills just updated — reload to prepare the PDF.'
+            : 'Could not prepare the invoice PDF',
+          'error',
+        ),
+      )
+      .finally(() => setSharingPdf(false));
   };
 
   return (
@@ -2230,6 +2811,38 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         </span>
       </div>
 
+      <DocumentIntakePanel
+        clientId={client.id}
+        voucherType={type}
+        attachOnlyType={MANUAL_INTAKE_TYPES.has(type)}
+        onReview={applyIntakeResult}
+        onAttach={attachIntakeOnly}
+      />
+
+      {intakeNote ? (
+        <section className="rounded-sm border border-brand-amber/40 bg-brand-amber/10 px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <TriangleAlert className="size-3.5 shrink-0 text-brand-amber" />
+            <span className="text-xs font-medium">{intakeNote.title}</span>
+            <span className="text-[11px] text-muted-foreground">{intakeNote.detail}</span>
+            <button
+              type="button"
+              onClick={() => setIntakeNote(null)}
+              className="ml-auto text-[11px] font-medium text-muted-foreground hover:text-foreground"
+            >
+              Dismiss
+            </button>
+          </div>
+          {intakeNote.warnings.length > 0 ? (
+            <ul className="mt-1 list-disc pl-5 text-[11px] leading-relaxed text-brand-amber">
+              {intakeNote.warnings.map((warning, index) => (
+                <li key={index}>{warning}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       {gateFindings.length ? (
         <section className="overflow-hidden rounded-sm border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
@@ -2279,6 +2892,43 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                     >
                       {finding.fixLabel}
                     </a>
+                  ) : finding.id === 'tds_section' ? (
+                    <Button variant="link" size="sm" onClick={revealTdsSection}>
+                      {finding.fixLabel}
+                    </Button>
+                  ) : finding.id === 'duplicate_number' ? (
+                    <Button variant="link" size="sm" onClick={useFreeNumber}>
+                      {finding.fixLabel}
+                    </Button>
+                  ) : finding.id === 'missing_hsn' ? (
+                    <Button variant="link" size="sm" onClick={() => focusFirstEmpty('-hsn')}>
+                      {finding.fixLabel}
+                    </Button>
+                  ) : finding.id === 'tax_lines' ? (
+                    <Button variant="link" size="sm" onClick={revealLineGst}>
+                      {finding.fixLabel}
+                    </Button>
+                  ) : finding.id === 'unbalanced' ? (
+                    <Button variant="link" size="sm" onClick={revealTotals}>
+                      {finding.fixLabel}
+                    </Button>
+                  ) : finding.id === 'negative_stock' ? (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() => focusFirstField(batchFieldExists ? '-batch' : '-qty')}
+                    >
+                      {finding.fixLabel}
+                    </Button>
+                  ) : finding.id === 're_approval' ? (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() => void accept()}
+                      disabled={saving}
+                    >
+                      {finding.fixLabel}
+                    </Button>
                   ) : (
                     <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
                       {finding.fixLabel}
@@ -2366,6 +3016,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                     Number
                     <input
                       id="voucher-number"
+                      ref={numberInputRef}
                       aria-label="Voucher number"
                       value={nextNumber}
                       onChange={(event) => setManualNumber(event.target.value)}
@@ -2493,12 +3144,14 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                     onChange={(text) => {
                       resetAutoSupply();
                       setPartyName(text);
+                      setPartyAddress('');
                       setPartyError('');
                     }}
                     onSelect={(option) => {
                       resetAutoSupply();
                       setPartyError('');
                       setPartyName(option.value);
+                      setPartyAddress('');
                       const account = dataset.accounts.find(
                         (entry) => entry.name === option.value,
                       );
@@ -2521,6 +3174,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                       existingNames: dataset.accounts.map((account) => account.name),
                       linkLabel: 'Open full Account Master',
                       onLink: ({ name }) => {
+                        parkForMaster({ kind: 'account' });
                         requestAccountMaster({ create: true, draft: { name } });
                         navigate({ area: 'erp', erpScreen: 'accounts' });
                       },
@@ -2530,25 +3184,43 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                 </Field>
               ) : null}
 
+              {(inventory && !isPhysicalStock) || type === 'receipt' || type === 'payment' ? (
+                <Field
+                  label="Party address (printed on the invoice)"
+                  htmlFor="voucher-party-address"
+                  hint="Read from an uploaded bill — check and correct it before printing"
+                  className="sm:col-span-2"
+                >
+                  <textarea
+                    id="voucher-party-address"
+                    rows={3}
+                    value={partyAddress}
+                    onChange={(event) => setPartyAddress(event.target.value)}
+                    placeholder="Street, area, city, PIN"
+                    className="w-full rounded-sm border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:outline-none"
+                  />
+                </Field>
+              ) : null}
+
               {/* F12 / P-064 — balances under the cursor, the Tally cursor info. */}
               {dataset.config.showBalancesUnderCursor && exposure ? (
                 <div className="sm:col-span-2 -mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-sm border border-border bg-muted/40 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
                   <span>
-                    Outstanding <span className="text-foreground tabular-nums">₹{formatINRDecimal(exposure.outstanding)}</span>
+                    Outstanding <span className="text-foreground tabular-nums">{formatINRDecimal(exposure.outstanding)}</span>
                   </span>
                   {exposure.overdue > 0.009 ? (
                     <span className="text-brand-amber">
-                      Overdue <span className="tabular-nums">₹{formatINRDecimal(exposure.overdue)}</span>
+                      Overdue <span className="tabular-nums">{formatINRDecimal(exposure.overdue)}</span>
                     </span>
                   ) : null}
                   {exposure.advances > 0.009 ? (
                     <span>
-                      Advances <span className="text-foreground tabular-nums">₹{formatINRDecimal(exposure.advances)}</span>
+                      Advances <span className="text-foreground tabular-nums">{formatINRDecimal(exposure.advances)}</span>
                     </span>
                   ) : null}
                   {exposure.creditLimit ? (
                     <span className={exposure.overLimit ? 'text-destructive' : undefined}>
-                      Credit {exposure.utilisationPct ?? 0}% of ₹{formatINRDecimal(exposure.creditLimit)}
+                      Credit {exposure.utilisationPct ?? 0}% of {formatINRDecimal(exposure.creditLimit)}
                       {exposure.blocked ? ' · blocked' : ''}
                     </span>
                   ) : (
@@ -2630,6 +3302,87 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                     className="font-mono text-xs uppercase"
                   />
                 </Field>
+              ) : null}
+
+              {type === 'purchase' ? (
+                <Field
+                  label="Supplier’s e-Way Bill No. (optional)"
+                  htmlFor="voucher-eway"
+                  hint="Read from the supplier’s bill when it prints one — 12 digits"
+                >
+                  <Input
+                    id="voucher-eway"
+                    inputMode="numeric"
+                    value={ewayBillNo}
+                    onChange={(event) =>
+                      setEwayBillNo(event.target.value.replace(/\D/g, '').slice(0, 12))
+                    }
+                    placeholder="123456789012"
+                    className="font-mono text-xs"
+                  />
+                </Field>
+              ) : null}
+
+              {/* TDS is a decision on the bill, not a column to fill: a section, or a
+                  named certification that nothing is withheld. It sits with the header
+                  fields so it is reachable whatever entry mode the firm uses. */}
+              {tdsApplicable ? (
+                <div className="space-y-1.5 rounded-sm border border-border bg-muted/30 px-3 py-2.5 sm:col-span-2">
+                  <label
+                    htmlFor="voucher-tds-section"
+                    className="block font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground"
+                  >
+                    TDS · this purchase is {formatINRDecimal(totals.subtotal)} — choose a
+                    section, or certify none applies
+                  </label>
+                  <Select
+                    id="voucher-tds-section"
+                    ref={tdsSelectRef}
+                    value={tdsSection}
+                    disabled={tdsNotApplicable}
+                    onChange={(event) => {
+                      setTdsSection(event.target.value);
+                      if (event.target.value) setTdsNotApplicable(false);
+                    }}
+                    className={cn(
+                      'h-8 text-xs',
+                      tdsAttention && 'ring-2 ring-brand-amber ring-offset-1 ring-offset-card',
+                    )}
+                  >
+                    <option value="">Choose the section…</option>
+                    {PURCHASE_SECTIONS.map((key) => (
+                      <option key={key} value={key}>
+                        {key} — {sectionSubject(key)} @ {sectionRate(key)}%
+                      </option>
+                    ))}
+                  </Select>
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <input
+                      id="voucher-tds-none"
+                      type="checkbox"
+                      checked={tdsNotApplicable}
+                      onChange={(event) => {
+                        setTdsNotApplicable(event.target.checked);
+                        if (event.target.checked) setTdsSection('');
+                      }}
+                      className="size-3.5 accent-[var(--color-primary)]"
+                    />
+                    No TDS applicable on this bill
+                  </label>
+                  {tdsSection ? (
+                    <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-brand-green">
+                      {formatINRDecimal(
+                        round2((totals.subtotal * sectionRate(tdsSection)) / 100),
+                      )}{' '}
+                      deducted · lands in the TDS register as a recorded entry
+                    </p>
+                  ) : null}
+                  {tdsNotApplicable ? (
+                    <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-brand-green">
+                      Certified · no section and no deduction on this bill
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
 
               {type === 'receipt' || type === 'payment' ? (
@@ -2963,37 +3716,6 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                       Reverse charge (RCM) — pay tax in cash
                     </label>
                   ) : null}
-                  {tdsApplicable ? (
-                    <div className="pb-1">
-                      <label
-                        htmlFor="voucher-tds-section"
-                        className="block font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground"
-                      >
-                        TDS section · {formatINRDecimal(totals.subtotal)} is chargeable
-                      </label>
-                      <Select
-                        id="voucher-tds-section"
-                        value={tdsSection}
-                        onChange={(event) => setTdsSection(event.target.value)}
-                        className="mt-1 h-8 text-xs"
-                      >
-                        <option value="">Choose the section…</option>
-                        {PURCHASE_SECTIONS.map((key) => (
-                          <option key={key} value={key}>
-                            {key} — {sectionSubject(key)} @ {sectionRate(key)}%
-                          </option>
-                        ))}
-                      </Select>
-                      {tdsSection ? (
-                        <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.1em] text-brand-green">
-                          {formatINRDecimal(
-                            round2((totals.subtotal * sectionRate(tdsSection)) / 100),
-                          )}{' '}
-                          deducted · lands in the TDS register as a recorded entry
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
                   {lutZero ? (
                     <p className="pb-1 font-mono text-[10px] uppercase tracking-[0.14em] text-brand-amber">
                       Zero-rated · tax withheld
@@ -3050,7 +3772,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                 </div>
               ) : null}
 
-              <div className="divide-y divide-border">
+              <div id="voucher-lines" className="divide-y divide-border">
                 {isPhysicalStock ? (
                   <>
                     {lines.map((line, index) => (
@@ -3173,6 +3895,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                       index={index}
                       stockItems={dataset.stockItems}
                       pickItems={pickItems}
+                      services={serviceSuggestions}
                       godowns={godownNames}
                       onPatch={patchLine}
                       onRemove={() => {
@@ -3185,12 +3908,13 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                       showHsn
                       canRemove={lines.length > 1}
                       priceKind={type.startsWith('purchase') ? 'purchase' : 'sales'}
+                      gstAttention={gstAttention}
                     />
                   ))
                 )}
               </div>
               <datalist id="voucher-ledgers">
-                {accountOptions.map((option) => (
+                {ledgerSuggestions.map((option) => (
                   <option key={option} value={option} />
                 ))}
               </datalist>
@@ -3215,9 +3939,10 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                 <input
                   type="file"
                   multiple
+                  accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.webp"
                   className="sr-only"
                   onChange={(event) => {
-                    pickAttachments(event.target.files);
+                    void pickAttachments(event.target.files);
                     event.target.value = '';
                   }}
                 />
@@ -3225,8 +3950,8 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
             </div>
             {attachments.length === 0 ? (
               <p className="px-4 py-3 text-xs text-muted-foreground">
-                Nothing linked. The name, size and who attached it are stored with the voucher;
-                the file itself stays on this device (UI-345 / P-079).
+                Nothing linked. A bill, receipt or scan added here is stored on the server with the
+                voucher and can be opened from this screen at any time.
               </p>
             ) : (
               <ul className="divide-y divide-border">
@@ -3242,18 +3967,30 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                         {(attachment.size / 1024).toFixed(0)} KB · {attachment.addedBy}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setAttachments((previous) =>
-                          previous.filter((entry) => entry.id !== attachment.id),
-                        )
-                      }
-                      aria-label={`Detach ${attachment.name}`}
-                      className="text-muted-foreground transition-colors hover:text-brand-red"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-3">
+                      {attachment.fileId ? (
+                        <a
+                          href={intakeFileUrl(attachment.fileId)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                        >
+                          Open
+                        </a>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachments((previous) =>
+                            previous.filter((entry) => entry.id !== attachment.id),
+                          )
+                        }
+                        aria-label={`Detach ${attachment.name}`}
+                        className="text-muted-foreground transition-colors hover:text-brand-red"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -3393,7 +4130,14 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
         </div>
 
         <aside className="space-y-3">
-          <section className="rounded-sm border border-border bg-card">
+          <section
+            ref={totalsRef}
+            className={cn(
+              'rounded-sm border border-border bg-card',
+              totalsAttention &&
+                'ring-2 ring-brand-amber ring-offset-1 ring-offset-background',
+            )}
+          >
             <div className="border-b border-border px-4 py-2.5">
               <h2 className="font-serif text-base">{meta.label} totals</h2>
             </div>
@@ -3470,6 +4214,27 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                 </dt>
                 <dd className="font-mono tabular-nums">{formatINRDecimal(totals.total)}</dd>
               </div>
+              {inventory &&
+              (type === 'sales' ||
+                type === 'credit_note' ||
+                type === 'purchase' ||
+                type === 'debit_note') ? (
+                <div className="flex items-center justify-between gap-3 text-muted-foreground">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={roundTotal}
+                      onChange={(event) => setRoundTotal(event.target.checked)}
+                    />
+                    Round off
+                  </label>
+                  <dd className="font-mono tabular-nums">
+                    {roundDiff === 0
+                      ? '—'
+                      : `${roundDiff > 0 ? '+' : '−'}${formatINRDecimal(Math.abs(roundDiff))}`}
+                  </dd>
+                </div>
+              ) : null}
               {fxTerms ? (
                 <div className="flex justify-between gap-3">
                   <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
@@ -3532,7 +4297,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   </span>
                 </p>
               ) : null}
-              <Button className="w-full" onClick={accept} disabled={!maySave || saving}>
+              <Button className="w-full" onClick={() => void accept()} disabled={!maySave || saving}>
                 {saving ? (
                   <LoaderCircle className="size-3.5 animate-spin" />
                 ) : documentKind ? (
@@ -3544,8 +4309,20 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   ? 'Saving…'
                   : documentKind
                     ? `Save ${meta.label.toLowerCase()}`
-                    : 'Accept voucher'}
+                    : meta.posting
+                      ? 'Post to ledgers'
+                      : 'Accept voucher'}
               </Button>
+              {!alterTarget && meta.posting ? (
+                <Button
+                  variant="secondary"
+                  className="mt-1.5 w-full"
+                  onClick={() => void accept(true)}
+                  disabled={!maySave || saving}
+                >
+                  Save as draft
+                </Button>
+              ) : null}
               <a
                 href={documentKind ? '#/erp/orders' : '#/erp/daybook'}
                 className={buttonClasses({
@@ -3592,12 +4369,18 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
               variant="ghost"
               size="sm"
               onClick={() => {
+                parkForMaster({
+                  kind: 'item',
+                  lineId: quickStock?.lineId,
+                  side: quickStock?.side === 'consumption' ? 'consumption' : 'line',
+                });
                 requestItemMaster({
                   create: true,
                   draft: {
                     name: quickStock?.name ?? '',
                     sku: quickStock?.sku ?? '',
                     description: quickStock?.description ?? '',
+                    gstCategory: quickStock?.gstCategory ?? 'HSN',
                     hsn: quickStock?.hsn ?? '',
                     unit: quickStock?.unit,
                     gstRate: quickStock?.gstRate,
@@ -3642,7 +4425,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                 />
               </Field>
               <div className="sm:col-span-2">
-                <Field label="Item description" htmlFor="quick-stock-description" hint="Required — copied to the voucher line and printed on the invoice.">
+                <Field label="Item description (optional)" htmlFor="quick-stock-description" hint="Copied to the voucher line and printed on the invoice when filled.">
                   <textarea
                     id="quick-stock-description"
                     rows={2}
@@ -3655,7 +4438,26 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                   />
                 </Field>
               </div>
-              <Field label="HSN / SAC (optional)" htmlFor="quick-stock-hsn">
+              <Field label="GST category" htmlFor="quick-stock-gst-category">
+                <Select
+                  id="quick-stock-gst-category"
+                  value={quickStock.gstCategory}
+                  onChange={(event) =>
+                    setQuickStock({
+                      ...quickStock,
+                      gstCategory: event.target.value as 'HSN' | 'SAC',
+                    })
+                  }
+                  className="text-xs"
+                >
+                  <option value="HSN">HSN — goods</option>
+                  <option value="SAC">SAC — services</option>
+                </Select>
+              </Field>
+              <Field
+                label={quickStock.gstCategory === 'SAC' ? 'SAC (optional)' : 'HSN (optional)'}
+                htmlFor="quick-stock-hsn"
+              >
                 <Input
                   id="quick-stock-hsn"
                   inputMode="numeric"
@@ -3666,7 +4468,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                       hsn: event.target.value.replace(/[^\d]/g, '').slice(0, 8),
                     })
                   }
-                  placeholder="6205"
+                  placeholder={quickStock.gstCategory === 'SAC' ? '9983' : '6205'}
                   className="font-mono text-xs"
                 />
               </Field>
@@ -3773,7 +4575,7 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
             <p className="text-sm leading-relaxed text-muted-foreground">
               {posted.posting === false
                 ? 'The document is in the register and ready to convert into a tax invoice.'
-                : 'Balanced ledger entries are in the day book. Print the voucher or send the summary.'}
+                : 'Balanced ledger entries are in the day book. Print the voucher or send it on WhatsApp as a PDF.'}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -3797,15 +4599,14 @@ export function VoucherEntry({ client, today }: { client: TenantClient; today: I
                 <Mail className="size-3.5" />
                 Email
               </a>
-              <a
-                href={waShareLink(partyPhone(dataset.accounts, posted?.partyName), shareText)}
-                target="_blank"
-                rel="noreferrer"
-                className={buttonClasses({ variant: 'secondary', size: 'sm' })}
-              >
-                <MessageCircle className="size-3.5" />
-                WhatsApp
-              </a>
+              <Button variant="secondary" size="sm" onClick={sendWhatsApp} disabled={sharingPdf}>
+                {sharingPdf ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : (
+                  <MessageCircle className="size-3.5" />
+                )}
+                {sharingPdf ? 'Preparing PDF…' : 'WhatsApp · PDF'}
+              </Button>
               <Button variant="ghost" size="sm" onClick={copyShare}>
                 <Copy className="size-3.5" />
                 Copy message

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Voucher } from '@/types/erp';
 import { computeVoucherTotals, nextVoucherNumber, voucherToLedgerEntries } from './gst';
+import { round2 } from './money';
 
 const lines = [
   { ledgerName: 'Cotton shirts', taxable: 1000, gstRate: 18 },
@@ -88,6 +89,37 @@ describe('voucherToLedgerEntries', () => {
     expect(entries[0].ledgerName).toBe('Bank');
     expect(entries[0].debit).toBe(1180);
     expect(entries[1].credit).toBe(1180);
+  });
+
+  it('posts a rounded-down sales bill to Round Off expense and still balances', () => {
+    const entries = voucherToLedgerEntries(voucher({ total: 1179 }));
+    const debit = entries.reduce((sum, entry) => sum + entry.debit, 0);
+    const credit = entries.reduce((sum, entry) => sum + entry.credit, 0);
+    expect(round2(debit)).toBe(round2(credit));
+    const roundOff = entries.find((entry) => entry.ledgerName === 'Round Off');
+    expect(roundOff?.debit).toBe(1);
+    expect(roundOff?.group).toBe('expense');
+  });
+
+  it('posts a rounded-up sales bill to Round Off income', () => {
+    const entries = voucherToLedgerEntries(voucher({ total: 1181 }));
+    const roundOff = entries.find((entry) => entry.ledgerName === 'Round Off');
+    expect(roundOff?.credit).toBe(1);
+    expect(roundOff?.group).toBe('income');
+    const debit = entries.reduce((sum, entry) => sum + entry.debit, 0);
+    const credit = entries.reduce((sum, entry) => sum + entry.credit, 0);
+    expect(round2(debit)).toBe(round2(credit));
+  });
+
+  it('mirrors the round-off treatment on a purchase bill', () => {
+    const down = voucherToLedgerEntries(
+      voucher({ type: 'purchase', cgst: 0, sgst: 0, igst: 180, total: 1179 }),
+    );
+    expect(down.find((entry) => entry.ledgerName === 'Round Off')?.credit).toBe(1);
+    const up = voucherToLedgerEntries(
+      voucher({ type: 'purchase', cgst: 0, sgst: 0, igst: 180, total: 1181 }),
+    );
+    expect(up.find((entry) => entry.ledgerName === 'Round Off')?.debit).toBe(1);
   });
 });
 

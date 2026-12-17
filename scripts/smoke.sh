@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Post-deploy smoke test. Fails non-zero if the public site or its API is not serving.
 #
-#   BASE_URL=https://nexorasoftwares.space ./scripts/smoke.sh
+#   BASE_URL=https://cloudbills.in ./scripts/smoke.sh
 #   BASE_URL=http://172.17.0.1:3301 ./scripts/smoke.sh
 set -euo pipefail
 
-BASE_URL=${BASE_URL:-https://nexorasoftwares.space}
+BASE_URL=${BASE_URL:-https://cloudbills.in}
 BASE_URL=${BASE_URL%/}
 TIMEOUT=${SMOKE_TIMEOUT:-10}
 failures=0

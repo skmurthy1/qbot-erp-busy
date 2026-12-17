@@ -306,6 +306,8 @@ export interface DraftLike {
   subtotal: number;
   tax: number;
   total: number;
+  /** Paise the grand total was rounded by, so the balance gate reads the real arithmetic. */
+  roundOff?: number;
   lines: { ledgerName: string; taxable: number; gstRate: number; hsn?: string; narration?: string }[];
   rcm?: boolean;
   eInvoiceApplicable?: boolean;
@@ -322,12 +324,12 @@ export interface DraftLike {
  */
 export const WARNING_MATRIX: { condition: string; severity: 'error' | 'warn'; timing: string; blocks: 'yes' | 'no' | 'config' | 'once'; fix: string }[] = [
   { condition: 'Voucher does not balance', severity: 'error', timing: 'on save', blocks: 'yes', fix: 'focuses the unbalanced side' },
-  { condition: 'Tax total ≠ sum of tax lines', severity: 'error', timing: 'on save', blocks: 'yes', fix: 'opens GST drawer' },
+  { condition: 'Tax total ≠ sum of tax lines', severity: 'error', timing: 'on save', blocks: 'yes', fix: 'focuses the line GST' },
   { condition: 'Duplicate voucher number in series', severity: 'error', timing: 'on field leave', blocks: 'yes', fix: 'offers next free number' },
   { condition: 'Duplicate invoice (same party, date, amount) within 7 days', severity: 'warn', timing: 'on save', blocks: 'once', fix: 'shows the matching voucher' },
   { condition: 'Back-dated entry after a filed return period', severity: 'error', timing: 'on save', blocks: 'yes', fix: 'opens that period’s return' },
   { condition: 'Missing HSN for an e-invoice-applicable firm', severity: 'error', timing: 'on save', blocks: 'yes', fix: 'HSN picker' },
-  { condition: 'Negative stock', severity: 'error', timing: 'on line leave', blocks: 'config', fix: 'batch picker' },
+  { condition: 'Negative stock', severity: 'error', timing: 'on line leave', blocks: 'config', fix: 'stock line' },
   { condition: 'Credit limit exceeded', severity: 'warn', timing: 'on party leave', blocks: 'no', fix: 'party ledger view with ageing' },
   { condition: 'Party GSTIN state ≠ place of supply', severity: 'warn', timing: 'on save', blocks: 'no', fix: 'party master' },
   { condition: 'RCM applicable but no liability ledger', severity: 'error', timing: 'on save', blocks: 'yes', fix: 'creates the journal pair (ch 25)' },
@@ -375,7 +377,7 @@ export function evaluateGates(options: GateOptions): GateFinding[] {
       sourceRef: '§18.6 line 1921',
     });
   }
-  if (round2(draft.subtotal + draft.tax) !== round2(draft.total)) {
+  if (round2(draft.subtotal + draft.tax + (draft.roundOff ?? 0)) !== round2(draft.total)) {
     out.push({
       id: 'unbalanced',
       condition: 'Voucher does not balance',
@@ -393,7 +395,7 @@ export function evaluateGates(options: GateOptions): GateFinding[] {
       condition: 'Tax total ≠ sum of tax lines',
       severity: 'error',
       blocks: true,
-      fixLabel: 'Open the GST drawer',
+      fixLabel: 'Open the line GST',
       detail: `Lines carry ${lineTax} of tax, the header carries ${round2(draft.tax)} (§18.6 line 1914)`,
       sourceRef: '§18.6 line 1914',
     });
@@ -447,7 +449,7 @@ export function evaluateGates(options: GateOptions): GateFinding[] {
       id: 'negative_stock',
       severity: config.blockNegativeStock ? 'error' : 'warn',
       blocks: config.blockNegativeStock,
-      fixLabel: 'Open the batch picker',
+      fixLabel: 'Check the stock line',
       detail: `${draft.negatives.map((row) => `${row.item} −${row.shortfall}`).join(', ')} — F12 decides whether this warns or blocks (§18.6 line 1919)`,
       sourceRef: '§18.6 line 1919',
     });
@@ -492,7 +494,7 @@ export function evaluateGates(options: GateOptions): GateFinding[] {
       severity: 'error',
       blocks: true,
       fixLabel: 'Open the TDS panel',
-      detail: 'The payment attracts TDS but no section is chosen — 206AA would default the rate to 20% (§18.6 line 1924 · ch 30)',
+      detail: 'The payment attracts TDS but no section is chosen — pick one, or certify “No TDS applicable on this bill” when nothing is withheld (206AA would otherwise default the rate to 20% · §18.6 line 1924)',
       sourceRef: '§18.6 line 1924',
     });
   }

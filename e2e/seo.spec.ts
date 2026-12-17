@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const APEX = 'https://nexorasoftwares.space/';
+const APEX = 'https://cloudbills.in/';
 
 test('the marketing page carries one canonical, an indexable robots tag and valid JSON-LD', async ({
   page,
@@ -8,7 +8,7 @@ test('the marketing page carries one canonical, an indexable robots tag and vali
   const response = await page.goto('/');
   expect(response?.status()).toBe(200);
 
-  await expect(page).toHaveTitle(/Nexora Books/);
+  await expect(page).toHaveTitle(/CloudBills/);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', APEX);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /^index/);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /GST/);
@@ -30,8 +30,29 @@ test('the marketing page carries one canonical, an indexable robots tag and vali
   expect(missingAlt).toBe(0);
 });
 
+test('each public page is served at a real URL with its own head', async ({ page, request }) => {
+  const pages = [
+    { path: '/product', canonical: `${APEX}product`, title: /Product · Every screen/ },
+    { path: '/demo', canonical: `${APEX}demo`, title: /Demo · Watch the ledger/ },
+    { path: '/pricing', canonical: `${APEX}pricing`, title: /Pricing · Plans/ },
+    { path: '/portals', canonical: `${APEX}portals`, title: /Portals · Client and CA firm/ },
+  ];
+
+  for (const entry of pages) {
+    const response = await request.get(entry.path);
+    expect(response.status(), `${entry.path} should answer 200`).toBe(200);
+
+    await page.goto(entry.path);
+    await expect(page).toHaveTitle(entry.title);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', entry.canonical);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /^index/);
+    await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', entry.canonical);
+    await expect(page.locator('h1')).toHaveCount(1);
+  }
+});
+
 test('an unknown path answers 404 instead of the marketing page', async ({ page }) => {
-  const response = await page.goto('/pricing');
+  const response = await page.goto('/pricing-2025');
   expect(response?.status()).toBe(404);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   await expect(page.locator('h1')).toContainText('not in the book');
@@ -43,7 +64,7 @@ test('workspace routes flip the head to noindex', async ({ page }) => {
     'content',
     'noindex, nofollow',
   );
-  await expect(page).toHaveTitle(/Sign in · Nexora Books/);
+  await expect(page).toHaveTitle(/Sign in · CloudBills/);
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
   await expect(page.locator('main')).toHaveCount(1);
   await expect(page.locator('h1')).toHaveCount(1);

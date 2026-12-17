@@ -152,7 +152,7 @@ export function DataBackupRestoreView({
         name: client.businessName,
         gstin: client.gstin,
         stateCode: client.stateCode,
-        address: 'Migrated to Nexora Books',
+        address: 'Migrated to CloudBills',
       },
       vouchers: dataset.vouchers,
       today,
@@ -289,7 +289,7 @@ export function DataBackupRestoreView({
       {
         title: `${client.businessName} · masters and vouchers`,
         subject: `Exported ${today}`,
-        creator: 'Nexora Books',
+        creator: 'CloudBills',
       },
     );
     toast('Excel workbook downloaded · 5 sheets', 'success');
@@ -351,7 +351,7 @@ export function DataBackupRestoreView({
         check,
       });
     } catch {
-      setRestoreError('Could not read that file. Use a Nexora backup or the admin client export.');
+      setRestoreError('Could not read that file. Use a CloudBills backup or the admin client export.');
     }
   };
 
@@ -369,11 +369,11 @@ export function DataBackupRestoreView({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-4">
           <div className="max-w-xl">
             <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              BUSY → Nexora
+              BUSY → CloudBills
             </p>
             <h2 className="mt-1 font-serif text-xl leading-tight">Migrate a BUSY .DAT export</h2>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              BUSY writes pipe-delimited text exports. Drop the .DAT here and Nexora will read the
+              BUSY writes pipe-delimited text exports. Drop the .DAT here and CloudBills will read the
               legacy column names, rebuild GST splits and post balanced ledger entries. Nothing is
               written until you confirm the preview.
             </p>
@@ -521,7 +521,7 @@ export function DataBackupRestoreView({
                     <THead>
                       <tr>
                         <Th>BUSY field</Th>
-                        <Th>Nexora target</Th>
+                        <Th>CloudBills target</Th>
                       </tr>
                     </THead>
                     <tbody>
@@ -609,7 +609,7 @@ export function DataBackupRestoreView({
           <div className="border-b border-border px-4 py-3">
             <h2 className="font-serif text-base">Export this workspace</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Take the books to BUSY, a CA, or another Nexora workspace.
+              Take the books to BUSY, a CA, or another CloudBills workspace.
             </p>
           </div>
           <div className="space-y-3 px-4 py-3.5">
@@ -628,7 +628,7 @@ export function DataBackupRestoreView({
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
               <div>
-                <p className="text-sm">Nexora JSON backup</p>
+                <p className="text-sm">CloudBills JSON backup</p>
                 <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
                   Client, plan, full dataset and a SHA-256 manifest
                 </p>
@@ -707,7 +707,7 @@ export function DataBackupRestoreView({
               </p>
             ) : null}
             <p className="mt-3 font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-              Accepts Nexora backups and admin client exports · demo
+              Accepts CloudBills backups and admin client exports · demo
             </p>
           </div>
         </section>
@@ -717,12 +717,12 @@ export function DataBackupRestoreView({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-4">
           <div className="max-w-xl">
             <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              Tally → Nexora
+              Tally → CloudBills
             </p>
             <h2 className="mt-1 font-serif text-xl leading-tight">Import a Tally XML export</h2>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               Gateway of Tally → Export → Data (XML) writes an envelope of ledgers, stock items and
-              vouchers. Drop the file here and Nexora lists what it found, skips anything already in
+              vouchers. Drop the file here and CloudBills lists what it found, skips anything already in
               the books by name, and writes only on your confirmation.
             </p>
           </div>

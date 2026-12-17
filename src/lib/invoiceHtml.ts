@@ -31,32 +31,32 @@ export function renderInvoiceHtml(client: TenantClient, invoice: BillingInvoice)
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${escapeHtml(invoice.number)} · Nexora Books</title>
+<title>${escapeHtml(invoice.number)} · CloudBills</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #f7f3e8; color: #2d2a24; font: 14px/1.55 "IBM Plex Sans", Arial, sans-serif; }
-  .sheet { max-width: 760px; margin: 32px auto; background: #fffdf8; border: 1px solid #d9d2c2; padding: 40px 44px; position: relative; }
-  .head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #2e2a5c; padding-bottom: 18px; }
+  body { margin: 0; background: #eef4fa; color: #11192c; font: 14px/1.55 "IBM Plex Sans", Arial, sans-serif; }
+  .sheet { max-width: 760px; margin: 32px auto; background: #ffffff; border: 1px solid #cfdfeb; padding: 40px 44px; position: relative; }
+  .head { display: flex; justify-content: space-between; gap: 24px; border-bottom: 2px solid #1d4582; padding-bottom: 18px; }
   .brand { font: 600 26px/1.1 Georgia, serif; letter-spacing: .02em; }
-  .brand small { display: block; margin-top: 4px; font: 400 10px/1.4 monospace; letter-spacing: .2em; text-transform: uppercase; color: #6b6355; }
-  .meta { text-align: right; font: 12px/1.6 monospace; color: #5e574b; }
-  .meta strong { display: block; font-size: 15px; color: #2d2a24; }
+  .brand small { display: block; margin-top: 4px; font: 400 10px/1.4 monospace; letter-spacing: .2em; text-transform: uppercase; color: #5b6b80; }
+  .meta { text-align: right; font: 12px/1.6 monospace; color: #4a5a70; }
+  .meta strong { display: block; font-size: 15px; color: #11192c; }
   h1 { font: 400 28px/1.2 Georgia, serif; margin: 26px 0 2px; }
   .status { display: inline-block; margin-top: 6px; padding: 3px 8px; border: 1px solid currentColor; font: 600 10px/1.4 monospace; letter-spacing: .16em; text-transform: uppercase; }
-  .paid { color: #1d6b46; } .pending { color: #8a6410; } .failed { color: #a62b2b; }
+  .paid { color: #0f7f5f; } .pending { color: #8a6a2c; } .failed { color: #b4453c; }
   .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin: 26px 0; }
-  .label { font: 400 10px/1.4 monospace; letter-spacing: .18em; text-transform: uppercase; color: #6b6355; margin-bottom: 6px; }
+  .label { font: 400 10px/1.4 monospace; letter-spacing: .18em; text-transform: uppercase; color: #5b6b80; margin-bottom: 6px; }
   .party p { margin: 2px 0; }
   .mono { font-family: "IBM Plex Mono", monospace; font-size: 12px; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-  th { text-align: left; font: 500 10px/1.4 monospace; letter-spacing: .14em; text-transform: uppercase; color: #6b6355; border-bottom: 1px solid #d9d2c2; padding: 8px 6px; }
-  td { padding: 9px 6px; border-bottom: 1px solid #ece6d9; }
+  th { text-align: left; font: 500 10px/1.4 monospace; letter-spacing: .14em; text-transform: uppercase; color: #5b6b80; border-bottom: 1px solid #cfdfeb; padding: 8px 6px; }
+  td { padding: 9px 6px; border-bottom: 1px solid #e3edf6; }
   td.num, th.num { text-align: right; font-family: "IBM Plex Mono", monospace; font-variant-numeric: tabular-nums; }
   .totals { width: 300px; margin-left: auto; margin-top: 16px; }
   .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
-  .totals .grand { border-top: 2px solid #2e2a5c; margin-top: 6px; padding-top: 8px; font-size: 16px; font-weight: 600; }
-  .foot { margin-top: 34px; border-top: 1px solid #d9d2c2; padding-top: 14px; font: 10px/1.6 monospace; color: #6b6355; letter-spacing: .05em; }
+  .totals .grand { border-top: 2px solid #1d4582; margin-top: 6px; padding-top: 8px; font-size: 16px; font-weight: 600; }
+  .foot { margin-top: 34px; border-top: 1px solid #cfdfeb; padding-top: 14px; font: 10px/1.6 monospace; color: #5b6b80; letter-spacing: .05em; }
   .demo { position: absolute; inset: auto 44px 44px auto; font: 600 42px/1 monospace; letter-spacing: .24em; color: rgba(46, 42, 92, .06); text-transform: uppercase; pointer-events: none; }
   @media print { body { background: #fff; } .sheet { margin: 0; border: 0; } }
 </style>
@@ -64,7 +64,7 @@ export function renderInvoiceHtml(client: TenantClient, invoice: BillingInvoice)
 <body>
   <main class="sheet">
     <div class="head">
-      <div class="brand">Nexora Books<small>GST billing · accounting · returns</small></div>
+      <div class="brand">CloudBills<small>GST billing · accounting · returns</small></div>
       <div class="meta"><strong>TAX INVOICE</strong>${escapeHtml(invoice.number)}<br />${escapeHtml(formatDate(invoice.issuedAt))}</div>
     </div>
 
@@ -110,7 +110,7 @@ export function renderInvoiceHtml(client: TenantClient, invoice: BillingInvoice)
     </div>
 
     <p class="foot">
-      ${invoice.methodLabel ? `Paid via ${escapeHtml(invoice.methodLabel)} · Reference ${escapeHtml(invoice.gatewayRef ?? '—')}` : 'Payment pending · Nexora demo billing'}<br />
+      ${invoice.methodLabel ? `Paid via ${escapeHtml(invoice.methodLabel)} · Reference ${escapeHtml(invoice.gatewayRef ?? '—')}` : 'Payment pending · CloudBills demo billing'}<br />
       Prices include GST at ${SELLER.stateCode === client.stateCode ? 'CGST + SGST' : 'IGST'} rates. This is a demo invoice generated locally.<br />
       Questions? ${escapeHtml(SELLER.email)}
     </p>

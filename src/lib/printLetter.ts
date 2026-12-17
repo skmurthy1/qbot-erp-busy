@@ -1,9 +1,11 @@
+import qrcode from 'qrcode-generator';
 import type { TenantClient } from '@/types/admin';
 import type { InvoicePrintSettings, Voucher, VoucherLine } from '@/types/erp';
 import { round2 } from './money';
 import { invoiceHeading } from './printSettings';
 import { rupeeInWordsBusy, type PrintExtras } from './printTemplates';
 import { stateCodeFromGstin, stateName } from './states';
+import { buildUpiLink } from './whatsapp';
 
 /**
  * P-217 — the BUSY-style letter tax invoice.
@@ -24,8 +26,6 @@ import { stateCodeFromGstin, stateName } from './states';
 const ROW_H = 18;
 const BODY_H = 251.6;
 const MAX_LINES_PER_PAGE = 10;
-/** Four lines of a 165pt column at 8pt Arial, the width the sample gives the goods. */
-const NAME_CHARS = 36;
 
 const COLUMNS = [22.6, 165, 44.1, 40.2, 36.3, 64.3, 52.3, 64.3, 69.4];
 const COLGROUP = `<colgroup>${COLUMNS.map((width) => `<col style="width:${width}pt" />`).join('')}</colgroup>`;
@@ -98,6 +98,13 @@ function addressHtml(value?: string): string {
     .join('');
 }
 
+/** One side of the party block: the seller's letterhead or the billed firm. */
+interface PartyLine {
+  name: string;
+  address?: string;
+  gstin?: string;
+}
+
 /**
  * One page. Six fixed blocks sum to the sample's 728.4pt content height, so the ruled
  * frame closes where it does on the paper the firm already uses.
@@ -107,10 +114,14 @@ function sheet(page: string, pageCount: number, pageNo: number): string {
     ${page}
     ${pageCount > 1 ? `<p class="pageno">Page ${pageNo} of ${pageCount}</p>` : ''}
   </section>`;
-}function letterhead(settings: InvoicePrintSettings, heading: string): string {
+}
+function letterhead(settings: InvoicePrintSettings, heading: string, seller?: PartyLine): string {
   const logo = settings.logo;
-  const showLogo = logo.enabled && logo.dataUrl && logo.printType !== 'text';
+  const showLogo = !seller && logo.enabled && logo.dataUrl && logo.printType !== 'text';
   const prePrinted = settings.prePrintedHeader;
+  const name = seller ? seller.name : settings.companyName;
+  const address = seller ? seller.address : settings.companyAddress;
+  const gstin = seller ? seller.gstin : settings.companyGstin;
   return `<header class="head">
     ${settings.toggles.copyTitle ? '<p class="copy">Original Copy</p>' : ''}
     ${showLogo ? `<img class="logo" src="${escapeHtml(logo.dataUrl)}" alt="" style="width:${logo.widthMm}mm;height:${logo.heightMm}mm" />` : ''}
@@ -118,9 +129,9 @@ function sheet(page: string, pageCount: number, pageNo: number): string {
     ${
       prePrinted
         ? ''
-        : `<p class="coname">${escapeHtml(settings.companyName)}</p>
-          ${settings.companyAddress ? `<div class="addr">${addressHtml(settings.companyAddress)}</div>` : ''}
-          ${settings.companyGstin ? `<p class="gstin">GSTIN : ${escapeHtml(settings.companyGstin)}</p>` : ''}`
+        : `<p class="coname">${escapeHtml(name)}</p>
+          ${address ? `<div class="addr">${addressHtml(address)}</div>` : ''}
+          ${gstin ? `<p class="gstin">GSTIN : ${escapeHtml(gstin)}</p>` : ''}`
     }
   </header>`;
 }
@@ -129,11 +140,19 @@ function metaBlock(
   voucher: Voucher,
   extras: PrintExtras | undefined,
   client: TenantClient,
+  firmStateCode?: string,
 ): string {
+  // A purchase bill is received at the firm's own place of business; a sales bill
+  // follows the customer's state. The firm GSTIN outranks the workspace default,
+  // which is often a placeholder state.
   const code =
-    extras?.partyStateCode ||
-    stateCodeFromGstin(voucher.partyGstin ?? '') ||
-    (client.stateCode ?? '').trim();
+    voucher.type === 'purchase'
+      ? (firmStateCode ?? '').trim() ||
+        (client.stateCode ?? '').trim() ||
+        stateCodeFromGstin(voucher.partyGstin ?? '')
+      : extras?.partyStateCode ||
+        stateCodeFromGstin(voucher.partyGstin ?? '') ||
+        (client.stateCode ?? '').trim();
   const place = code ? `${stateName(code)} (${code})` : '';
   const time = letterTime(voucher.createdAt);
   return `<div class="meta">
@@ -148,33 +167,104 @@ function metaBlock(
   </div>`;
 }
 
+/** Arial advance width as a fraction of the type size, close enough to predict wrapping. */
+function advance(ch: string): number {
+  if (ch === ' ' || '.,:;'.includes(ch)) return 0.278;
+  if ('-/()'.includes(ch)) return 0.333;
+  if (/[0-9]/.test(ch)) return 0.556;
+  if (ch >= 'A' && ch <= 'Z') return 0.72;
+  return 0.55;
+}
+
+/** Lines `value` takes in `maxWidthPt`, mirroring the browser's greedy word wrap. */
+function wrappedLines(value: string | undefined, sizePt: number, maxWidthPt: number): number {
+  if (!value) return 0;
+  const space = advance(' ') * sizePt;
+  let lines = 0;
+  for (const paragraph of value.split(/\n+/)) {
+    const words = paragraph.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    let width = 0;
+    let count = 1;
+    for (const word of words) {
+      const wordWidth = Array.from(word).reduce((sum, ch) => sum + advance(ch) * sizePt, 0);
+      if (width === 0) width = wordWidth;
+      else if (width + space + wordWidth <= maxWidthPt) width += space + wordWidth;
+      else {
+        count += 1;
+        width = wordWidth;
+      }
+    }
+    lines += count;
+  }
+  return lines;
+}
+
+/** Lines an address or name takes in a 212pt party column. */
+function partyLines(value: string | undefined, sizePt = 10): number {
+  return wrappedLines(value, sizePt, 212);
+}
+
+/** Rows a party column stacks: label, name, address lines and the GSTIN row. */
+function partyRows(party: PartyLine, sizePt = 10): number {
+  return 2 + partyLines(party.name, sizePt) + partyLines(party.address, sizePt);
+}
+
 function partyBlock(
   voucher: Voucher,
   extras: PrintExtras | undefined,
+  buyer?: PartyLine,
 ): string {
   const billing = extras?.billingAddress;
   const shipping = extras?.shippingAddress ?? billing;
   const gstin = voucher.partyGstin ?? '';
-  const column = (label: string, address?: string) => `
+  const name = voucher.partyName || '—';
+  const column = (label: string, party: PartyLine) => `
       <p class="plabel">${label} :</p>
-      <p class="pname">${escapeHtml(voucher.partyName || '—')}</p>
-      ${addressHtml(address)}
-      <div class="gstinrow"><span class="glabel">GSTIN / UIN</span><span>: ${escapeHtml(gstin)}</span></div>`;
-  return `<div class="parties">
-    <div class="pcol">${column('Billed to', billing)}</div>
-    <div class="pcol right">${column('Shipped to', shipping)}</div>
+      <p class="pname">${escapeHtml(party.name || '—')}</p>
+      ${addressHtml(party.address)}
+      <div class="gstinrow"><span class="glabel">GSTIN / UIN</span><span>: ${escapeHtml(party.gstin ?? '')}</span></div>`;
+  // On a purchase bill the supplier issues it and the firm is the buyer, so both
+  // columns carry the firm; on a sales bill the counterparty is billed and shipped to.
+  const billed = buyer ?? { name, address: billing, gstin };
+  const shipped = buyer ?? { name, address: shipping, gstin };
+  // The block is a fixed 93.2pt like the sample's; when the longer party needs more
+  // than seven 11.86pt rows, drop this block to 8.5pt/10pt so the GSTIN still prints.
+  const dense = [billed, shipped].some((party) => partyRows(party) > 7);
+  return `<div class="parties${dense ? ' dense' : ''}">
+    <div class="pcol">${column('Billed to', billed)}</div>
+    <div class="pcol right">${column('Shipped to', shipped)}</div>
   </div>`;
 }
 
 /**
  * The height one line takes on the ruled body. A plain line is the sample's 18pt row;
- * a description adds its own 8.5pt line. Both text columns are clamped in CSS to the
- * line counts counted here, so the totals never drift off their sample baselines.
+ * a description adds its own 8.5pt line. The row reserves height for every name line
+ * counted here instead of clipping overflow, because html2canvas half-clips a clipped
+ * box inside a table cell in the PDF raster.
  */
+/** A line's extra description, unless it only repeats the item name in another case. */
+function lineDescription(line: VoucherLine): string {
+  const description = text(line.description);
+  if (!description) return '';
+  return description.toLowerCase() === text(line.ledgerName).toLowerCase() ? '' : description;
+}
+
 function lineHeight(line: VoucherLine): number {
-  const nameLines = Math.min(2, Math.max(1, Math.ceil(text(line.ledgerName).length / NAME_CHARS)));
-  const descLines = text(line.description) ? 1 : 0;
+  const nameLines = Math.max(1, wrappedLines(text(line.ledgerName), 8, 161));
+  const descLines = wrappedLines(lineDescription(line), 7, 160);
   return Math.max(ROW_H, 7 + 9 * nameLines + 8.5 * descLines + 0.36);
+}
+
+/** A description prints every sub-line the bill carried, one under another. */
+function descriptionHtml(line: VoucherLine): string {
+  const description = lineDescription(line);
+  if (!description) return '';
+  return `<div class="desc">${description
+    .split(/\n+/)
+    .map((part) => escapeHtml(part.trim()))
+    .filter(Boolean)
+    .join('<br />')}</div>`;
 }
 
 function itemRow(line: VoucherLine, index: number): string {
@@ -192,7 +282,7 @@ function itemRow(line: VoucherLine, index: number): string {
   const price = qty > 0 ? money((Number(line.taxable) || 0) / qty) : '--';
   return `<tr class="line" style="height:${lineHeight(line).toFixed(2)}pt">
     <td class="c-sn">${index}.</td>
-    <td class="c-desc"><div class="name">${escapeHtml(line.ledgerName)}</div>${line.description ? `<div class="desc">${escapeHtml(line.description)}</div>` : ''}</td>
+    <td class="c-desc"><span class="name">${escapeHtml(line.ledgerName)}</span>${descriptionHtml(line)}</td>
     <td class="c-hsn">${escapeHtml(text(line.hsn))}</td>
     <td class="c-qty">${escapeHtml(quantity)}</td>
     <td class="c-unit">${escapeHtml(unit)}</td>
@@ -203,10 +293,10 @@ function itemRow(line: VoucherLine, index: number): string {
   </tr>`;
 }
 
-function itemsTable(chunk: VoucherLine[], startIndex: number): string {
+function itemsTable(chunk: VoucherLine[], startIndex: number, bodyHeight = BODY_H): string {
   const rows = chunk.map((line, index) => itemRow(line, startIndex + index + 1)).join('');
   const used = chunk.reduce((sum, line) => sum + lineHeight(line), 0);
-  const filler = Math.max(0, BODY_H - used);
+  const filler = Math.max(0, bodyHeight - used);
   const fillerRow = `<tr class="filler"><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td style="height:${filler.toFixed(1)}pt"></td></tr>`;
   return `<table class="items">
     ${COLGROUP}
@@ -302,6 +392,51 @@ function wordsBlock(voucher: Voucher): string {
   return `<div class="words">${escapeHtml(rupeeInWordsBusy(voucher.total))}</div>`;
 }
 
+/** The bank text as the sheet lists it — the ` · ` form the ledger fallback builds, or typed lines. */
+function bankLines(details: string): string[] {
+  return details
+    .split(/\n+| · /)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+/** The VPA inside the bank text; the payment QR is drawn only when one is present. */
+export function payeeUpi(details: string): string {
+  return /[a-z0-9][a-z0-9._-]{1,}@[a-z]{2,}\b/i.exec(details)?.[0] ?? '';
+}
+
+/** The amount-carrying UPI intent the QR encodes. */
+export function letterUpiLink(settings: InvoicePrintSettings, voucher: Voucher): string {
+  const upi = payeeUpi(settings.bankDetails);
+  if (!upi) return '';
+  return buildUpiLink(upi, settings.companyName, voucher.total, `Invoice ${voucher.number}`.slice(0, 50));
+}
+
+/** Bank details with a scan-to-pay QR, printed in the footer beside the signature. */
+function paymentBand(settings: InvoicePrintSettings, voucher: Voucher): string {
+  const lines = bankLines(settings.bankDetails);
+  if (!lines.length) return '';
+  const link = letterUpiLink(settings, voucher);
+  let qr = '';
+  if (link) {
+    const code = qrcode(0, 'M');
+    code.addData(link);
+    code.make();
+    qr = `<div class="payqr">
+      <div class="qrbox">${code.createSvgTag({ cellSize: 1, margin: 1 })}</div>
+      <p class="qrcap">Scan to pay<br /><span class="qp">₹ ${money(voucher.total)}</span></p>
+    </div>`;
+  }
+  return `<div class="paybank">
+    <p class="paylabel">Bank details</p>
+    <div class="payrow">
+      <div class="paytext">${lines.map((line) => `<p class="payline">${escapeHtml(line)}</p>`).join('')}</div>
+      ${qr}
+    </div>
+  </div>`;
+}
+
 function termsList(terms: string): string {
   return terms
     .split(/\n+/)
@@ -311,22 +446,28 @@ function termsList(terms: string): string {
     .join('');
 }
 
-function footerBlock(settings: InvoicePrintSettings): string {
+function footerBlock(settings: InvoicePrintSettings, pay: string, sellerName?: string): string {
   const signatory = settings.signatory.trim();
-  const forLine = /^for\s/i.test(signatory)
-    ? `for ${signatory.replace(/^for\s+/i, '')}`
-    : `for ${settings.companyName}`;
+  // A purchase sheet carries the supplier's signature block, not the firm's.
+  const forLine = sellerName
+    ? `for ${sellerName}`
+    : /^for\s/i.test(signatory)
+      ? `for ${signatory.replace(/^for\s+/i, '')}`
+      : `for ${settings.companyName}`;
   return `<footer class="foot">
     <div class="fleft">
       <p class="flabel">Terms &amp; Conditions</p>
       <p class="eo">E.&amp; O.E.</p>
       ${termsList(settings.terms)}
     </div>
-    <div class="fright">
-      <div class="frtop"><span>Receiver's Signature</span><span class="colon">:</span></div>
-      <div class="frbot">
-        <p class="for">${escapeHtml(forLine)}</p>
-        <p class="auth">Authorised Signatory</p>
+    <div class="fright${pay ? ' withpay' : ''}">
+      ${pay}
+      <div class="sig">
+        <div class="frtop"><span>Receiver's Signature</span><span class="colon">:</span></div>
+        <div class="frbot">
+          <p class="for">${escapeHtml(forLine)}</p>
+          <p class="auth">Authorised Signatory</p>
+        </div>
       </div>
     </div>
   </footer>`;
@@ -371,6 +512,9 @@ const CSS = `
   .pname { margin: 0; }
   .gstinrow { display: flex; white-space: nowrap; }
   .glabel { flex: 0 0 85.4pt; }
+  .parties.dense { font-size: 8.5pt; line-height: 10pt; }
+  .parties.dense .paddr { font-size: 8.5pt; line-height: 10pt; }
+  .parties.dense .glabel { flex-basis: 72.6pt; }
 
   table { border-collapse: collapse; }
   .items { width: 100%; table-layout: fixed; }
@@ -391,8 +535,7 @@ const CSS = `
   .items .c-disc { padding-left: 3.4pt; }
   .items .c-price { text-align: right; padding-right: 2.4pt; }
   .items .c-amount { text-align: right; padding-right: 7.1pt; }
-  .items .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .items .desc { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 7pt; line-height: 8.5pt; }
+  .items .desc { overflow: hidden; white-space: normal; word-wrap: break-word; font-size: 7pt; line-height: 8.5pt; }
 
   .totalswrap { height: 68.5pt; }
   .totals { width: 100%; height: 100%; table-layout: fixed; }
@@ -419,16 +562,31 @@ const CSS = `
   .taxsum th:last-child, .taxsum td:last-child { padding-left: 1.6pt; }
   .words { height: 18pt; padding-left: 4.56pt; font-size: 10pt; font-weight: bold; line-height: 12.1pt; }
 
+  .paybank { padding: 3pt 3pt 2pt 4.56pt; overflow: hidden; }
+  .paylabel { margin: 0 0 1pt; font-size: 7pt; font-weight: bold; }
+  .payrow { display: flex; align-items: flex-start; gap: 5pt; }
+  .paytext { flex: 1; min-width: 0; font-size: 7pt; line-height: 8.4pt; }
+  .payline { margin: 0; }
+  .payqr { flex: 0 0 auto; width: 46pt; text-align: center; }
+  .qrbox { width: 46pt; height: 46pt; }
+  .qrbox svg { display: block; width: 100%; height: 100%; }
+  .qrcap { margin: 1pt 0 0; font-size: 6.5pt; line-height: 8pt; font-weight: bold; }
+  .qp { font-weight: normal; }
+
   .foot { display: grid; grid-template-columns: 247pt 1fr; height: 93.2pt; border-top: 0.36pt solid #000; }
   .fleft { padding: 3pt 45pt 0 4.56pt; font-size: 8pt; line-height: 11.88pt; overflow: hidden; }
   .flabel { margin: 0 0 1pt; font-size: 7pt; font-weight: bold; }
   .eo { margin: 0; }
   .term { margin: 0; }
-  .fright { display: flex; flex-direction: column; border-left: 0.36pt solid #000; }
+  .fright { display: grid; grid-template-columns: 1fr; border-left: 0.36pt solid #000; }
+  .fright.withpay { grid-template-columns: 171pt 1fr; }
+  .fright.withpay > .sig { border-left: 0.36pt solid #000; }
+  .sig { display: flex; flex-direction: column; min-width: 0; }
   .frtop { height: 33.8pt; padding: 3pt 6.7pt 0 2pt; font-size: 7pt; font-weight: bold; border-bottom: 0.36pt solid #000; }
   .frtop .colon { margin-left: 7pt; font-size: 8pt; }
   .frbot { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 6pt 6.7pt 5pt; text-align: right; }
   .for, .auth { margin: 0; font-size: 10pt; font-weight: bold; }
+  .fright.withpay .for, .fright.withpay .auth { font-size: 9.5pt; }
 
   .pageno { position: absolute; right: 6.7pt; bottom: 2.4pt; margin: 0; font-size: 7pt; }
   .tail { height: 153.5pt; display: flex; flex-direction: column; }
@@ -449,8 +607,34 @@ export function letterInvoiceHtml(
     ? voucher.lines
     : voucher.lines.filter((line) => Math.abs(line.taxable) > 0.009);
   const buckets = rateBuckets(lines);
+  const purchase = voucher.type === 'purchase';
+  const resolvedHeading = invoiceHeading(
+    settings,
+    voucher.type,
+    Boolean(purchase ? voucher.partyGstin : settings.companyGstin),
+  );
   const heading =
-    invoiceHeading(settings, voucher.type, Boolean(settings.companyGstin)) || 'TAX INVOICE';
+    purchase && resolvedHeading === 'PURCHASE'
+      ? voucher.partyGstin
+        ? 'TAX INVOICE'
+        : 'BILL OF SUPPLY'
+      : resolvedHeading || 'TAX INVOICE';
+  const seller: PartyLine | undefined = purchase
+    ? {
+        name: voucher.partyName || '—',
+        address: extras?.billingAddress,
+        gstin: voucher.partyGstin ?? '',
+      }
+    : undefined;
+  const buyer: PartyLine | undefined = purchase
+    ? {
+        name: settings.companyName,
+        address: settings.companyAddress,
+        gstin: settings.companyGstin,
+      }
+    : undefined;
+  const pay = voucher.type === 'sales' ? paymentBand(settings, voucher) : '';
+  const firmStateCode = stateCodeFromGstin(settings.companyGstin) || (client.stateCode ?? '').trim();
 
   const chunks: { lines: VoucherLine[]; start: number }[] = [];
   let chunk: VoucherLine[] = [];
@@ -474,14 +658,14 @@ export function letterInvoiceHtml(
     const last = pageIndex === pageCount - 1;
     const pageTaxable = round2(chunk.lines.reduce((sum, line) => sum + (Number(line.taxable) || 0), 0));
     const body = `
-      ${letterhead(settings, heading)}
-      ${metaBlock(voucher, extras, client)}
-      ${partyBlock(voucher, extras)}
+      ${letterhead(settings, heading, seller)}
+      ${metaBlock(voucher, extras, client, firmStateCode)}
+      ${partyBlock(voucher, extras, buyer)}
       ${itemsTable(chunk.lines, chunk.start)}
       ${totalsBlock(voucher, buckets, pageIndex + 1, pageCount, pageTaxable)}
       ${
         last
-          ? `${taxSummary(voucher, buckets)}${wordsBlock(voucher)}${footerBlock(settings)}`
+          ? `${taxSummary(voucher, buckets)}${wordsBlock(voucher)}${footerBlock(settings, pay, seller?.name)}`
           : continuationTail()
       }`;
     return sheet(body, pageCount, pageIndex + 1);

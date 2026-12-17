@@ -86,20 +86,21 @@ function sendOversizedBody(port, path, size) {
   });
 }
 
-async function start(t) {
+async function start(t, { origins, canonicalHost } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'nexora-http-'));
   const publicDir = join(dir, 'public');
   mkdirSync(join(publicDir, 'assets'), { recursive: true });
   writeFileSync(
     join(publicDir, 'index.html'),
-    `<!doctype html><title>Nexora Books</title>\n${'<!-- padding for the compression check -->\n'.repeat(40)}`,
+    `<!doctype html><title>CloudBills</title>\n${'<!-- padding for the compression check -->\n'.repeat(40)}`,
   );
   writeFileSync(join(publicDir, 'assets', 'app.js'), 'console.log("ok");\n');
 
   const instance = createNexoraServer({
     publicDir,
     dbPath: join(dir, 'data', 'test.db'),
-    appOrigins: ['http://127.0.0.1'],
+    appOrigins: origins ?? ['http://127.0.0.1'],
+    ...(canonicalHost ? { canonicalHost } : {}),
   });
   await new Promise((resolve, reject) => {
     instance.server.once('error', reject);
@@ -127,7 +128,7 @@ test('malformed request paths answer 400 and the server keeps serving', async (t
 
   const root = await call(port, '/');
   assert.equal(root.status, 200);
-  assert.match(root.body, /Nexora Books/);
+  assert.match(root.body, /CloudBills/);
 });
 
 test('an absurdly long request line answers 414 instead of parsing it', async (t) => {
@@ -171,20 +172,30 @@ test('static assets are cached immutably and missing assets are 404, not the she
   const page = await call(port, '/index.html');
   assert.equal(page.status, 301);
   assert.equal(page.headers.location, '/');
+
+  for (const path of ['/product', '/demo', '/pricing', '/portals', '/pricing/']) {
+    const sitePage = await call(port, path);
+    assert.equal(sitePage.status, 200, `${path} should serve the app shell`);
+    assert.match(sitePage.headers['content-type'], /text\/html/);
+    assert.match(sitePage.body, /CloudBills/);
+  }
+
+  const unknownNearMiss = await call(port, '/productz');
+  assert.equal(unknownNearMiss.status, 404, 'a typo near a real page must still 404');
 });
 
 test('the canonical host redirects www to the apex and text responses are gzipped', async (t) => {
-  const port = await start(t);
+  const port = await start(t, { canonicalHost: 'cloudbills.in' });
 
-  const www = await call(port, '/pricing?ref=x', 'GET', { host: 'www.nexorasoftwares.space' });
+  const www = await call(port, '/pricing?ref=x', 'GET', { host: 'www.cloudbills.in' });
   assert.equal(www.status, 301);
-  assert.equal(www.headers.location, 'https://nexorasoftwares.space/pricing?ref=x');
+  assert.equal(www.headers.location, 'https://cloudbills.in/pricing?ref=x');
 
   const home = await call(port, '/', 'GET', { 'accept-encoding': 'gzip' });
   assert.equal(home.status, 200);
   assert.equal(home.headers['content-encoding'], 'gzip');
   assert.equal(home.headers.vary, 'accept-encoding');
-  assert.match(gunzipSync(home.raw).toString('utf8'), /Nexora Books/);
+  assert.match(gunzipSync(home.raw).toString('utf8'), /CloudBills/);
 
   for (const [name, value] of Object.entries({
     'strict-transport-security': /max-age=31536000/,
@@ -194,6 +205,16 @@ test('the canonical host redirects www to the apex and text responses are gzippe
   })) {
     assert.match(home.headers[name], value, `${name} should be set on the document`);
   }
+});
+
+test('the apex comes from the first allowed origin when no canonical host is given', async (t) => {
+  const port = await start(t, {
+    origins: ['https://cloudbills.in', 'https://www.cloudbills.in'],
+  });
+
+  const www = await call(port, '/product', 'GET', { host: 'www.cloudbills.in' });
+  assert.equal(www.status, 301);
+  assert.equal(www.headers.location, 'https://cloudbills.in/product');
 });
 
 test('the config route reports demo mode as off by default', async (t) => {

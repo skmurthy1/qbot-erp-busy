@@ -4,7 +4,7 @@
 
 // The site's fixed public origin (a constant, not a secret). Validation compares
 // against this literal; request Host / Forwarded headers are never trusted.
-export const PUBLIC_ORIGIN = 'https://nexora-books-exj9xu2il7j.qoder.website';
+export const PUBLIC_ORIGIN = 'https://cloudbills.in';
 
 // Auth bodies are tiny; a booked-out company document is not. Both are measured on
 // the bytes actually streamed, because Content-Length can be absent or misleading.

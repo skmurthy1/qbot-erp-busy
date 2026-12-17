@@ -3,7 +3,7 @@ import type { CompanyStatus, ISODateTime, TenantClient } from '@/types/admin';
 /**
  * P-008 (T0, UI-213) and P-197 (T1, UI-015) — the life of a company, which is a
  * different thing from its subscription. A paused workspace is a billing state
- * the Nexora admin controls; a shut company is the owner closing the books for
+ * the CloudBills admin controls; a shut company is the owner closing the books for
  * the day (Tally's Alt+F4), and an archived company is one whose records are
  * kept for the statutory period but never worked in again.
  */

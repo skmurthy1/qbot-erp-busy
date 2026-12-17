@@ -29,7 +29,7 @@ export interface BackupTableCount {
 }
 
 export interface BackupManifest {
-  product: 'Nexora Books';
+  product: 'CloudBills';
   kind: typeof BACKUP_KIND;
   fileVersion: number;
   exportedAt: string;
@@ -221,7 +221,7 @@ export function createBackup(
 ): BackupFile {
   const digest = digestDataset(dataset);
   return {
-    product: 'Nexora Books',
+    product: 'CloudBills',
     kind: BACKUP_KIND,
     fileVersion: BACKUP_FILE_VERSION,
     exportedAt,
@@ -288,7 +288,7 @@ export function readBackupFile(text: string): BackupCheck {
   ) {
     return {
       verdict: 'invalid',
-      reason: 'That JSON does not contain a Nexora dataset with vouchers and ledgers.',
+      reason: 'That JSON does not contain a CloudBills dataset with vouchers and ledgers.',
     };
   }
   const dataset = rawDataset as unknown as ErpDataset;
@@ -307,7 +307,7 @@ export function readBackupFile(text: string): BackupCheck {
   }
 
   const manifest: BackupManifest = {
-    product: 'Nexora Books',
+    product: 'CloudBills',
     kind: BACKUP_KIND,
     fileVersion: typeof header.fileVersion === 'number' ? header.fileVersion : BACKUP_FILE_VERSION,
     exportedAt: typeof header.exportedAt === 'string' ? header.exportedAt : '',

@@ -44,7 +44,7 @@ import {
 import { usePostActions } from './usePostActions';
 
 function mailtoHref(post: MarketingPost): string {
-  const subject = post.hook.trim().slice(0, 90) || `Nexora Books · ${post.assetCode}`;
+  const subject = post.hook.trim().slice(0, 90) || `CloudBills · ${post.assetCode}`;
   return `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(
     postText(post),
   )}`;

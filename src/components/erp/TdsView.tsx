@@ -167,7 +167,7 @@ function DeductionBooks({ dataset, today }: { dataset: ErpDataset; today: ISODat
 
   const downloadCsv = () => {
     const table: (string | number)[][] = [
-      ['Nexora Books · TDS / TCS as the books read them (UI-601)', dataset.period.label, `as of ${today}`],
+      ['CloudBills · TDS / TCS as the books read them (UI-601)', dataset.period.label, `as of ${today}`],
       [],
       ['Voucher', 'Date', 'Party', 'Class', 'Section', 'Base', 'Rate %', 'Tax', 'Quarter', 'Status', 'Why'],
       ...rows.map((row) => [
@@ -426,7 +426,7 @@ function ChallanRegister({
 
   const downloadCsv = () => {
     const table: (string | number)[][] = [
-      ['Nexora Books · challan register (§30.3)', `${fyLabel(fyStart)} · ${quarter}`],
+      ['CloudBills · challan register (§30.3)', `${fyLabel(fyStart)} · ${quarter}`],
       [],
       ['BSR', 'CIN', 'Deposit date', 'Head', 'Quarter', 'Amount', 'Mapped to lines', 'Orphan', 'Section', 'Sub-head'],
       ...challans.map((challan) => {

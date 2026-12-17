@@ -246,6 +246,8 @@ export interface VoucherHistoryEntry {
 
 export interface VoucherAttachment {
   id: string;
+  /** The stored intake file this row links to; absent on a legacy metadata-only row. */
+  fileId?: string;
   name: string;
   mime: string;
   size: number;
@@ -649,6 +651,8 @@ export interface Voucher {
   date: ISODate;
   partyName: string;
   partyGstin?: string;
+  /** The party's address as printed on the source document, kept so sheets can print it. */
+  partyAddress?: string;
   narration?: string;
   lines: VoucherLine[];
   subtotal: number;
@@ -668,6 +672,13 @@ export interface Voucher {
   irn?: string;
   einvoice?: EInvoiceAck;
   ewayBill?: EWayBill;
+  /**
+   * The e-way bill number printed on the supplier's bill. Unlike `ewayBill` this was issued
+   * elsewhere, so the sheet quotes the number and never claims a vehicle or validity for it.
+   */
+  ewayBillNo?: string;
+  /** The operator certified that this bill carries no TDS, so no section is owed. */
+  tdsNotApplicable?: boolean;
   consumption?: VoucherLine[];
   cheque?: ChequeRef;
   status?: VoucherStatus;
@@ -891,6 +902,8 @@ export interface StockItem {
   printName?: string;
   itemGroup?: string;
   taxCategory?: string;
+  /** What `hsn` holds: an HSN for goods or a SAC for services (BUSY's GST category). */
+  gstCategory?: 'HSN' | 'SAC';
   salesPriceList?: string;
   salesPrice?: number;
   purchasePrice?: number;
@@ -948,7 +961,7 @@ export interface StockItem {
 
 /**
  * P-025 / P-158 — a unit as the firm defines it, which is more than the word on a bill line.
- * Tally's unit master carries the things Nexora had no place for: the statutory UQC code a
+ * Tally's unit master carries the things CloudBills had no place for: the statutory UQC code a
  * GST return asks for, how many decimals the unit may be typed with, and — for a compound
  * unit — how many of another unit one of this holds. `name` is the key every item and line
  * points at, so it follows the same names-are-identity rule the rest of the masters do.
@@ -1400,6 +1413,12 @@ export interface ErpDataset {
   period: ErpPeriod;
   gstr2b: Gstr2bEntry[];
   gstFilings: GstFiling[];
+  /**
+   * The firm's GST return frequency. A monthly filer files GSTR-1 and GSTR-3B every month;
+   * a quarterly (QRMP) filer files both once a quarter and furnishes B2B invoices monthly
+   * through the IFF. Optional because a workspace saved before the setting existed is monthly.
+   */
+  gstFrequency?: 'monthly' | 'quarterly';
   brs: BrsSession;
   employees: Employee[];
   salaryRuns: SalaryRun[];

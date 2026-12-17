@@ -9,7 +9,7 @@ function stamp(): string {
 
 export function exportStudioJson(state: MarketingState): void {
   const payload = {
-    app: 'Nexora Marketing Studio',
+    app: 'CloudBills Marketing Studio',
     mode: 'simulation',
     exportedAt: new Date().toISOString(),
     note: 'Local demo data. Media files live in IndexedDB and are not included in this JSON.',

@@ -737,7 +737,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
             tabIndex={-1}
             className="w-[min(94vw,26rem)] rounded-sm border border-border bg-card p-6 shadow-2xl outline-none"
           >
-            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">Nexora Books cloud</p>
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">CloudBills cloud</p>
             <h2 id="cloud-gate-title" className="mt-1 text-xl font-semibold">
               {mode === 'signin'
                 ? 'Sign in to your books'

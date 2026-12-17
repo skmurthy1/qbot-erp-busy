@@ -65,12 +65,12 @@ export function FirmLogin() {
       return;
     }
     if (!firm.active) {
-      setError('This CA firm account is paused by Nexora. Contact support to reactivate it.');
+      setError('This CA firm account is paused by CloudBills. Contact support to reactivate it.');
       return;
     }
     if (!isDemoMode() && isSeededCredential(firm, firm.loginId)) {
       setError(
-        'This is a seeded demo firm and is disabled on this deployment. Contact Nexora to issue real firm credentials.',
+        'This is a seeded demo firm and is disabled on this deployment. Contact CloudBills to issue real firm credentials.',
       );
       return;
     }
@@ -91,8 +91,8 @@ export function FirmLogin() {
     <PaperBackground>
       <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
         <div className="flex items-center justify-between py-5">
-          <a href="#/" aria-label="Nexora Books home" className="rounded-sm">
-            <BrandLockup size={26} wordmarkClassName="text-lg" />
+          <a href="#/" aria-label="CloudBills home" className="rounded-sm">
+            <BrandLockup size={38} wordmarkClassName="text-2xl" />
           </a>
           <a
             href="#/erp/login"
@@ -143,7 +143,7 @@ export function FirmLogin() {
               </span>
               <h2 className="mt-4 font-serif text-2xl leading-tight">CA firm access</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Sign in with the super login Nexora issued to your practice.
+                Sign in with the super login CloudBills issued to your practice.
               </p>
 
               {changing ? (
@@ -251,7 +251,7 @@ export function FirmLogin() {
                 <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
                   <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
                     <KeyRound className="size-3" />
-                    Issued by Nexora
+                    Issued by CloudBills
                   </p>
                   <a
                     href="#/erp/login"
@@ -267,7 +267,7 @@ export function FirmLogin() {
             <p className="mt-4 text-center text-[11px] leading-relaxed text-muted-foreground">
               {demo
                 ? 'Demo authentication only. Firm and client credentials live in this browser.'
-                : 'Firm credentials are issued by Nexora. Contact support if you cannot sign in.'}
+                : 'Firm credentials are issued by CloudBills. Contact support if you cannot sign in.'}
             </p>
           </div>
         </div>

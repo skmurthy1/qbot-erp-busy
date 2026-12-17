@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { RouteSeo } from '@/components/RouteSeo';
 import { ToastProvider } from '@/components/ui/Toast';
+import { UpdateBanner } from '@/components/ui/UpdateBanner';
 import { MARKETING_STUDIO_ENABLED } from '@/lib/features';
+import { scrollToFragment } from '@/lib/siteNav';
 import { useHashRoute } from '@/state/useHashRoute';
 
 const FrontendLandingPage = lazy(() =>
@@ -42,14 +44,29 @@ export function App() {
   const route = useHashRoute();
 
   useEffect(() => {
+    // A fragment (e.g. /product#gst) targets a spot on the page, including on a
+    // direct load where the lazy chunk lands after this effect first runs.
+    const { hash } = window.location;
+    if (route.area === 'landing' && hash && !hash.startsWith('#/')) {
+      scrollToFragment(hash);
+      return;
+    }
     window.scrollTo({ top: 0 });
-  }, [route.area, route.adminTab, route.firmTab, route.erpScreen, route.marketingTab]);
+  }, [
+    route.area,
+    route.sitePage,
+    route.adminTab,
+    route.firmTab,
+    route.erpScreen,
+    route.marketingTab,
+  ]);
 
   return (
     <ToastProvider>
+      <UpdateBanner />
       <RouteSeo route={route} />
       <Suspense fallback={<RouteFallback />}>
-        {route.area === 'landing' ? <FrontendLandingPage /> : null}
+        {route.area === 'landing' ? <FrontendLandingPage sitePage={route.sitePage} /> : null}
         {route.area === 'erp' ? <ErpPortal route={route} /> : null}
         {route.area === 'admin' ? <AdminPortal route={route} /> : null}
         {route.area === 'firm' ? <CaFirmPortal route={route} /> : null}

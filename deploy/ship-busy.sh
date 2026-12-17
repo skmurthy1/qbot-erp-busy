@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ship the Nexora Books ERP (SPA + cloud application) to a VPS.
+# Ship the CloudBills ERP (SPA + cloud application) to a VPS.
 #
 #   SSH_TARGET=user@host ./deploy/ship-busy.sh            # build, upload, install, restart, verify
 #   SSH_TARGET=user@host ./deploy/ship-busy.sh --status   # what is running, and on which release

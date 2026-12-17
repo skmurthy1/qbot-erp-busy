@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provision an Ubuntu 24.04 host for the self-hosted Nexora Books ERP.
+# Provision an Ubuntu 24.04 host for the self-hosted CloudBills ERP.
 #
 #   sudo DEPLOY_PUBKEY="$(cat ~/.ssh/nexora_deploy.pub)" ./deploy/bootstrap-host.sh
 #
@@ -13,7 +13,7 @@ set -euo pipefail
 APP_USER=${APP_USER:-deploy}
 APP_ROOT=${APP_ROOT:-/srv/nexora}
 BACKUP_ROOT=${BACKUP_ROOT:-/var/backups/nexora}
-DOMAIN=${DOMAIN:-nexorasoftwares.space}
+DOMAIN=${DOMAIN:-cloudbills.in}
 UPSTREAM=${UPSTREAM:-127.0.0.1:3301}
 SSH_PORT=${SSH_PORT:-22}
 DEPLOY_PUBKEY=${DEPLOY_PUBKEY:-}
@@ -31,7 +31,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 log "base packages"
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl gnupg ufw logrotate sqlite3 rsync
+apt-get install -y -qq ca-certificates curl gnupg ufw logrotate sqlite3 rsync tesseract-ocr poppler-utils
 
 log "node 22"
 if ! command -v node >/dev/null 2>&1 || ! node -p 'process.versions.node.split(".")[0]' 2>/dev/null | grep -qx '22'; then
@@ -175,7 +175,7 @@ EOF
 log "backup script"
 cat > /usr/local/bin/nexora-backup <<EOF
 #!/usr/bin/env bash
-# Daily SQLite copy for Nexora Books. Safe to run while the app is writing: sqlite3
+# Daily SQLite copy for CloudBills. Safe to run while the app is writing: sqlite3
 # .backup takes a consistent snapshot rather than copying a live file. Keeps 7 days.
 set -euo pipefail
 

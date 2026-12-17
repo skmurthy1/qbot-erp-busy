@@ -239,7 +239,7 @@ describe('import planning (P-212)', () => {
     expect(first.subtotal + first.cgst + first.sgst + first.igst).toBeCloseTo(first.total, 2);
   });
 
-  it('maps an imported ledger name back to its Nexora group', () => {
+  it('maps an imported ledger name back to its CloudBills group', () => {
     const plan = planTallyImport(
       parseTallyXml(buildTallyXml(fixture(), { companyName: 'Nexora Demo' })),
       { ...emptyDataset('2026-11-26'), accounts: [], stockItems: [] },

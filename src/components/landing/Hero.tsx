@@ -3,10 +3,7 @@ import { buttonClasses } from '@/components/ui/Button';
 import { cloudActive } from '@/lib/cloud';
 import { VoucherCard } from './VoucherCard';
 import { ShortcutChips } from './ShortcutChips';
-
-function scrollToPricing() {
-  document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
+import { PageLink } from './PageLink';
 
 // On the hosted site a signed-in workspace is written to the database, so the hero may
 // not claim the books live only in this browser. Running locally, that claim is true.
@@ -39,17 +36,16 @@ export function Hero({ trialDays }: { trialDays: number }) {
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
-            <a href="#/erp" className={buttonClasses({ size: 'lg', className: 'group' })}>
+            <a href="/#/erp" className={buttonClasses({ size: 'lg', className: 'group' })}>
               Open the demo ledger
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
             </a>
-            <button
-              type="button"
-              onClick={scrollToPricing}
+            <PageLink
+              href="/pricing"
               className={buttonClasses({ variant: 'secondary', size: 'lg' })}
             >
               See pricing
-            </button>
+            </PageLink>
           </div>
 
           <div className="mt-7">

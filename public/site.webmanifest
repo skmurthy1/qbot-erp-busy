@@ -1,11 +1,11 @@
 {
-  "name": "Nexora Books",
-  "short_name": "Nexora",
+  "name": "CloudBills",
+  "short_name": "CloudBills",
   "description": "GST billing, vouchers, day book, ledgers and subscription control for Indian businesses and CA firms.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f4ee",
-  "theme_color": "#312e80",
+  "background_color": "#f5f9fc",
+  "theme_color": "#0682c5",
   "icons": [
     {
       "src": "/brand/icon-192.png",

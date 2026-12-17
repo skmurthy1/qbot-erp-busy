@@ -25,8 +25,8 @@ export const CLOUD_HOSTS = [
   ...CLOUD_PLATFORM_HOSTS,
   'nexorabooks.in',
   'www.nexorabooks.in',
-  'nexorasoftwares.space',
-  'www.nexorasoftwares.space',
+  'cloudbills.in',
+  'www.cloudbills.in',
   'staging.nexorasoftwares.space',
 ];
 
@@ -244,6 +244,8 @@ export function gatesArea(area: string): boolean {
 /** The two auth screens are public: they render their own form instead of the gate. */
 export function gateForRoute(area: string, erpScreen?: string): boolean {
   if (area === 'erp' && (erpScreen === 'signup' || erpScreen === 'login')) return false;
+  // /admin is the staff console's own page; its 4-digit PIN is the gate there.
+  if (area === 'admin') return false;
   return gatesArea(area);
 }
 

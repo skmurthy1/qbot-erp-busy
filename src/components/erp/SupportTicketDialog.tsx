@@ -371,7 +371,7 @@ export function SupportTicketDialog({
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-                      {support ? 'Nexora support' : 'You'}
+                      {support ? 'CloudBills support' : 'You'}
                     </p>
                     <p className="font-mono text-[9px] tabular-nums text-muted-foreground">
                       {formatDateTime(message.createdAt)}

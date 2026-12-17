@@ -109,7 +109,7 @@ export function SubscriptionPanel({
     state.settings.upiId,
     state.settings.payeeName,
     amount,
-    `Nexora Books ${plan.name}`,
+    `CloudBills ${plan.name}`,
   );
   const reminder = buildManualReminder(
     client,

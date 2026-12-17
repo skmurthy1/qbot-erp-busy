@@ -34,6 +34,9 @@ describe('cloud host detection', () => {
     // The Oracle staging host is a first-class cloud host, so the account chip and
     // signup panel appear without a query override.
     expect(isCloudHost('staging.nexorasoftwares.space')).toBe(true);
+    // cloudbills.in is the production host on both apex and www.
+    expect(isCloudHost('cloudbills.in')).toBe(true);
+    expect(isCloudHost('www.cloudbills.in')).toBe(true);
   });
 
   it('honours an explicit override in both directions', () => {
@@ -46,9 +49,9 @@ describe('cloud host detection', () => {
 
   it('never doubles the /api prefix the service paths already carry', () => {
     // Self-hosted: the router is mounted at /api, so the base adds nothing.
-    expect(cloudApiBase('nexorasoftwares.space')).toBe('');
-    expect(cloudApiBase('www.nexorasoftwares.space:443')).toBe('');
-    expect(`${cloudApiBase('nexorasoftwares.space')}/api/me`).toBe('/api/me');
+    expect(cloudApiBase('cloudbills.in')).toBe('');
+    expect(cloudApiBase('www.cloudbills.in:443')).toBe('');
+    expect(`${cloudApiBase('cloudbills.in')}/api/me`).toBe('/api/me');
     // Platform: the Function prefix sits in front of the same /api paths.
     expect(cloudApiBase('nexora-books-exj9xu2il7j.qoder.website')).toBe('/functions/v1/app');
     expect(`${cloudApiBase('nexora-books-exj9xu2il7j.qoder.website')}/api/me`).toBe('/functions/v1/app/api/me');

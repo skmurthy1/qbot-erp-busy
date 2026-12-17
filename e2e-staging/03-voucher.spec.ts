@@ -89,20 +89,16 @@ test('sales voucher: pickers, lines, GST modes, shortcuts, numbering, ledger and
   await page.keyboard.press('Control+z');
   await expect(page.locator('input[id$="-item"]')).toHaveCount(1);
 
-  // The description is mandatory on a service line (a stock line inherits the item
-  // master's description). Acknowledge the stock gate first, then the blank line stops
-  // the save with its reason; filling it and removing the row lets the sale continue.
-  const allowOnce = page.getByRole('button', { name: 'Allow once' });
-  if (await allowOnce.isVisible().catch(() => false)) await allowOnce.click();
+  // The description is optional — neither the line field nor the save gate requires it
+  // (the second voucher below posts a service line with none).
+  await expect(page.locator('textarea[id$="-description"]').first()).not.toHaveAttribute(
+    'aria-required',
+    'true',
+  );
   await page.getByRole('button', { name: 'Add line' }).click();
   await page.locator('input[id$="-ledger"]').first().fill('Consulting services');
   await page.locator('input[id$="-qty"]').nth(1).fill('1');
   await page.locator('input[id$="-rate"]').nth(1).fill('100');
-  await page.getByRole('button', { name: 'Accept voucher' }).click();
-  await expect(page.getByRole('alert')).toContainText(
-    'Add an item description on every line — it prints on the invoice.',
-  );
-  await page.locator('textarea[id$="-description"]').nth(1).fill('Temporary service line');
   await page.getByRole('button', { name: 'Remove line 2' }).click();
   await expect(page.locator('textarea[id$="-description"]')).toHaveCount(1);
 
@@ -153,7 +149,7 @@ test('sales voucher: pickers, lines, GST modes, shortcuts, numbering, ledger and
   }
   await expect(page.locator('#voucher-party')).toHaveValue(party);
   await page.locator('input[id$="-ledger"]:visible').first().fill('Consulting services');
-  await page.locator('textarea[id$="-description"]:visible').first().fill('Advisory retainer');
+  // No description on this line: it must still post, since the field is optional.
   await page.locator('input[id$="-qty"]:visible').first().fill('1');
   await page.locator('input[id$="-rate"]:visible').first().fill('500');
   await expect(page.locator('#voucher-party')).toHaveValue(party);

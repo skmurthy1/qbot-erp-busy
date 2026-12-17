@@ -112,7 +112,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
             {firm?.name ?? 'CA firm'}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Nexora has paused this CA firm account. Client books stay intact; contact
+            CloudBills has paused this CA firm account. Client books stay intact; contact
             support to reactivate the console.
           </p>
           <div className="mt-5 flex gap-2">
@@ -165,7 +165,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
         <div className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <a href="#/firm/overview" aria-label="CA firm console" className="inline-block rounded-sm">
-              <BrandLockup size={22} wordmarkClassName="text-base" />
+              <BrandLockup size={30} wordmarkClassName="text-lg" />
             </a>
             <div className="hidden h-8 w-px bg-border sm:block" />
             <div className="hidden sm:block">
@@ -221,9 +221,9 @@ export function CaFirmPortal({ route }: { route: Route }) {
 
         <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
           <div className="flex items-center gap-2">
-            <Logo size={16} />
+            <Logo size={24} />
             <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-              Nexora Books · local demo data
+              CloudBills · local demo data
             </span>
           </div>
           <a href="#/" className="text-[11px] text-muted-foreground hover:text-foreground">

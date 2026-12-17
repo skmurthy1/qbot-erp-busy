@@ -129,6 +129,21 @@ export function voucherToLedgerEntries(
         credit: isSales ? amount : 0,
       });
     }
+    // A total rounded to whole rupees leaves paise that must land somewhere; the
+    // printed bill shows them as Round Off, and so does the ledger.
+    const roundOff = round2(
+      voucher.total - (voucher.subtotal + voucher.cgst + voucher.sgst + voucher.igst),
+    );
+    if (Math.abs(roundOff) > 0.004) {
+      const debit = isSales ? roundOff < 0 : roundOff > 0;
+      drafts.push({
+        ...base,
+        ledgerName: 'Round Off',
+        group: groupOf('Round Off', accounts, debit ? 'expense' : 'income'),
+        debit: debit ? Math.abs(roundOff) : 0,
+        credit: debit ? 0 : Math.abs(roundOff),
+      });
+    }
   } else if (voucher.type === 'purchase' || voucher.type === 'debit_note') {
     const isPurchase = voucher.type === 'purchase';
     drafts.push({
@@ -158,6 +173,21 @@ export function voucherToLedgerEntries(
         group: 'gst',
         debit: isPurchase ? amount : 0,
         credit: isPurchase ? 0 : amount,
+      });
+    }
+    const roundOff = round2(
+      voucher.total - (voucher.subtotal + voucher.cgst + voucher.sgst + voucher.igst),
+    );
+    if (Math.abs(roundOff) > 0.004) {
+      // Paying a bill down to whole rupees is a gain when it rounded down and a
+      // cost when it rounded up — the mirror of the sales treatment above.
+      const debit = isPurchase ? roundOff > 0 : roundOff < 0;
+      drafts.push({
+        ...base,
+        ledgerName: 'Round Off',
+        group: groupOf('Round Off', accounts, debit ? 'expense' : 'income'),
+        debit: debit ? Math.abs(roundOff) : 0,
+        credit: debit ? 0 : Math.abs(roundOff),
       });
     }
   } else if (voucher.type === 'receipt') {

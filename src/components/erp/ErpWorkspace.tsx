@@ -86,6 +86,12 @@ export function ErpWorkspace({
         {screen === 'gst' ? <GstReturnsView client={client} today={today} /> : null}
         {screen === 'itc' ? <ItcWorkbenchView client={client} today={today} /> : null}
         {screen === 'statements' ? <StatementsView client={client} today={today} /> : null}
+        {screen === 'profit-loss' ? (
+          <StatementsView key="profit-loss" client={client} today={today} initialTab="pnl" />
+        ) : null}
+        {screen === 'balance-sheet' ? (
+          <StatementsView key="balance-sheet" client={client} today={today} initialTab="balance" />
+        ) : null}
         {screen === 'reports' ? <ReportsView client={client} today={today} /> : null}
         {screen === 'audit' ? <AuditTrailView client={client} today={today} /> : null}
         {screen === 'security' ? <SecurityView client={client} today={today} /> : null}

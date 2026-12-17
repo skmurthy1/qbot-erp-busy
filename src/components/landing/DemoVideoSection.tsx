@@ -112,7 +112,7 @@ function chapterAt(elapsed: number): { chapter: Chapter; index: number; progress
   return { chapter: CHAPTERS[0], index: 0, progress: 0 };
 }
 
-export function DemoVideoSection() {
+export function DemoVideoSection({ showHeading = true }: { showHeading?: boolean }) {
   const [elapsed, setElapsed] = useState(0);
   const [playing, setPlaying] = useState(false);
 
@@ -153,30 +153,37 @@ export function DemoVideoSection() {
   return (
     <section id="demo" className="border-t border-border">
       <div className="mx-auto max-w-[1180px] px-5 py-16 lg:py-20">
-        <div className="flex flex-wrap items-end justify-between gap-6">
-          <div className="max-w-2xl">
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
-              Product tour · interactive
-            </p>
-            <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.015em] sm:text-4xl">
-              Watch the ledger post itself.
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              A short walkthrough of the two things that decide whether a day book
-              survives contact with a real practice: Tally-style shortcuts and the GST
-              split. Press play, or jump to a chapter.
-            </p>
+        {showHeading ? (
+          <div className="flex flex-wrap items-end justify-between gap-6">
+            <div className="max-w-2xl">
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
+                Product tour · interactive
+              </p>
+              <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.015em] sm:text-4xl">
+                Watch the ledger post itself.
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                A short walkthrough of the two things that decide whether a day book
+                survives contact with a real practice: Tally-style shortcuts and the GST
+                split. Press play, or jump to a chapter.
+              </p>
+            </div>
+            <a href="/#/erp" className="group inline-flex items-center gap-1.5 text-sm font-medium text-primary">
+              Try it live
+              <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+            </a>
           </div>
-          <a href="#/erp" className="group inline-flex items-center gap-1.5 text-sm font-medium text-primary">
-            Try it live
-            <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
-          </a>
-        </div>
+        ) : null}
 
-        <div className="mt-10 overflow-hidden rounded-sm border border-border bg-card shadow-sm">
+        <div
+          className={cn(
+            'overflow-hidden rounded-sm border border-border bg-card shadow-sm',
+            showHeading && 'mt-10',
+          )}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-primary px-4 py-2 text-primary-foreground">
             <p className="font-mono text-[10px] uppercase tracking-[0.18em]">
-              Nexora Books · GST billing walkthrough
+              CloudBills · GST billing walkthrough
             </p>
             <p className="font-mono text-[10px] tabular-nums text-primary-foreground/75">
               CHAPTER {index + 1} / {CHAPTERS.length} · {formatClock(elapsed)} / {formatClock(TOTAL_SECONDS)}
@@ -334,7 +341,7 @@ export function DemoVideoSection() {
                   against seeded vouchers — no signup needed.
                 </p>
                 <a
-                  href="#/erp"
+                  href="/#/erp"
                   className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary hover:underline"
                 >
                   Open the demo ledger
@@ -407,7 +414,7 @@ function GstStage({ step }: { step: number }) {
   return (
     <div>
       <div className="flex items-center justify-between border-b border-border pb-2">
-        <p className="font-serif text-sm">SALES VOUCHER · NX/2026-27/0042</p>
+        <p className="font-serif text-sm">SALES VOUCHER · CB/2026-27/0042</p>
         <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">27 · Maharashtra</span>
       </div>
       <table className="mt-2 w-full text-left">

@@ -218,6 +218,7 @@ export function emptyDataset(today: string = todayLocal()): ErpDataset {
     period: financialYearPeriod(today),
     gstr2b: [],
     gstFilings: [],
+    gstFrequency: 'monthly',
     brs: { lines: [], matches: [] },
     employees: [],
     salaryRuns: [],
@@ -379,6 +380,7 @@ export function normalizeDataset(
     period: raw?.period?.from && raw?.period?.to ? raw.period : fallback.period,
     gstr2b: Array.isArray(raw?.gstr2b) ? raw.gstr2b : [],
     gstFilings: Array.isArray(raw?.gstFilings) ? raw.gstFilings : [],
+    gstFrequency: raw?.gstFrequency === 'quarterly' ? 'quarterly' : 'monthly',
     brs: {
       lines: Array.isArray(raw?.brs?.lines) ? raw.brs.lines : [],
       matches: Array.isArray(raw?.brs?.matches) ? raw.brs.matches : [],

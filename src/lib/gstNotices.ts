@@ -426,7 +426,7 @@ export const TASK_REMINDER_DAYS = [7, 3, 1];
  * - GSTR-1 QRMP: 13th of the month following the quarter
  * - GSTR-3B monthly: 22nd, or 24th/25th/26th for the state-grouped variant
  * - GSTR-3B QRMP: 22nd of the month following the quarter
- * - IFF: 11th of each month of the quarter
+ * - IFF: 13th of each month of the quarter (the portal closes the window on the 13th)
  * App. E.1 line 4443 warns that the July instance is "computed, not hardcoded"
  * because the 11th falls in a holiday pattern — that shift needs the holiday
  * table (§24.10), so it is surfaced as a flag rather than silently applied.
@@ -463,8 +463,9 @@ export function gstr3bDueDate(
 
 export function iffDueDate(period: string): ISODate {
   const [year, month] = period.split('-');
-  const due = addMonths(`${year}-${month}-01` as ISODate, 1); // §27.3 line 2700: 11th of each month of the quarter
-  return `${due.slice(0, 7)}-11` as ISODate;
+  // The portal's IFF window closes on the 13th of the month following the invoice month.
+  const due = addMonths(`${year}-${month}-01` as ISODate, 1);
+  return `${due.slice(0, 7)}-13` as ISODate;
 }
 
 /** §27.1 line 2649: the GSTR-1A window runs between the two dates above. */

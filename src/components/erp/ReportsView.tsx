@@ -247,7 +247,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
   // P-213 — the grids below are built once and handed to whichever format the operator picks, so
   // the CSV and the workbook can never drift apart on a figure.
   const gstRows = (): (string | number)[][] => [
-    ['Nexora Books · GST summary', client.businessName, client.gstin],
+    ['CloudBills · GST summary', client.businessName, client.gstin],
     ['Period', range.from, range.to],
     [],
     ['Particulars', 'CGST', 'SGST', 'IGST', 'Total'],
@@ -262,7 +262,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
   ];
 
   const registerRows = (): (string | number)[][] => [
-    [`Nexora Books · ${registerType} register`, client.businessName],
+    [`CloudBills · ${registerType} register`, client.businessName],
     ['Period', range.from, range.to],
     [],
     ['Date', 'Voucher', 'Party', 'GSTIN', 'Taxable', 'CGST', 'SGST', 'IGST', 'Total'],
@@ -281,7 +281,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
   ];
 
   const pnlRows = (): (string | number)[][] => [
-    ['Nexora Books · profit and loss', client.businessName],
+    ['CloudBills · profit and loss', client.businessName],
     ['Period', range.from, range.to],
     [],
     ['Particulars', 'Amount'],
@@ -323,7 +323,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
         { name: 'Cash flow', headerRow: 2, rows: cashFlowCsv(cash), note: cash.exportable ? 'Ties to the closing bank and cash balances.' : 'Does not tie — check the postings before filing.' },
         { name: 'Ratio sheet', headerRow: 4, rows: ratioRows(), note: `${ratios.monthsMeasured} month-end${ratios.monthsMeasured === 1 ? '' : 's'} averaged · ${ratios.annualisedDays} days in the window` },
       ],
-      { title: `${client.businessName} · reports`, subject: `${range.from} to ${range.to}`, creator: 'Nexora Books' },
+      { title: `${client.businessName} · reports`, subject: `${range.from} to ${range.to}`, creator: 'CloudBills' },
     );
     toast('Excel workbook downloaded · 5 sheets', 'success');
   };
@@ -342,7 +342,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
   };
 
   const ratioRows = (): (string | number)[][] => [
-    ['Nexora Books · ratio sheet', client.businessName],
+    ['CloudBills · ratio sheet', client.businessName],
     ['Period', range.from, range.to, `${ratios.monthsMeasured} month-ends averaged`],
     [],
     ['Ratio', 'Value'],
@@ -382,7 +382,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
     downloadWorkbook(
       `nexora-cashflow-${cash.method}-${range.from}-to-${range.to}.xlsx`,
       [{ name: 'Cash flow', headerRow: 2, rows: cashFlowCsv(cash) }],
-      { title: `${client.businessName} · cash flow`, creator: 'Nexora Books' },
+      { title: `${client.businessName} · cash flow`, creator: 'CloudBills' },
     );
     toast('Cash flow workbook downloaded', 'success');
   };
@@ -391,7 +391,7 @@ export function ReportsView({ client, today }: { client: TenantClient; today: IS
     downloadWorkbook(
       `nexora-ratios-${range.from}-to-${range.to}.xlsx`,
       [{ name: 'Ratio sheet', headerRow: 4, rows: ratioRows() }],
-      { title: `${client.businessName} · ratio sheet`, creator: 'Nexora Books' },
+      { title: `${client.businessName} · ratio sheet`, creator: 'CloudBills' },
     );
     toast('Ratio workbook downloaded', 'success');
   };

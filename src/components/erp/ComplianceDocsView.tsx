@@ -57,7 +57,7 @@ import { useOperator } from './OperatorContext';
  * lorry that broke down a few more days, cancel a bill that was generated twice,
  * and put eight invoices on one consolidated set instead of typing eight numbers.
  *
- * Nexora does not talk to the portal. The numbers here are deterministic stand-ins
+ * CloudBills does not talk to the portal. The numbers here are deterministic stand-ins
  * for IRN, ACK and e-way bill numbers — enough for the books and the print to carry
  * a real document trail, and the rules that refuse an edit are the portal's own:
  * an IRN is withdrawable for 24 hours, a lapsed e-way bill cannot be extended, and

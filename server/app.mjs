@@ -1,4 +1,4 @@
-// Nexora Books — HTTP application factory.
+// CloudBills — HTTP application factory.
 //
 // One process serves two things:
 //   1. the built SPA (`dist/`) with its assets, and
@@ -19,6 +19,7 @@ import { promisify } from 'node:util';
 import { gzip as gzipCallback } from 'node:zlib';
 import { createApplication } from './cloud/router.mjs';
 import { createSqliteDb } from './cloud-db.mjs';
+import { INTAKE_BODY_LIMIT_BYTES, intakeDirFor } from './intake/store.mjs';
 import { mailReady, sendEmailVerification, sendPasswordReset } from './mail.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,9 +28,18 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const MAX_URL_LENGTH = 8 * 1024;
 
 /** Both apex and `www` are trusted for writes; `www` is redirected at the edge. */
-export const DEFAULT_APP_ORIGINS = ['https://nexorasoftwares.space', 'https://www.nexorasoftwares.space'];
+export const DEFAULT_APP_ORIGINS = ['https://cloudbills.in', 'https://www.cloudbills.in'];
 
 const BODY_CAP = 2 * 1024 * 1024 + 64 * 1024;
+/** Document uploads are base64 in the JSON body, so the wire size is ~4/3 the file. */
+const INTAKE_BODY_CAP = INTAKE_BODY_LIMIT_BYTES + 64 * 1024;
+
+/**
+ * The public marketing site has one real URL per page. The server answers the app
+ * shell for these paths only; every other unknown path still gets the 404 page, so
+ * a typo cannot quietly become a soft 404.
+ */
+const SITE_PAGES = new Set(['/product', '/demo', '/pricing', '/portals']);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -89,9 +99,9 @@ function acceptsGzip(req) {
 }
 
 /** The 404 sheet is part of the build; a minimal document keeps the status honest in tests. */
-const FALLBACK_404 = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Page not found — Nexora Books</title></head><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#faf7ee;color:#2f2a26;font-family:Georgia,serif"><main style="text-align:center;padding:32px"><h1 style="font-size:32px;font-weight:400;margin:0 0 12px">Page not found</h1><p style="margin:0 0 20px;font-family:ui-monospace,monospace;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#675f57">404 · This address is not a Nexora page</p><a href="/" style="color:#3a2a8c">Back to Nexora Books</a></main></body></html>`;
+const FALLBACK_404 = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>Page not found — CloudBills</title></head><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f9fc;color:#11192c;font-family:Georgia,serif"><main style="text-align:center;padding:32px"><h1 style="font-size:32px;font-weight:400;margin:0 0 12px">Page not found</h1><p style="margin:0 0 20px;font-family:ui-monospace,monospace;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#5b6b80">404 · This address is not a CloudBills page</p><a href="/" style="color:#0682c5">Back to CloudBills</a></main></body></html>`;
 
-function readBody(req) {
+function readBody(req, cap = BODY_CAP) {
   return new Promise((resolveBody, rejectBody) => {
     const chunks = [];
     let size = 0;
@@ -105,7 +115,7 @@ function readBody(req) {
 
     const onData = (chunk) => {
       size += chunk.length;
-      if (size > BODY_CAP) {
+      if (size > cap) {
         chunks.length = 0;
         req.removeListener('data', onData);
         // Keep consuming the rest instead of resetting the socket: the 413 response
@@ -205,12 +215,24 @@ export function createNexoraServer(options = {}) {
   const ROSTER_SERVER_OWNED = options.rosterServerOwned === true;
   const OPERATOR_IDLE_MINUTES = Number(options.operatorIdleMinutes) || 15;
   const APP_ORIGIN = APP_ORIGINS[0];
+  // The apex of the first allowed origin is the canonical host, so a domain change
+  // is one env value rather than a second hardcoded name that can drift from it.
   const CANONICAL_HOST =
-    options.canonicalHost === undefined ? 'nexorasoftwares.space' : options.canonicalHost;
+    options.canonicalHost === undefined
+      ? (() => {
+          try {
+            return new URL(APP_ORIGIN).hostname;
+          } catch {
+            return null;
+          }
+        })()
+      : options.canonicalHost;
   const gzipCache = new Map();
   let notFoundBytes = null;
 
   mkdirSync(dirname(DB_PATH), { recursive: true });
+  const INTAKE_DIR = intakeDirFor(DB_PATH);
+  mkdirSync(INTAKE_DIR, { recursive: true });
   const schema = readFileSync(join(here, 'schema.sql'), 'utf8');
   const db = createSqliteDb(DB_PATH, schema);
 
@@ -236,6 +258,7 @@ export function createNexoraServer(options = {}) {
     permissionsShadow: PERMISSIONS_SHADOW,
     rosterServerOwned: ROSTER_SERVER_OWNED,
     operatorIdleMinutes: OPERATOR_IDLE_MINUTES,
+    intakeDir: INTAKE_DIR,
     mailReady: options.mailReady ?? mailReady,
     sendMail: options.sendMail ?? (async (message) => (message?.kind === 'verify'
       ? sendEmailVerification(message)
@@ -266,6 +289,12 @@ export function createNexoraServer(options = {}) {
       sendError(res, 400, 'Bad request');
       return;
     }
+    // The super-admin console keeps a real URL (/admin). Everything inside it still
+    // hash-routes, so the server only has to answer the app shell.
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) relative = '/index.html';
+    // The public marketing pages work the same way: a real path, one shell. The app
+    // picks the page from the path once it boots.
+    if (SITE_PAGES.has(relative.replace(/\/+$/, ''))) relative = '/index.html';
     if (relative.endsWith('/')) relative += 'index.html';
 
     const target = normalize(join(PUBLIC_DIR, relative));
@@ -386,7 +415,8 @@ export function createNexoraServer(options = {}) {
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       let body;
       try {
-        body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req);
+        const bodyCap = pathname === '/api/intake' ? INTAKE_BODY_CAP : BODY_CAP;
+        body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req, bodyCap);
       } catch (error) {
         if (error?.status === 413) {
           sendError(res, 413, 'payload too large');

@@ -124,7 +124,7 @@ export function OtpLogin() {
       return;
     }
     if (!account.client.isActive) {
-      setError('This workspace is paused by Nexora. Ask your CA firm to reactivate it.');
+      setError('This workspace is paused by CloudBills. Ask your CA firm to reactivate it.');
       return;
     }
     // J-3 — the stored value is a digest, so the typed password is compared by verifyCredential
@@ -164,7 +164,7 @@ export function OtpLogin() {
       return;
     }
     if (!client.isActive) {
-      setError('This workspace is paused by Nexora. Reactivate it from the admin console.');
+      setError('This workspace is paused by CloudBills. Reactivate it from the admin console.');
       return;
     }
     setMobile(ten);
@@ -230,8 +230,8 @@ export function OtpLogin() {
     <PaperBackground>
       <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
         <header className="flex items-center justify-between py-5">
-          <a href="#/" aria-label="Nexora Books home" className="rounded-sm">
-            <BrandLockup size={26} wordmarkClassName="text-lg" />
+          <a href="#/" aria-label="CloudBills home" className="rounded-sm">
+            <BrandLockup size={38} wordmarkClassName="text-2xl" />
           </a>
           <a
             href="#/"

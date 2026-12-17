@@ -7,6 +7,11 @@ on the Oracle host.
 
 The deploy target is never stored in the repository. Pass `SSH_TARGET` for every run.
 
+**Live production is `https://cloudbills.in` on the Hostinger VPS**, running as plain
+docker compose under `/srv/cloudbills`. That flow is section 12. Sections 2 to 9 describe
+the Oracle host and its pm2 releases, which stay documented until that box is
+decommissioned.
+
 For the Oracle host specifically — DNS/SSH prerequisites, the staging-only commands,
 release/hash/HTTPS checks, the 17-flow suite and rollback — see
 [`deploy-oracle-staging.md`](deploy-oracle-staging.md).
@@ -147,7 +152,7 @@ scp deploy/traefik/nexora-staging.yaml \
   "$SSH_TARGET:/data/coolify/proxy/dynamic/nexora-staging.yaml"
 ssh "$SSH_TARGET" \
   'docker logs --tail 80 coolify-proxy 2>&1 | grep -Ei "nexora-staging|error"'
-curl -fsS https://nexorasoftwares.space/api/health
+curl -fsS https://cloudbills.in/api/health
 ```
 
 If Traefik logs a parse error, delete `nexora-staging.yaml`; the live router was never
@@ -337,7 +342,7 @@ process; live keeps `/root/nexora-busy` and port 3301.
 | Env | `/srv/nexora-staging/env.secrets` | `/root/nexora-busy/env.secrets` |
 | pm2 | `nexora-busy-staging` | `nexora-busy` |
 | Listener | `0.0.0.0:3302` | `0.0.0.0:3301` |
-| URL | `https://staging.nexorasoftwares.space` | `https://nexorasoftwares.space` |
+| URL | `https://staging.nexorasoftwares.space` | `https://cloudbills.in` |
 
 ### 9.1 DNS
 
@@ -367,7 +372,7 @@ process; live keeps `/root/nexora-busy` and port 3301.
 - [ ] Install `deploy/traefik/nexora-staging.yaml` as a new file under
       `/data/coolify/proxy/dynamic/`; do not edit the live `five-apps.yaml`.
 - [ ] Confirm Traefik loaded `nexora-staging-*` without errors and the live
-      `nexorasoftwares.space` page, health and certificate are unchanged.
+      `cloudbills.in` page, health and certificate are unchanged.
 
 ### 9.4 Verify a staging release
 
@@ -428,3 +433,94 @@ BASE_URL=https://staging.nexorasoftwares.space ./scripts/smoke.sh
   and restart pm2.
 - **Backup job silent**: `/var/backups/nexora/backup.log` and
   `sudo -u deploy /usr/local/bin/nexora-backup`.
+
+---
+
+## 12. Production host: cloudbills.in on the Hostinger VPS
+
+Host is Hostinger VPS `srv2208769` (189.72.183.121, Ubuntu 24.04), reached as root with
+`~/.ssh/nexora_hostinger_deploy`. Coolify is on the box but this app is deliberately **not**
+a Coolify service: plain docker compose joins the external `coolify` network so the existing
+`coolify-proxy` (Traefik v3.8) fronts it with the same `letsencrypt` resolver. The VPS has
+**no host Node binary**, so every check runs inside a container or over the public URL.
+
+### 12.1 Layout
+
+| Path | Role |
+| --- | --- |
+| `/srv/cloudbills/docker-compose.yml` | service, volume, Traefik labels (compose project `cloudbills`) |
+| `/srv/cloudbills/.env` | mode `600`, real values; [`deploy/hostinger/env.example`](../deploy/hostinger/env.example) is the key list |
+| `/srv/cloudbills/app/` | build context: `dist/`, `server/`, `deploy/` — no `node_modules`, the image installs them |
+| `/srv/cloudbills/data/` | `nexora-books.db` plus `intake/`, bind-mounted; never part of a build |
+| `/srv/cloudbills/backups/` | gzipped database + intake tarballs, 14 days |
+| `/srv/cloudbills/backup.sh` | nightly job, root crontab `15 3 * * *` |
+| `/srv/cloudbills/ship.sh` | build → gates → recreate → prune, with rollback |
+
+The image (`node:24-bookworm-slim` + `tesseract-ocr` + `poppler-utils`, both needed by
+document intake) installs server dependencies with `npm ci --omit=dev` in a layer **before**
+the source `COPY`, so a code change does not reinstall them.
+
+### 12.2 Ship a release
+
+```bash
+# 1. the gates, from qbot-tmp/
+npm run test:server && npx tsc --noEmit && npm run build && npx vitest run src && npx playwright test
+
+# 2. upload the bundle; old trees go first so hashed assets cannot pile up
+ssh -i ~/.ssh/nexora_hostinger_deploy root@189.72.183.121 \
+  'rm -rf /srv/cloudbills/app/dist /srv/cloudbills/app/server'
+scp -q -i ~/.ssh/nexora_hostinger_deploy -r dist server deploy \
+  root@189.72.183.121:/srv/cloudbills/app/
+
+# 3. build, gate, roll back on failure (add HEALTH_URL=... to also gate the public URL)
+ssh -i ~/.ssh/nexora_hostinger_deploy root@189.72.183.121 'bash /srv/cloudbills/ship.sh'
+```
+
+`ship.sh` tags the image that is currently serving as `cloudbills-app:rollback` before it
+builds. After the recreate it requires `/api/health` green inside the container and
+`deploy/check-schema.mjs` to pass, then prunes stamped images to the five newest. Either
+failure restores `rollback` and recreates, so a bad bundle never stays live.
+
+### 12.3 Edge, origins and the preview host
+
+The compose labels define: router `cloudbills` (apex and www over https, `letsencrypt`),
+middleware `cloudbills-www` (301 www → apex), `cloudbills-https` (scheme redirect) on router
+`cloudbills-http`, and router `cloudbills-preview` for the `sslip.io` preview host used before
+DNS. Non-GET requests whose `Origin` is not in `APP_ORIGINS` get `403 origin_forbidden`, so
+every host the browser is really on must be listed there — and the preview entry plus its
+router must be removed at cutover.
+
+### 12.4 Placing or restoring a database
+
+Stopping is not optional, and the sidecar files go with the database file:
+
+```bash
+ssh -i ~/.ssh/nexora_hostinger_deploy root@189.72.183.121 \
+  'cd /srv/cloudbills && docker compose down && \
+   cp data/nexora-books.db backups/pre-restore-$(date -u +%Y%m%d-%H%M%S).db && \
+   gunzip -c backups/nexora-books-<stamp>.db.gz > data/nexora-books.db && \
+   rm -f data/nexora-books.db-wal data/nexora-books.db-shm && docker compose up -d'
+```
+
+Leaving an old `-wal`/`-shm` beside a freshly installed database replays the previous pages,
+and the app then serves the books it was supposed to replace.
+
+Nightly backup takes a consistent snapshot with `VACUUM INTO` rather than `cp`, because the
+app keeps writing while cron runs:
+
+```bash
+ssh -i ~/.ssh/nexora_hostinger_deploy root@189.72.183.121 '/srv/cloudbills/backup.sh'
+```
+
+The set is verified restorable: gunzip → `PRAGMA integrity_check` = `ok` → 8 users,
+7 workspaces, 930 account masters. **Gap:** `backups/` sits on the same disk as `data/`, so a
+disk loss takes both until an off-host copy is added.
+
+### 12.5 Mail
+
+The Poste server on this box relays reset and verification mail. The container dials the
+docker gateway rather than the certificate name, so `NEXORA_SMTP_SERVERNAME` must name a SAN
+Poste actually serves — `mail.nexorasoftwares.com` today, `mail.cloudbills.in` once DNS and
+Poste's certificate cover it. With `NEXORA_SMTP_PASS` empty, `/api/password/forgot` answers
+`503 mail_unavailable` on purpose. SPF, DKIM and DMARC for `cloudbills.in` have to be in DNS
+or reset mail lands in junk no matter what the app reports.

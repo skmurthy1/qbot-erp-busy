@@ -1,4 +1,4 @@
-# Nexora Books — Caddy v2 template for the self-hosted deployment.
+# CloudBills — Caddy v2 template for the self-hosted deployment.
 #
 # deploy/bootstrap-host.sh installs this file at /etc/caddy/Caddyfile and sets the
 # NEXORA_* environment through a systemd drop-in. The live file on the Oracle host (Caddy
@@ -9,7 +9,7 @@
 #   ssh "$SSH_TARGET" 'docker exec <caddy-container> cat /etc/caddy/Caddyfile'
 #
 # Placeholders:
-#   NEXORA_DOMAIN    apex domain, default nexorasoftwares.space
+#   NEXORA_DOMAIN    apex domain, default cloudbills.in
 #   NEXORA_UPSTREAM  Node host:port, default 127.0.0.1:3301 (use 172.17.0.1:3301 when
 #                    Caddy runs in Docker and Node listens on the host bridge)
 #   NEXORA_ROOT      release root, default /srv/nexora/current; the symlink is flipped by
@@ -22,11 +22,11 @@
 }
 
 # www -> apex, permanent redirect, path and query preserved.
-www.{$NEXORA_DOMAIN:nexorasoftwares.space} {
-	redir https://{$NEXORA_DOMAIN:nexorasoftwares.space}{uri} 301
+www.{$NEXORA_DOMAIN:cloudbills.in} {
+	redir https://{$NEXORA_DOMAIN:cloudbills.in}{uri} 301
 }
 
-{$NEXORA_DOMAIN:nexorasoftwares.space} {
+{$NEXORA_DOMAIN:cloudbills.in} {
 	encode zstd gzip
 
 	# The app enforces its own 2 MiB cap and answers 413; this stops anything larger

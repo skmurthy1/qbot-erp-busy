@@ -46,6 +46,7 @@ import {
   uqcLabel,
 } from '@/lib/units';
 import { customGroup, ledgerGroupChoices, masterListsOf } from '@/lib/masterLists';
+import { gstCategoryOf } from '@/lib/itemMaster';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
@@ -80,6 +81,7 @@ interface StockDraft {
   name: string;
   sku: string;
   description: string;
+  gstCategory: 'HSN' | 'SAC';
   hsn: string;
   unit: string;
   gstRate: string;
@@ -100,6 +102,7 @@ const EMPTY_STOCK: StockDraft = {
   name: '',
   sku: '',
   description: '',
+  gstCategory: 'HSN',
   hsn: '',
   unit: 'Nos',
   gstRate: '18',
@@ -332,6 +335,7 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
             name: item.name,
             sku: item.sku,
             description: item.description ?? '',
+            gstCategory: gstCategoryOf(item),
             hsn: item.hsn,
             unit: item.unit,
             gstRate: String(item.gstRate),
@@ -415,6 +419,7 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
       name,
       sku: stockDraft.sku.trim().toUpperCase() || name.slice(0, 6).toUpperCase(),
       description: stockDraft.description.trim() || undefined,
+      gstCategory: stockDraft.gstCategory,
       hsn: stockDraft.hsn.trim() || '0000',
       unit: stockDraft.unit,
       gstRate: toNumber(stockDraft.gstRate),
@@ -1345,7 +1350,26 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
                   />
                 </Field>
               </div>
-              <Field label="HSN code" htmlFor="stock-hsn">
+              <Field label="GST category" htmlFor="stock-gst-category">
+                <Select
+                  id="stock-gst-category"
+                  value={stockDraft.gstCategory}
+                  onChange={(event) =>
+                    setStockDraft({
+                      ...stockDraft,
+                      gstCategory: event.target.value as 'HSN' | 'SAC',
+                    })
+                  }
+                  className="text-xs"
+                >
+                  <option value="HSN">HSN — goods</option>
+                  <option value="SAC">SAC — services</option>
+                </Select>
+              </Field>
+              <Field
+                label={stockDraft.gstCategory === 'SAC' ? 'SAC code' : 'HSN code'}
+                htmlFor="stock-hsn"
+              >
                 <Input
                   id="stock-hsn"
                   value={stockDraft.hsn}
@@ -1355,7 +1379,7 @@ export function MastersView({ client, today }: { client: TenantClient; today: IS
                       hsn: event.target.value.replace(/[^\d]/g, '').slice(0, 8),
                     })
                   }
-                  placeholder="6205"
+                  placeholder={stockDraft.gstCategory === 'SAC' ? '9983' : '6205'}
                   className="font-mono text-xs"
                 />
               </Field>

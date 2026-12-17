@@ -199,8 +199,8 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
     <div className="min-h-screen bg-background">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-[232px] flex-col border-r border-border bg-sidebar lg:flex">
         <div className="border-b border-border px-4 py-4">
-          <a href="#/" aria-label="Nexora Books public site" className="inline-block rounded-sm">
-            <BrandLockup size={24} wordmarkClassName="text-lg" />
+          <a href="#/" aria-label="CloudBills public site" className="inline-block rounded-sm">
+            <BrandLockup size={34} wordmarkClassName="text-xl" />
           </a>
           <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground">
             Super admin · demo
@@ -249,7 +249,7 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
             View public site
           </a>
           <div className="flex items-center gap-2 px-2 pt-1">
-            <Logo size={18} />
+            <Logo size={26} />
             <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
               Demo · local data
             </span>
@@ -260,8 +260,8 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
       <div className="lg:pl-[232px]">
         <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
           <div className="flex items-center justify-between gap-3 px-4 py-3 lg:hidden">
-            <a href="#/" aria-label="Nexora Books public site">
-              <BrandLockup size={22} wordmarkClassName="text-base" />
+            <a href="#/" aria-label="CloudBills public site">
+              <BrandLockup size={30} wordmarkClassName="text-lg" />
             </a>
             <div className="flex items-center gap-2">
               <SessionClock expiresAt={session.expiresAt} onExpire={handleExpire} />

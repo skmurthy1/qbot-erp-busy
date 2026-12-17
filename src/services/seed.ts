@@ -1989,7 +1989,7 @@ const TICKET_SEED: TicketSeed[] = [
       {
         author: 'client',
         daysAgo: 12,
-        body: 'The Karnataka mill charged IGST 5%. Nexora recorded it correctly, but I wanted to confirm it should not be split as CGST/SGST.',
+        body: 'The Karnataka mill charged IGST 5%. CloudBills recorded it correctly, but I wanted to confirm it should not be split as CGST/SGST.',
       },
       {
         author: 'support',

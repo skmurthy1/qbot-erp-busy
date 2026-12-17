@@ -25,3 +25,10 @@ data/
 e2e-staging/.account.json
 e2e-staging/.session.json
 qa-artifacts/
+
+# Release stamps and the print harness that only runs on the machine it was built on
+.tmp-*
+previews/
+.pdfraster-lab/
+scripts/print-debug/
+src/lib/__dump-letter.test.ts

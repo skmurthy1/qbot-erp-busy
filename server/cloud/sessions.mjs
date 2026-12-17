@@ -7,6 +7,27 @@ export const SESSION_COOKIE = '__Host-app_auth.session';
 // A session is valid for twelve hours from issue. Password reset revokes every
 // session for the account and issues exactly one replacement token.
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+// Accounts listed in NEXORA_LONG_SESSION_ACCOUNTS (comma-separated, case-insensitive)
+// sign in for NEXORA_LONG_SESSION_DAYS days instead. Browsers cap persistent cookies
+// at 400 days, so the value is clamped below that ceiling.
+const LONG_SESSION_MAX_DAYS = 397;
+const LONG_SESSION_DAYS = Math.min(
+  LONG_SESSION_MAX_DAYS,
+  Math.max(1, Number.parseInt(process.env.NEXORA_LONG_SESSION_DAYS ?? '', 10) || LONG_SESSION_MAX_DAYS),
+);
+const LONG_SESSION_TTL_MS = LONG_SESSION_DAYS * 24 * 60 * 60 * 1000;
+const LONG_SESSION_ACCOUNTS = new Set(
+  String(process.env.NEXORA_LONG_SESSION_ACCOUNTS ?? '')
+    .split(',')
+    .map((account) => account.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+export function sessionTtlMs(account) {
+  return LONG_SESSION_ACCOUNTS.has(String(account ?? '').toLowerCase())
+    ? LONG_SESSION_TTL_MS
+    : SESSION_TTL_MS;
+}
 const TOKEN_BYTES = 32;
 const MAX_COOKIE_HEADER = 8192;
 
@@ -51,10 +72,10 @@ function sessionTokenFrom(request) {
   return token;
 }
 
-export async function createSession(db, userId, now = Date.now()) {
+export async function createSession(db, userId, now = Date.now(), ttlMs = SESSION_TTL_MS) {
   const token = newSessionToken();
   const digest = await sha256Hex(token);
-  const expiresAt = new Date(now + SESSION_TTL_MS).toISOString();
+  const expiresAt = new Date(now + ttlMs).toISOString();
   const created = rows(await db.from('sessions').insertIfAbsent({
     token_digest: digest, user_id: userId, created_at: new Date(now).toISOString(), expires_at: expiresAt,
   }, { onConflict: 'token_digest' }).select('token_digest'));

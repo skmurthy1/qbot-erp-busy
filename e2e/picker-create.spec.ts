@@ -179,12 +179,12 @@ test('create the party account and stock item on the voucher, then post and relo
   );
 
   await page.locator('input[id$="-qty"]').first().fill('1');
-  await page.getByRole('button', { name: 'Accept voucher' }).click();
+  await page.getByRole('button', { name: 'Post to ledgers' }).click();
   // The item was created with no opening stock; acknowledge that gate once and post.
   const allowOnce = page.getByRole('button', { name: 'Allow once' });
   if (await allowOnce.isVisible().catch(() => false)) {
     await allowOnce.click();
-    await page.getByRole('button', { name: 'Accept voucher' }).click();
+    await page.getByRole('button', { name: 'Post to ledgers' }).click();
   }
   await expect(page.getByRole('dialog').filter({ hasText: /posted/i })).toBeVisible();
 

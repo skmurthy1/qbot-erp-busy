@@ -150,8 +150,8 @@ describe('the zip layer', () => {
 
 describe('buildXlsx — the package', () => {
   const bytes = buildXlsx([GRID, { name: 'Notes', rows: [['Nothing to add']] }], {
-    title: 'Nexora Books · Sales register',
-    creator: 'Nexora Books',
+    title: 'CloudBills · Sales register',
+    creator: 'CloudBills',
     created: new Date('2026-11-30T09:15:20Z'),
   });
   const package_ = parts(bytes);
@@ -193,10 +193,10 @@ describe('buildXlsx — the package', () => {
 
   it('records who produced the file', () => {
     const core = package_.get('docProps/core.xml') ?? '';
-    expect(core).toContain('<dc:title>Nexora Books · Sales register</dc:title>');
-    expect(core).toContain('<dc:creator>Nexora Books</dc:creator>');
+    expect(core).toContain('<dc:title>CloudBills · Sales register</dc:title>');
+    expect(core).toContain('<dc:creator>CloudBills</dc:creator>');
     expect(core).toContain('<dcterms:created xsi:type="dcterms:W3CDTF">2026-11-30T09:15:20Z</dcterms:created>');
-    expect(package_.get('docProps/app.xml')).toContain('<Application>Nexora Books</Application>');
+    expect(package_.get('docProps/app.xml')).toContain('<Application>CloudBills</Application>');
   });
 
   it('ships the number formats and the header band style', () => {
@@ -271,9 +271,9 @@ describe('buildXlsx — the cells', () => {
   it('pushes the header down one line when the sheet carries a title', () => {
     const titled =
       parts(
-        buildXlsx([{ ...GRID, title: 'Nexora Books · Sales register', note: 'Prepared 30 Nov 2026, not a portal file.' }]),
+        buildXlsx([{ ...GRID, title: 'CloudBills · Sales register', note: 'Prepared 30 Nov 2026, not a portal file.' }]),
       ).get('xl/worksheets/sheet1.xml') ?? '';
-    expect(titled).toContain('<c r="A1" s="2" t="inlineStr"><is><t xml:space="preserve">Nexora Books · Sales register</t>');
+    expect(titled).toContain('<c r="A1" s="2" t="inlineStr"><is><t xml:space="preserve">CloudBills · Sales register</t>');
     expect(titled).toContain('<pane ySplit="2" topLeftCell="A3"');
     expect(titled).toContain('<autoFilter ref="A2:D4"/>');
     // The note sits two rows past the last data row and never inside the filter range.
@@ -346,7 +346,7 @@ describe('reading an existing CSV into a sheet', () => {
 
   it('turns a CSV export straight into an openable workbook', () => {
     const csv = ['Date,Party,Taxable', '2026-11-01,"Grand, Sons",100000'].join('\n');
-    const bytes = buildXlsx([sheetFromCsv('Register', csv)], { creator: 'Nexora Books' });
+    const bytes = buildXlsx([sheetFromCsv('Register', csv)], { creator: 'CloudBills' });
     const xml = parts(bytes).get('xl/worksheets/sheet1.xml') ?? '';
     expect(xml).toContain('<sheetView workbookViewId="0"><pane ySplit="1"');
     expect(xml).toContain('<c r="C2" s="5"><v>100000</v></c>');

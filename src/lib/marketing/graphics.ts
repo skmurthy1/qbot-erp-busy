@@ -18,11 +18,11 @@ export interface CardOptions {
 }
 
 const COLORS = {
-  cream: '#f7f2e7',
-  ink: '#2e2a24',
-  muted: '#6b6355',
-  navy: '#34347a',
-  red: '#b4392f',
+  cream: '#eef4fa',
+  ink: '#11192c',
+  muted: '#5b6b80',
+  navy: '#1d4582',
+  red: '#b4453c',
   rule: 'rgba(46, 42, 36, 0.08)',
   margin: 'rgba(180, 57, 47, 0.42)',
 };

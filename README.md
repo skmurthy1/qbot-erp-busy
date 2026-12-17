@@ -5,7 +5,7 @@ their chartered accountants. It runs entirely in the browser: vouchers, day book
 inventory, GST returns, banking, payroll and management reports share one database, with
 real accounts, email sign-in and password recovery behind them.
 
-* **Production:** <https://nexorasoftwares.space>
+* **Production:** <https://cloudbills.in>
 * **Staging:** <https://staging.nexorasoftwares.space>
 
 The deployment target is not stored in this repository; every ship passes it explicitly.

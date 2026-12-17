@@ -93,6 +93,13 @@ describe('itemFromDraft', () => {
     expect(built.salesAccount).toBe('Not reqd.');
   });
 
+  it('keeps the GST category the operator chose', () => {
+    expect(itemFromDraft(draft({ name: 'AMC', gstCategory: 'SAC', hsn: '9983' })).gstCategory).toBe(
+      'SAC',
+    );
+    expect(itemFromDraft(draft({ name: 'Shirt', gstCategory: 'HSN' })).gstCategory).toBe('HSN');
+  });
+
   it('keeps the packaging conversion only when a package is named', () => {
     expect(
       itemFromDraft(draft({ name: 'Boxed', packagingUnit: 'Box', conversionFactor: '12' })),
@@ -127,6 +134,12 @@ describe('draftFromItem', () => {
     expect(again.purchasePrice).toBe(150);
     expect(again.batchWise).toBe(true);
     expect(again.aliases).toEqual(['Grey cloth', 'Lot fabric']);
+  });
+
+  it('reads the category off old items from their code', () => {
+    expect(draftFromItem(item({ hsn: '9983' })).gstCategory).toBe('SAC');
+    expect(draftFromItem(item({ hsn: '5208' })).gstCategory).toBe('HSN');
+    expect(draftFromItem(item({ hsn: '9983', gstCategory: 'HSN' })).gstCategory).toBe('HSN');
   });
 });
 

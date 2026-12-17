@@ -358,7 +358,7 @@ export function PrintDesignerView({ client, today }: { client: TenantClient; tod
                 <input
                   id="tpl-accent"
                   type="color"
-                  value={/^#[0-9a-f]{6}$/i.test(draft.accent) ? draft.accent : '#2b2621'}
+                  value={/^#[0-9a-f]{6}$/i.test(draft.accent) ? draft.accent : '#11192c'}
                   onChange={(event) => setDraft({ ...draft, accent: event.target.value })}
                   className="h-10 w-14 cursor-pointer rounded-sm border border-border bg-card p-1"
                 />

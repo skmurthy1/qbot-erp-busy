@@ -1,5 +1,5 @@
 import { Check, ImagePlus, Package, Plus, Search, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { CreatableSelect } from '@/components/ui/CreatableSelect';
 import { Field } from '@/components/ui/Field';
@@ -25,6 +25,12 @@ import {
 } from '@/lib/itemMaster';
 import { unitNameOptions, isKnownUqc } from '@/lib/units';
 import { masterListsOf, uniqueNames } from '@/lib/masterLists';
+import {
+  clearMasterHandoff,
+  peekMasterHandoff,
+  settleMasterHandoff,
+} from '@/lib/masterHandoff';
+import { navigate } from '@/lib/route';
 import { formatINRDecimal } from '@/lib/money';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
@@ -148,6 +154,17 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
   const [error, setError] = useState('');
   const [panel, setPanel] = useState<'notes' | 'optional' | 'aliases' | 'image' | null>(null);
   const [hsnOpen, setHsnOpen] = useState(false);
+  /** The voucher this master was opened from, if any — saving returns there. */
+  const handoff = useRef(peekMasterHandoff());
+  const handoffSettled = useRef(false);
+
+  useEffect(
+    () => () => {
+      // Leaving the master without saving abandons the return trip.
+      if (!handoffSettled.current) clearMasterHandoff();
+    },
+    [],
+  );
 
   const unitNames = useMemo(
     () => uniqueNames(unitNameOptions(dataset.units), draft?.unit ? [draft.unit] : []),
@@ -254,6 +271,13 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
         : `“${item.name}” is in the item master and ready to pick on a voucher.`,
       'success',
     );
+    const returnTo = handoff.current;
+    if (returnTo) {
+      settleMasterHandoff(returnTo, { id: item.id, name: item.name });
+      handoffSettled.current = true;
+      setDraft(null);
+      navigate({ area: 'erp', erpScreen: returnTo.screen });
+    }
   };
 
   const quit = () => {
@@ -759,9 +783,21 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
                       ))}
                     </Select>
                   </Field>
+                  <Field label="GST category" htmlFor="item-gst-category">
+                    <Select
+                      id="item-gst-category"
+                      value={draft.gstCategory}
+                      onChange={(event) =>
+                        patch({ gstCategory: event.target.value as 'HSN' | 'SAC' })
+                      }
+                    >
+                      <option value="HSN">HSN — goods</option>
+                      <option value="SAC">SAC — services</option>
+                    </Select>
+                  </Field>
                   <div className="sm:col-span-2">
                     <Field
-                      label="HSN / SAC code"
+                      label={draft.gstCategory === 'SAC' ? 'SAC code' : 'HSN code'}
                       htmlFor="item-hsn"
                       hint="4, 6 or 8 digits. Lookup suggests the common codes; Validate checks the format offline."
                       error={hsnError(draft.hsn) ?? undefined}
@@ -772,7 +808,7 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
                           value={draft.hsn}
                           onChange={(event) => patch({ hsn: event.target.value.replace(/[^\d]/g, '') })}
                           className="w-40 font-mono"
-                          placeholder="5208"
+                          placeholder={draft.gstCategory === 'SAC' ? '9983' : '5208'}
                         />
                         <Button variant="secondary" size="sm" onClick={() => setHsnOpen((open) => !open)}>
                           <Search className="mr-1 size-3.5" aria-hidden />
@@ -1038,8 +1074,8 @@ export function ItemMasterView({ client }: { client: TenantClient; today: ISODat
               </Section>
 
               <Section
-                title="Item description"
-                note="Multi-line and required on every voucher line — it prints under the item name."
+                title="Item description (optional)"
+                note="Multi-line — printed under the item name on the voucher line and invoice when filled."
               >
                 <textarea
                   id="item-description"

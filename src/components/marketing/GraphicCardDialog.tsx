@@ -74,7 +74,7 @@ export function GraphicCardDialog({
       });
       const asset = await saveGeneratedAsset(
         rendered.blob,
-        `Nexora ${template} card · ${size}`,
+        `CloudBills ${template} card · ${size}`,
         template,
         rendered.width,
         rendered.height,

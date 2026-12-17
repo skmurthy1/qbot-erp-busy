@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { seoForRoute } from '@/lib/seo';
-import type { Route } from '@/lib/route';
+import type { Route, SitePage } from '@/lib/route';
 
 const route = (patch: Partial<Route>): Route => ({
   area: 'landing',
@@ -8,6 +8,7 @@ const route = (patch: Partial<Route>): Route => ({
   firmTab: 'overview',
   erpScreen: 'dashboard',
   marketingTab: 'overview',
+  sitePage: 'home',
   ...patch,
 });
 
@@ -15,9 +16,22 @@ describe('seoForRoute', () => {
   it('keeps the marketing page indexable at the apex canonical', () => {
     const seo = seoForRoute(route({ area: 'landing' }));
     expect(seo.robots).toMatch(/^index/);
-    expect(seo.canonical).toBe('https://nexorasoftwares.space/');
-    expect(seo.title).toContain('Nexora Books');
+    expect(seo.canonical).toBe('https://cloudbills.in/');
+    expect(seo.title).toContain('CloudBills');
     expect(seo.description.length).toBeGreaterThan(50);
+  });
+
+  it('gives each public page its own indexable document', () => {
+    const pages: SitePage[] = ['home', 'product', 'demo', 'pricing', 'portals'];
+    const seo = pages.map((sitePage) => seoForRoute(route({ area: 'landing', sitePage })));
+    expect(new Set(seo.map((entry) => entry.title)).size).toBe(pages.length);
+    expect(new Set(seo.map((entry) => entry.description)).size).toBe(pages.length);
+    for (const [index, entry] of seo.entries()) {
+      expect(entry.robots).toMatch(/^index/);
+      const path = pages[index] === 'home' ? '/' : `/${pages[index]}`;
+      expect(entry.canonical).toBe(`https://cloudbills.in${path}`);
+      expect(entry.description.length).toBeGreaterThan(50);
+    }
   });
 
   it('keeps every authenticated area out of the index', () => {
@@ -54,7 +68,7 @@ describe('seoForRoute', () => {
   it('calls #/erp a sign-in page until a session exists', () => {
     const signedOut = seoForRoute(route({ area: 'erp', erpScreen: 'dashboard' }), false);
     const signedIn = seoForRoute(route({ area: 'erp', erpScreen: 'dashboard' }), true);
-    expect(signedOut.title).toBe('Sign in · Nexora Books');
-    expect(signedIn.title).toBe('Workspace · Nexora Books');
+    expect(signedOut.title).toBe('Sign in · CloudBills');
+    expect(signedIn.title).toBe('Workspace · CloudBills');
   });
 });

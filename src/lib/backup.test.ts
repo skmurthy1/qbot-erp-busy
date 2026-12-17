@@ -87,7 +87,7 @@ describe('a backup that describes itself', () => {
   const backup = createBackup(client, plan, books(), NOW);
 
   it('names the company, the plan and the file version', () => {
-    expect(backup.product).toBe('Nexora Books');
+    expect(backup.product).toBe('CloudBills');
     expect(backup.kind).toBe('workspace-backup');
     expect(backup.fileVersion).toBe(BACKUP_FILE_VERSION);
     expect(backup.client.businessName).toBe(client.businessName);
@@ -164,7 +164,7 @@ describe('restore verification', () => {
   });
 
   it('restores a pre-manifest backup but says it cannot be proven intact', () => {
-    const legacy = JSON.stringify({ product: 'Nexora Books', schemaVersion: 3, dataset: books() });
+    const legacy = JSON.stringify({ product: 'CloudBills', schemaVersion: 3, dataset: books() });
     const check = readBackupFile(legacy);
     expect(check.verdict).toBe('legacy');
     expect(check.reason).toContain('predates the manifest');

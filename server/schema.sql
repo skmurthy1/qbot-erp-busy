@@ -1,4 +1,4 @@
--- Nexora Books cloud schema, SQLite edition (VPS deployment of the same application
+-- CloudBills cloud schema, SQLite edition (VPS deployment of the same application
 -- that runs in server/cloud). Identical tables and columns to the platform schema,
 -- minus the `app.` schema prefix that SQLite does not implement.
 
@@ -195,3 +195,23 @@ CREATE TABLE IF NOT EXISTS client_security (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (user_id, client_id)
 );
+
+-- Documents uploaded into a voucher (PDF, Word, images). The row indexes a file under
+-- data/intake; the digest makes a re-upload idempotent, and the original name is what
+-- the operator sees. Files are read only by their owner's session.
+CREATE TABLE IF NOT EXISTS intake_files (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id),
+  client_id TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  path TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (user_id, client_id, sha256)
+);
+
+CREATE INDEX IF NOT EXISTS intake_files_company_idx
+  ON intake_files (user_id, client_id, created_at);

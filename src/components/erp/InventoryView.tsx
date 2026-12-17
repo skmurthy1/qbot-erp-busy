@@ -52,7 +52,7 @@ export function InventoryView({ client, today }: { client: TenantClient; today: 
 
   const exportStock = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · Stock summary', client.businessName, `As of ${today}`],
+      ['CloudBills · Stock summary', client.businessName, `As of ${today}`],
       [],
       [
         'Item',

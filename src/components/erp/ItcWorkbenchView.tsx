@@ -300,7 +300,7 @@ export function ItcWorkbenchView({ client, today }: { client: TenantClient; toda
       'Note',
     ];
     const lines = [
-      `Nexora Books · ITC workbench,${client.businessName},${client.gstin}`,
+      `CloudBills · ITC workbench,${client.businessName},${client.gstin}`,
       `Return period,${period} · ${bounds.from} to ${bounds.to},As of,${asOf},Value tolerance,${
         tolerance === 'one_rupee' ? '₹1 (recorded decision)' : 'paisa-exact'
       }`,

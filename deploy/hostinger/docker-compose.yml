@@ -1,0 +1,59 @@
+name: cloudbills
+
+services:
+  app:
+    build:
+      context: ./app
+      dockerfile: deploy/hostinger/Dockerfile
+    image: cloudbills-app:latest
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+    # Poste runs on the host, so the container needs a stable name for the gateway.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3300/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - coolify
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+
+      - traefik.http.middlewares.cloudbills-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.cloudbills-www.redirectregex.regex=^https?://www\.cloudbills\.in/(.*)
+      - traefik.http.middlewares.cloudbills-www.redirectregex.replacement=https://cloudbills.in/$$1
+      - traefik.http.middlewares.cloudbills-www.redirectregex.permanent=true
+
+      - traefik.http.routers.cloudbills-http.rule=Host(`cloudbills.in`) || Host(`www.cloudbills.in`) || Host(`cloudbills.189-72-183-121.sslip.io`)
+      - traefik.http.routers.cloudbills-http.entrypoints=http
+      - traefik.http.routers.cloudbills-http.middlewares=cloudbills-https
+
+      # Preview route: live before the DNS switch, removed with it.
+      - traefik.http.routers.cloudbills-preview.rule=Host(`cloudbills.189-72-183-121.sslip.io`)
+      - traefik.http.routers.cloudbills-preview.entrypoints=https
+      - traefik.http.routers.cloudbills-preview.tls.certresolver=letsencrypt
+      - traefik.http.routers.cloudbills-preview.service=cloudbills
+
+      - traefik.http.routers.cloudbills.rule=Host(`cloudbills.in`) || Host(`www.cloudbills.in`)
+      - traefik.http.routers.cloudbills.entrypoints=https
+      - traefik.http.routers.cloudbills.tls.certresolver=letsencrypt
+      - traefik.http.routers.cloudbills.service=cloudbills
+      - traefik.http.routers.cloudbills.middlewares=cloudbills-www
+
+      - traefik.http.services.cloudbills.loadbalancer.server.port=3300
+
+networks:
+  coolify:
+    external: true

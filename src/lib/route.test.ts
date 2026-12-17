@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, toHash } from './route';
+import {
+  parseRoute,
+  resolveRoute,
+  sitePageForPath,
+  sitePagePath,
+  toHash,
+} from './route';
 
 describe('parseRoute', () => {
   it('treats empty and root hashes as landing', () => {
@@ -17,6 +23,12 @@ describe('parseRoute', () => {
     expect(parseRoute('#/erp/reports').erpScreen).toBe('reports');
     expect(parseRoute('#/erp/backup').erpScreen).toBe('backup');
     expect(toHash({ area: 'erp', erpScreen: 'backup' })).toBe('#/erp/backup');
+  });
+
+  it('parses the profit & loss and balance sheet entries', () => {
+    expect(parseRoute('#/erp/profit-loss').erpScreen).toBe('profit-loss');
+    expect(parseRoute('#/erp/balance-sheet').erpScreen).toBe('balance-sheet');
+    expect(toHash({ area: 'erp', erpScreen: 'profit-loss' })).toBe('#/erp/profit-loss');
   });
 
   it('defaults erp to the dashboard screen', () => {
@@ -46,6 +58,44 @@ describe('parseRoute', () => {
 
   it('falls back to landing for unknown areas', () => {
     expect(parseRoute('#/unknown').area).toBe('landing');
+  });
+});
+
+describe('public site pages', () => {
+  it('maps each page to a real path', () => {
+    expect(sitePagePath('home')).toBe('/');
+    expect(sitePagePath('product')).toBe('/product');
+    expect(sitePagePath('demo')).toBe('/demo');
+    expect(sitePagePath('pricing')).toBe('/pricing');
+    expect(sitePagePath('portals')).toBe('/portals');
+  });
+
+  it('recognises page paths, tolerating a trailing slash', () => {
+    expect(sitePageForPath('/product')).toBe('product');
+    expect(sitePageForPath('/pricing/')).toBe('pricing');
+    expect(sitePageForPath('/')).toBe('home');
+    expect(sitePageForPath('/sitemap.xml')).toBeNull();
+    expect(sitePageForPath('/nope')).toBeNull();
+  });
+
+  it('resolves a page path to the landing area with its sitePage', () => {
+    const route = resolveRoute('/demo', '');
+    expect(route.area).toBe('landing');
+    expect(route.sitePage).toBe('demo');
+  });
+
+  it('keeps an app hash ahead of the page path', () => {
+    const route = resolveRoute('/product', '#/erp/login');
+    expect(route.area).toBe('erp');
+    expect(route.erpScreen).toBe('login');
+  });
+
+  it('treats /admin as the admin area and unknown paths as home', () => {
+    expect(resolveRoute('/admin', '').area).toBe('admin');
+    expect(resolveRoute('/admin/', '').area).toBe('admin');
+    const unknown = resolveRoute('/nope', '');
+    expect(unknown.area).toBe('landing');
+    expect(unknown.sitePage).toBe('home');
   });
 });
 

@@ -1,7 +1,7 @@
 import type { MarketingState } from '@/types/marketing';
 
 export const DISCLOSURE =
-  'Nexora Books is currently a demo build. Data stays in your browser, OTP and payments are simulated, and WhatsApp reminders are click-to-send messages you review before sending. It is not a production filing or payment system.';
+  'CloudBills is currently a demo build. Data stays in your browser, OTP and payments are simulated, and WhatsApp reminders are click-to-send messages you review before sending. It is not a production filing or payment system.';
 
 export function createSeedState(nowIso = new Date().toISOString()): MarketingState {
   return {

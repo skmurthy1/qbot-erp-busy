@@ -27,7 +27,12 @@ import {
   fiscalYearStartYear,
   gstr9Summary,
   hsnSummary,
+  quarterCalendar,
+  quarterFor,
+  qrmpGstr3bDay,
+  type GstFrequency,
   type FilingMonth,
+  type FilingQuarter,
   type FilingStatus,
 } from '@/lib/gstFiling';
 import { formatDate, nowISO, parseISODate, toISODate } from '@/lib/date';
@@ -58,6 +63,7 @@ import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
 import { useOperator } from './OperatorContext';
 import { activeVouchers } from '@/lib/dataset';
+import { buildGstr1Json } from '@/lib/gstr1Json';
 
 type TabId = 'year' | 'gstr1' | 'gstr3b' | 'gstr2b' | 'gstr9' | 'hsndocs' | 'einvoice';
 
@@ -82,6 +88,16 @@ const STATUS_LABEL: Record<FilingStatus, string> = {
   overdue: 'Overdue',
   not_due: '—',
 };
+
+/** A filing stamp key: a month for a monthly filer, the quarter-end month for a QRMP filer. */
+interface FilingTarget {
+  period: string;
+  label: string;
+  gstr1Due: ISODate;
+  gstr3bDue: ISODate;
+  liability: { total: number };
+  rcmLiability: number;
+}
 
 const STATUS_CLASS: Record<FilingStatus, string> = {
   filed: 'text-brand-green',
@@ -166,6 +182,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
    * by both paths, so a corrected figure reaches Excel and CSV on the same commit.
    */
   const [exportFormat, setExportFormat] = useState<'csv' | 'xlsx'>('csv');
+  const [jsonWarnings, setJsonWarnings] = useState<string[]>([]);
 
   const [filingDialog, setFilingDialog] = useState<{
     period: string;
@@ -226,6 +243,14 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
     () => filingCalendar(dataset, fyStart, today),
     [dataset, fyStart, today],
   );
+  const frequency: GstFrequency = dataset.gstFrequency ?? 'monthly';
+  const quarters = useMemo(
+    () => quarterCalendar(dataset, fyStart, today, client.stateCode),
+    [dataset, fyStart, today, client.stateCode],
+  );
+  const activeQuarter = quarterFor(month);
+  const activeMonthLabel =
+    calendar.find((entry) => entry.period === month)?.label ?? month;
 
   const { from, to } = monthRange(month);
   const gstr1 = useMemo(() => gstr1Summary(dataset, from, to), [dataset, from, to]);
@@ -243,13 +268,23 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
   ).length;
   const fyLiability = calendar.reduce((sum, entry) => sum + entry.liability.total, 0);
   const fyTaxable = calendar.reduce((sum, entry) => sum + entry.liability.taxable, 0);
-  const gstr1Filed = calendar.filter((entry) => entry.gstr1 === 'filed').length;
-  const gstr3bFiled = calendar.filter((entry) => entry.gstr3b === 'filed').length;
-  const gstr1Overdue = calendar.filter((entry) => entry.gstr1 === 'overdue').length;
-  const gstr3bOverdue = calendar.filter((entry) => entry.gstr3b === 'overdue').length;
-  const nextDue = calendar
+  const filingRows: (FilingMonth | FilingQuarter)[] =
+    frequency === 'quarterly' ? quarters : calendar;
+  const filingPeriods = filingRows.length;
+  const gstr1Filed = filingRows.filter((entry) => entry.gstr1 === 'filed').length;
+  const gstr3bFiled = filingRows.filter((entry) => entry.gstr3b === 'filed').length;
+  const gstr1Overdue = filingRows.filter((entry) => entry.gstr1 === 'overdue').length;
+  const gstr3bOverdue = filingRows.filter((entry) => entry.gstr3b === 'overdue').length;
+  const nextDue = filingRows
     .filter((entry) => entry.gstr3b !== 'filed')
     .sort((left, right) => left.gstr3bDue.localeCompare(right.gstr3bDue))[0];
+  const qrmpDay = qrmpGstr3bDay(client.stateCode);
+  const [activeYear, activeMonthNumber] = month.split('-').map(Number);
+  const [quarterYear, quarterMonthNumber] = activeQuarter.end.split('-').map(Number);
+  const activeIffDue = toISODate(new Date(activeYear, activeMonthNumber, 13));
+  const activePmt06Due = toISODate(new Date(activeYear, activeMonthNumber, 25));
+  const activeQuarterGstr1Due = toISODate(new Date(quarterYear, quarterMonthNumber, 13));
+  const quarter3bDue = toISODate(new Date(quarterYear, quarterMonthNumber, qrmpDay));
 
   /**
    * Hand one grid to the browser in the format the header bar is set to. `headerRow` is the 1-based
@@ -266,10 +301,10 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
             name: sheet,
             headerRow,
             rows,
-            note: `${client.businessName} · ${client.gstin} · prepared in Nexora Books, ${today}`,
+            note: `${client.businessName} · ${client.gstin} · prepared in CloudBills, ${today}`,
           },
         ],
-        { title: `${client.businessName} · ${sheet}`, subject: `Return period ${month}`, creator: 'Nexora Books' },
+        { title: `${client.businessName} · ${sheet}`, subject: `Return period ${month}`, creator: 'CloudBills' },
       );
       toast(`${sheet} workbook downloaded`, 'success');
       return;
@@ -278,9 +313,66 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
     toast(`${sheet} CSV downloaded`, 'success');
   };
 
+  /**
+   * The filing frequency is a fact about the firm's GST registration, not a view filter, so the
+   * choice is written to the workspace and every screen downstream (calendar, due dates, exports)
+   * reads it back from the same place.
+   */
+  const changeFrequency = (value: GstFrequency) => {
+    if (value === frequency) return;
+    dispatch({
+      type: 'dataset/patch',
+      clientId: client.id,
+      patch: { gstFrequency: value },
+      label: 'GST filing frequency changed',
+      entity: 'GST returns',
+      detail:
+        value === 'quarterly'
+          ? 'GSTR-1 and GSTR-3B filed quarterly (QRMP); B2B invoices furnished monthly through the IFF'
+          : 'GSTR-1 and GSTR-3B filed every month',
+      actor: workingAs?.name,
+    });
+    toast(
+      value === 'quarterly'
+        ? 'Filing type set to quarterly — IFF each month, GSTR-1 and GSTR-3B each quarter'
+        : 'Filing type set to monthly',
+      'success',
+    );
+  };
+
   const downloadFilingCsv = () => {
+    if (frequency === 'quarterly') {
+      const rows: (string | number)[][] = [
+        [`CloudBills · GST filing calendar · quarterly (QRMP)`, client.businessName, client.gstin],
+        [fiscalYearLabel(fyStart)],
+        [],
+        ['Quarter', 'Period', 'Taxable', 'CGST', 'SGST', 'IGST', 'Tax', 'RCM', 'GSTR-1 due', 'GSTR-1 status', 'GSTR-3B due', 'GSTR-3B status', 'IFF / PMT-06 windows'],
+        ...quarters.map((entry) => [
+          entry.label,
+          entry.period,
+          entry.liability.taxable,
+          entry.liability.cgst,
+          entry.liability.sgst,
+          entry.liability.igst,
+          entry.liability.total,
+          entry.rcmLiability,
+          entry.gstr1Due,
+          STATUS_LABEL[entry.gstr1],
+          entry.gstr3bDue,
+          STATUS_LABEL[entry.gstr3b],
+          entry.iffWindows
+            .map((window) => `${window.label}: IFF ${window.due}, PMT-06 ${window.pmt06Due}`)
+            .join(' | '),
+        ]),
+        [],
+        ['Total liability', fyTaxable, fyLiability],
+        ['Zero-rated (exports/SEZ)', calendar.reduce((sum, entry) => sum + entry.zeroRated.taxable, 0)],
+      ];
+      emit(`nexora-gst-calendar-${fyStart}-qrmp`, 'Quarterly calendar', rows, 4);
+      return;
+    }
     const rows: (string | number)[][] = [
-      [`Nexora Books · GST filing calendar`, client.businessName, client.gstin],
+      [`CloudBills · GST filing calendar`, client.businessName, client.gstin],
       [fiscalYearLabel(fyStart)],
       [],
       ['Month', 'Period', 'Taxable', 'CGST', 'SGST', 'IGST', 'Tax', 'RCM', 'GSTR-1 due', 'GSTR-1 status', 'GSTR-3B due', 'GSTR-3B status'],
@@ -305,39 +397,61 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
     emit(`nexora-gst-calendar-${fyStart}`, 'Filing calendar', rows, 4);
   };
 
+  /**
+   * The file the GST portal's offline utility accepts, not a summary of the screen. Its
+   * validator rejects the whole upload on one unknown key, so the builder writes only schema
+   * fields; anything the books cannot answer (missing HSN, unregistered inter-state buyer)
+   * comes back as a warning beside the button instead of a reason to refuse the download.
+   */
   const downloadGstr1Json = () => {
-    const payload = {
+    // A QRMP filer's GSTR-1 covers the whole quarter; a monthly filer's covers the month.
+    const quarterly = frequency === 'quarterly';
+    const result = buildGstr1Json({
       gstin: client.gstin,
-      legalName: client.businessName,
-      returnPeriod: month,
-      returnType: 'GSTR-1',
-      generatedAt: nowISO(),
-      note: 'DEMO export generated by Nexora Books. Not a GST portal upload.',
-      summary: {
-        taxable: gstr1.taxable,
-        cgst: gstr1.cgst,
-        sgst: gstr1.sgst,
-        igst: gstr1.igst,
-        invoices: gstr1.invoiceCount,
-        creditNotes: gstr1.creditNoteCount,
-      },
-      sections: gstr1.sections,
-      zeroRated: gstr1.zeroRated,
-      hsn: hsn.rows,
-      documents: docs,
-      rateWise: gstr1.rates,
-    };
-    downloadText(
-      `nexora-gstr1-${month}.json`,
-      JSON.stringify(payload, null, 2),
-      'application/json',
-    );
-    toast('GSTR-1 JSON downloaded', 'success');
+      stateCode: client.stateCode,
+      month: quarterly ? activeQuarter.end : month,
+      from: quarterly ? activeQuarter.from : from,
+      to: quarterly ? activeQuarter.to : to,
+      vouchers: dataset.vouchers,
+      units: dataset.units,
+    });
+    downloadText(result.fileName, JSON.stringify(result.file, null, 2), 'application/json');
+    setJsonWarnings(result.warnings);
+    const label = quarterly ? 'Quarterly GSTR-1 JSON' : 'GSTR-1 JSON';
+    if (result.warnings.length > 0) {
+      toast(`${label} downloaded with ${result.warnings.length} point(s) to check`, 'error');
+    } else {
+      toast(`${label} downloaded`, 'success');
+    }
+  };
+
+  /**
+   * QRMP filers can't upload the full GSTR-1 for months 1 and 2 of a quarter; the portal's IFF
+   * window accepts only B2B and registered credit notes. Same books, narrower file.
+   */
+  const downloadIffJson = () => {
+    const result = buildGstr1Json({
+      gstin: client.gstin,
+      stateCode: client.stateCode,
+      month,
+      from,
+      to,
+      vouchers: dataset.vouchers,
+      units: dataset.units,
+      iff: true,
+    });
+    downloadText(result.fileName, JSON.stringify(result.file, null, 2), 'application/json');
+    setJsonWarnings(result.warnings);
+    if (result.warnings.length > 0) {
+      toast(`IFF JSON downloaded with ${result.warnings.length} point(s) to check`, 'error');
+    } else {
+      toast('IFF JSON downloaded', 'success');
+    }
   };
 
   const downloadGstr1Csv = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · GSTR-1', client.businessName, client.gstin],
+      ['CloudBills · GSTR-1', client.businessName, client.gstin],
       ['Return period', month],
       [],
       ['Section', 'Invoices', 'Taxable', 'CGST', 'SGST', 'IGST'],
@@ -367,7 +481,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
 
   const downloadGstr3bCsv = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · GSTR-3B', client.businessName, client.gstin],
+      ['CloudBills · GSTR-3B', client.businessName, client.gstin],
       ['Return period', month],
       [],
       ['Particulars', 'Taxable', 'CGST', 'SGST', 'IGST'],
@@ -386,7 +500,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
 
   const downloadGstr2bCsv = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · GSTR-2B reconciliation', client.businessName, client.gstin],
+      ['CloudBills · GSTR-2B reconciliation', client.businessName, client.gstin],
       ['Return period', month],
       gstr2b.imported ? ['Statement file', gstr2b.sourceFile] : ['Statement file', 'seeded demo extract — not a portal download'],
       [],
@@ -451,7 +565,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
 
   const downloadGstr9Csv = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · GSTR-9 annual return (working sheet)', client.businessName, client.gstin],
+      ['CloudBills · GSTR-9 annual return (working sheet)', client.businessName, client.gstin],
       [gstr9.fyLabel, `${formatDate(gstr9.from)} – ${formatDate(gstr9.to)}`],
       [],
       ['Particulars', 'Taxable', 'CGST', 'SGST', 'IGST'],
@@ -473,7 +587,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
 
   const downloadHsnCsv = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · GSTR-1 Table 12 — HSN summary', client.businessName, client.gstin],
+      ['CloudBills · GSTR-1 Table 12 — HSN summary', client.businessName, client.gstin],
       ['Return period', month],
       [],
       ['HSN', 'Description', 'UQC', 'Qty', 'Rate %', 'Taxable', 'CGST', 'SGST', 'IGST'],
@@ -496,7 +610,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
 
   const downloadDocsCsv = () => {
     const rows: (string | number)[][] = [
-      ['Nexora Books · GSTR-1 Table 13 — document series', client.businessName, client.gstin],
+      ['CloudBills · GSTR-1 Table 13 — document series', client.businessName, client.gstin],
       ['Return period', month],
       [],
       ['Document type', 'From', 'To', 'Count', 'Net value'],
@@ -505,7 +619,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
     emit(`nexora-documents-${month}`, 'Document series', rows, 4);
   };
 
-  const openFilingDialog = (entry: FilingMonth, kind: 'gstr1' | 'gstr3b') => {
+  const openFilingDialog = (entry: FilingTarget, kind: 'gstr1' | 'gstr3b') => {
     setAckNumber('');
     setFilingDialog({
       period: entry.period,
@@ -637,6 +751,22 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
             )}
             <div>
               <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                Filing type
+              </span>
+              <div className="mt-1">
+                <SegmentedControl
+                  ariaLabel="GST filing type"
+                  value={frequency}
+                  onChange={(value) => changeFrequency(value as GstFrequency)}
+                  items={[
+                    { id: 'monthly', label: 'Monthly' },
+                    { id: 'quarterly', label: 'Quarterly (QRMP)' },
+                  ]}
+                />
+              </div>
+            </div>
+            <div>
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
                 Export as
               </span>
               <div className="mt-1">
@@ -683,12 +813,12 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
         <div className="space-y-4">
           <div className="grid grid-cols-2 divide-x divide-y divide-border border border-border bg-card lg:grid-cols-4 lg:divide-y-0">
             <KpiCard label="FY tax liability" value={formatINR(fyLiability)} note={`On ${formatINRDecimal(fyTaxable)} taxable`} />
-            <KpiCard label="GSTR-1 filed" value={`${gstr1Filed}/12`} note={gstr1Overdue ? `${gstr1Overdue} overdue` : 'On track'} />
-            <KpiCard label="GSTR-3B filed" value={`${gstr3bFiled}/12`} note={gstr3bOverdue ? `${gstr3bOverdue} overdue` : 'On track'} />
+            <KpiCard label="GSTR-1 filed" value={`${gstr1Filed}/${filingPeriods}`} note={gstr1Overdue ? `${gstr1Overdue} overdue` : 'On track'} />
+            <KpiCard label="GSTR-3B filed" value={`${gstr3bFiled}/${filingPeriods}`} note={gstr3bOverdue ? `${gstr3bOverdue} overdue` : 'On track'} />
             <KpiCard
               label="Next 3B due"
               value={nextDue ? formatDate(nextDue.gstr3bDue) : 'All filed'}
-              note={nextDue ? `${nextDue.label} · ${formatINR(nextDue.liability.total + nextDue.rcmLiability)}` : 'Every month marked filed'}
+              note={nextDue ? `${nextDue.label} · ${formatINR(nextDue.liability.total + nextDue.rcmLiability)}` : 'Every period marked filed'}
             />
           </div>
 
@@ -698,7 +828,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
                 Overdue filings
               </p>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {calendar
+                {filingRows
                   .filter((entry) => entry.gstr1 === 'overdue' || entry.gstr3b === 'overdue')
                   .map(
                     (entry) =>
@@ -723,6 +853,114 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
             </Button>
           </div>
 
+          {frequency === 'quarterly' ? (
+            <Table minWidth={1040}>
+              <THead>
+                <tr>
+                  <Th>Quarter</Th>
+                  <Th align="right">Taxable</Th>
+                  <Th align="right">Tax</Th>
+                  <Th align="right">RCM</Th>
+                  <Th>GSTR-1 · 13th after quarter</Th>
+                  <Th>GSTR-3B · {qrmpDay}{qrmpDay === 22 ? 'nd' : 'th'} after quarter</Th>
+                </tr>
+              </THead>
+              <tbody>
+                {quarters.map((entry) => (
+                  <Tr
+                    key={entry.period}
+                    className={today >= entry.from && today <= entry.to ? 'bg-muted/30' : undefined}
+                  >
+                    <Td>
+                      <p className="text-xs font-medium">{entry.label}</p>
+                      <p className="font-mono text-[9px] text-muted-foreground">
+                        {formatDate(entry.from)} – {formatDate(entry.to)}
+                      </p>
+                      <p className="mt-1 font-mono text-[9px] leading-relaxed text-muted-foreground">
+                        IFF{' '}
+                        {entry.iffWindows
+                          .map((window) => `${window.label.split(' ')[0]} by ${formatDate(window.due)}`)
+                          .join(' · ')}{' '}
+                        · PMT-06{' '}
+                        {entry.iffWindows.map((window) => formatDate(window.pmt06Due)).join(' · ')}
+                      </p>
+                    </Td>
+                    <Td align="right" mono>
+                      {formatINRDecimal(entry.liability.taxable)}
+                    </Td>
+                    <Td align="right" mono>
+                      {formatINRDecimal(entry.liability.total)}
+                    </Td>
+                    <Td align="right" mono>
+                      {entry.rcmLiability ? formatINRDecimal(entry.rcmLiability) : '—'}
+                    </Td>
+                    <Td>
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <StatusChip status={entry.gstr1} />
+                          <p className="font-mono text-[9px] text-muted-foreground">
+                            due {formatDate(entry.gstr1Due)}
+                          </p>
+                        </div>
+                        {entry.gstr1 === 'filed' ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => undoFiling(entry.period, 'gstr1')}
+                          >
+                            Undo
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openFilingDialog(entry, 'gstr1')}
+                            disabled={!mayFile}
+                            title={
+                              mayFile ? undefined : 'Needs the GST filing right (Alt+O → Security control)'
+                            }
+                          >
+                            Mark filed
+                          </Button>
+                        )}
+                      </div>
+                    </Td>
+                    <Td>
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <StatusChip status={entry.gstr3b} />
+                          <p className="font-mono text-[9px] text-muted-foreground">
+                            due {formatDate(entry.gstr3bDue)}
+                          </p>
+                        </div>
+                        {entry.gstr3b === 'filed' ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => undoFiling(entry.period, 'gstr3b')}
+                          >
+                            Undo
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openFilingDialog(entry, 'gstr3b')}
+                            disabled={!mayFile}
+                            title={
+                              mayFile ? undefined : 'Needs the GST filing right (Alt+O → Security control)'
+                            }
+                          >
+                            Mark filed
+                          </Button>
+                        )}
+                      </div>
+                    </Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          ) : (
           <Table minWidth={980}>
             <THead>
               <tr>
@@ -818,11 +1056,11 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
               ))}
             </tbody>
           </Table>
+          )}
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Liability is computed from posted sales, credit notes, purchases and debit notes in
-            each calendar month. Zero-rated export/SEZ supplies carry no tax but are tracked for
-            GSTR-1 Table 6. Filing stamps are stored per workspace; the demo does not connect to
-            the GST portal.
+            {frequency === 'quarterly'
+              ? 'Liability is summed from posted sales, credit notes, purchases and debit notes in each quarter. A QRMP filer furnishes B2B invoices for the first two months through the IFF (window closes on the 13th) and pays PMT-06 by the 25th; GSTR-1 and GSTR-3B are filed once the quarter closes. Filing stamps are stored per workspace; nothing on this screen is submitted to the GST portal.'
+              : 'Liability is computed from posted sales, credit notes, purchases and debit notes in each calendar month. Zero-rated export/SEZ supplies carry no tax but are tracked for GSTR-1 Table 6. Filing stamps are stored per workspace; nothing on this screen is submitted to the GST portal.'}
           </p>
         </div>
       ) : null}
@@ -841,18 +1079,71 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-serif text-lg">Section summary</h2>
+            <h2 className="font-serif text-lg">
+              Section summary{frequency === 'quarterly' ? ` · ${activeMonthLabel}` : ''}
+            </h2>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" size="sm" onClick={downloadGstr1Csv}>
                 <Download className="size-3.5" />
                 CSV
               </Button>
-              <Button variant="secondary" size="sm" onClick={downloadGstr1Json}>
-                <FileJson className="size-3.5" />
-                Filing JSON
-              </Button>
+              {frequency === 'monthly' ? (
+                <Button variant="secondary" size="sm" onClick={downloadGstr1Json}>
+                  <FileJson className="size-3.5" />
+                  GSTR-1 JSON
+                </Button>
+              ) : activeQuarter.index < 2 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={downloadIffJson}
+                  title="QRMP filers furnish month 1 and month 2 B2B invoices through the portal's IFF page — B2B and registered credit notes only."
+                >
+                  <FileJson className="size-3.5" />
+                  IFF JSON · {activeMonthLabel}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={downloadGstr1Json}
+                  title={`Full GSTR-1 for ${formatDate(activeQuarter.from)} – ${formatDate(activeQuarter.to)}`}
+                >
+                  <FileJson className="size-3.5" />
+                  Quarterly GSTR-1 JSON
+                </Button>
+              )}
             </div>
           </div>
+
+          {frequency === 'quarterly' ? (
+            <div className="rounded-sm border border-border bg-muted/40 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+              <p className="font-medium text-foreground">
+                {activeQuarter.index < 2
+                  ? `Month ${activeQuarter.index + 1} of the quarter — furnish the IFF now`
+                  : 'Quarter closing month — file the quarterly GSTR-1'}
+              </p>
+              <p className="mt-1">
+                {activeQuarter.index < 2
+                  ? `${activeMonthLabel} goes to registered buyers through the IFF: B2B invoices and registered credit notes only, uploaded by ${formatDate(activeIffDue)}. Pay PMT-06 for the month by ${formatDate(activePmt06Due)}. The full GSTR-1 — B2C, exports, HSN and the document series — is filed for the whole quarter once it closes on ${formatDate(activeQuarter.to)}.`
+                  : `${activeMonthLabel} closes the quarter. The quarterly GSTR-1 covers ${formatDate(activeQuarter.from)} – ${formatDate(activeQuarter.to)} and is due ${formatDate(activeQuarterGstr1Due)}; GSTR-3B is due ${formatDate(quarter3bDue)}. No IFF window applies to this month.`}
+              </p>
+            </div>
+          ) : null}
+
+          {jsonWarnings.length > 0 ? (
+            <div className="rounded-sm border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <p className="font-medium">
+                The file downloaded. Review these before uploading — anything the portal would
+                refuse says so, and the rest is data this file leaves for another return:
+              </p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-relaxed">
+                {jsonWarnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <Table minWidth={720}>
             <THead>
@@ -960,9 +1251,11 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
               </tbody>
             </Table>
             <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-              Built from posted sales and credit-note vouchers. Filing JSON mirrors the GSTR-1
-              sections plus the Table 12 HSN and Table 13 document annexures for review; it is a
-              demo export and does not connect to the GST portal.
+              {frequency === 'quarterly'
+                ? activeQuarter.index < 2
+                  ? `Built from posted sales and credit-note vouchers. IFF JSON carries this month's B2B invoices and registered credit notes, the only tables the portal's IFF page accepts. The quarterly GSTR-1 JSON — B2C, exports, HSN and the document series for ${formatDate(activeQuarter.from)} – ${formatDate(activeQuarter.to)} — is prepared once the quarter closes. Marking a return filed on this screen records the date in your books; it does not submit anything to the portal.`
+                  : `Built from posted sales and credit-note vouchers. The Quarterly GSTR-1 JSON covers ${formatDate(activeQuarter.from)} – ${formatDate(activeQuarter.to)} — Tables 4 to 8, the Table 12 HSN split and the Table 13 document series — ready to upload through the GST portal's offline tool or a GSP. Marking a return filed on this screen records the date in your books; it does not submit anything to the portal.`
+                : 'Built from posted sales and credit-note vouchers. GSTR-1 JSON is the offline-utility file for the selected month — Tables 4 to 8, the Table 12 HSN split and the Table 13 document series — ready to upload through the GST portal\'s offline tool or a GSP. Marking a return filed on this screen records the date in your books; it does not submit anything to the portal.'}
             </p>
           </section>
         </div>
@@ -1094,6 +1387,13 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
             must be paid in cash and is shown separately from the credit-adjusted payable. LUT
             exports are reported as zero-rated and excluded from the tax payable above.
           </p>
+          {frequency === 'quarterly' ? (
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {activeQuarter.index < 2
+                ? `Quarterly (QRMP) filer: this sheet is the monthly payment basis. Deposit PMT-06 for ${activeMonthLabel} by ${formatDate(activePmt06Due)}; the quarterly GSTR-3B for ${formatDate(activeQuarter.from)} – ${formatDate(activeQuarter.to)} is due ${formatDate(quarter3bDue)}.`
+                : `Quarterly (QRMP) filer: ${activeMonthLabel} closes the quarter, so there is no PMT-06 for it — the quarter's GSTR-3B for ${formatDate(activeQuarter.from)} – ${formatDate(activeQuarter.to)} covers the third month's tax and is due ${formatDate(quarter3bDue)}.`}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -1260,7 +1560,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
             {gstr2b.imported
               ? 'Rows are matched on the supplier GSTIN plus a taxable value within ₹5, or on the same invoice number within three days. Bills of entry, e-commerce collections and reverse-charge supplies carry no supplier bill, so they match on the document number alone and are reported as self-assessed rather than missing. Cess is part of a row’s tax.'
               : 'These rows are the seeded demo extract, matched locally by supplier GSTIN and taxable value within ₹5. Import the statement the portal downloaded to reconcile against your real credit.'}
-            Nexora never signs in to GSTN (X-06); download the file yourself and bring it here.
+            CloudBills never signs in to GSTN (X-06); download the file yourself and bring it here.
           </p>
 
           <Dialog
@@ -1523,7 +1823,7 @@ export function GstReturnsView({ client, today }: { client: TenantClient; today:
               <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
                 {gstr9.hsnLines} HSN lines under Table 12 and {gstr9.documents} outward documents
                 under Table 13 for the year. Review them in the “HSN & documents” tab month by
-                month or in the GSTR-1 filing JSON.
+                month or in the GSTR-1 JSON.
               </p>
             </div>
           </div>

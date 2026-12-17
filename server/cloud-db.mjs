@@ -1,4 +1,4 @@
-// SQLite adapter for the Nexora Books cloud application.
+// SQLite adapter for the CloudBills cloud application.
 //
 // The application code under `server/cloud/` was written against a PostgREST-style
 // builder (`db.from(t).select(cols).eq(k, v).limit(1)`, `insertIfAbsent`, `update`,

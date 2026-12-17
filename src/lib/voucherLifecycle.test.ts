@@ -242,6 +242,17 @@ describe('the save gate (§18.6 — only these may stop a save)', () => {
     expect(unbalanced?.detail).toContain('paisa');
   });
 
+  it('accepts a total that moved by the round-off it declares', () => {
+    const findings = evaluateGates({
+      dataset: base,
+      draft: draft({ tax: 180.04, total: 1180, roundOff: -0.04 }),
+      today: TODAY,
+      features: base.features,
+      config: base.config,
+    });
+    expect(findings.find((row) => row.id === 'unbalanced')).toBeUndefined();
+  });
+
   it('blocks when the header tax disagrees with the line tax', () => {
     const findings = evaluateGates({
       dataset: base,

@@ -111,7 +111,7 @@ test('create and alter a full item master, then let a voucher line pick it up', 
 
   await page.locator('input[id$="-qty"]').first().fill('2');
   await page.locator('#voucher-party').fill('Mehta Garments');
-  await page.getByRole('button', { name: 'Accept voucher' }).click();
+  await page.getByRole('button', { name: 'Post to ledgers' }).click();
 
   const posted = page.getByRole('dialog').filter({ hasText: /posted|saved/i });
   await expect(posted).toBeVisible();
@@ -200,7 +200,7 @@ test('print settings apply the saved heading and layout to the voucher preview',
   );
   await page.locator('input[id$="-qty"]').first().fill('1');
   await page.locator('#voucher-party').fill('Mehta Garments');
-  await page.getByRole('button', { name: 'Accept voucher' }).click();
+  await page.getByRole('button', { name: 'Post to ledgers' }).click();
 
   const posted = page.getByRole('dialog').filter({ hasText: /posted|saved/i });
   await posted.getByRole('button', { name: 'Print', exact: true }).click();

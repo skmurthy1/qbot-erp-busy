@@ -96,8 +96,8 @@ export function CloudLogin() {
     <PaperBackground>
       <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
         <header className="flex items-center justify-between py-5">
-          <a href="#/" aria-label="Nexora Books home" className="rounded-sm">
-            <BrandLockup size={26} wordmarkClassName="text-lg" />
+          <a href="#/" aria-label="CloudBills home" className="rounded-sm">
+            <BrandLockup size={38} wordmarkClassName="text-2xl" />
           </a>
           <a
             href="#/"

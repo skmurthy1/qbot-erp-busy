@@ -25,7 +25,7 @@ export function VoucherCard({ className }: { className?: string }) {
           Sales voucher
         </span>
         <span className="font-mono text-[10px] tracking-wide">
-          NX/2026-27/0042 · 16 Nov 2026
+          CB/2026-27/0042 · 16 Nov 2026
         </span>
       </div>
 

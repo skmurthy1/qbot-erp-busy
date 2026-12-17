@@ -563,13 +563,13 @@ export function ConfigureInvoiceView({ client }: { client: TenantClient; today: 
                   className="w-full rounded-sm border border-border bg-card px-3 py-2 text-sm text-foreground focus-visible:border-primary focus-visible:outline-none"
                 />
               </Field>
-              <Field label="Bank details" htmlFor="cfg-bank" className="sm:col-span-2" hint="Blank uses the first bank ledger that carries an account number.">
+              <Field label="Bank details" htmlFor="cfg-bank" className="sm:col-span-2" hint="Blank uses the first bank ledger that carries an account number. Include a UPI id (name@bank) to print a scan-to-pay QR on sales bills.">
                 <textarea
                   id="cfg-bank"
                   value={draft.bankDetails}
                   onChange={(event) => patch({ bankDetails: event.target.value })}
                   rows={2}
-                  placeholder="HDFC Bank · A/c 50210… · IFSC HDFC0001234"
+                  placeholder="HDFC Bank · A/c 50210… · IFSC HDFC0001234 · UPI name@bank"
                   className="w-full rounded-sm border border-border bg-card px-3 py-2 text-sm text-foreground focus-visible:border-primary focus-visible:outline-none"
                 />
               </Field>

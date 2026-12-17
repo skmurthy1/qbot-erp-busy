@@ -41,7 +41,9 @@ import {
 import { formatINR, formatINRDecimal } from '@/lib/money';
 import { uid } from '@/lib/id';
 import { documentMessage, mailtoLink } from '@/lib/delivery';
-import { partyPhone, waShareLink } from '@/lib/whatsapp';
+import { deliverInvoiceOnWhatsApp } from '@/lib/invoicePdf';
+import { isStaleBuildError } from '@/lib/staleBuild';
+import { partyPhone } from '@/lib/whatsapp';
 import { printVoucherFor } from '@/lib/print';
 import { voucherToLedgerEntries } from '@/lib/gst';
 import {
@@ -89,6 +91,7 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
   const [reason, setReason] = useState('');
   const [rejecting, setRejecting] = useState<Voucher | null>(null);
   const [comment, setComment] = useState('');
+  const [sharingPdf, setSharingPdf] = useState(false);
   const typeRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
@@ -177,6 +180,34 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
         party: selected.partyName,
       })
     : '';
+
+  const sendWhatsApp = () => {
+    if (!selected || sharingPdf) return;
+    const voucher = selected;
+    setSharingPdf(true);
+    deliverInvoiceOnWhatsApp(dataset, client, voucher, shareText, sharePhone)
+      .then((outcome) => {
+        if (outcome === 'shared') {
+          toast('Invoice PDF handed to WhatsApp', 'success');
+        } else if (outcome === 'downloaded') {
+          toast(
+            'PDF downloaded and WhatsApp opened — attach the downloaded PDF to the message.',
+            'default',
+          );
+        } else if (outcome === 'blocked') {
+          toast('PDF downloaded — allow pop-ups to open WhatsApp, or attach it yourself.', 'default');
+        }
+      })
+      .catch((error) =>
+        toast(
+          isStaleBuildError(error)
+            ? 'CloudBills just updated — reload to prepare the PDF.'
+            : 'Could not prepare the invoice PDF',
+          'error',
+        ),
+      )
+      .finally(() => setSharingPdf(false));
+  };
 
   const canApprove = can('voucher.approve');
 
@@ -751,15 +782,10 @@ export function DayBook({ client, today }: { client: TenantClient; today: ISODat
                 <Mail className="size-3.5" />
                 Email
               </a>
-              <a
-                href={waShareLink(sharePhone, shareText)}
-                target="_blank"
-                rel="noreferrer"
-                className={buttonClasses({ variant: 'secondary', size: 'sm' })}
-              >
+              <Button variant="secondary" size="sm" onClick={sendWhatsApp} disabled={sharingPdf}>
                 <MessageCircle className="size-3.5" />
-                WhatsApp
-              </a>
+                {sharingPdf ? 'Preparing PDF…' : 'WhatsApp · PDF'}
+              </Button>
               <Button variant="secondary" size="sm" onClick={() => setSelectedId(null)}>
                 Close
               </Button>

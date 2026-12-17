@@ -171,7 +171,7 @@ export function AdminAuthModal({
           </button>
         ) : (
           <a
-            href="#/"
+            href="/"
             className="text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             Public site
@@ -192,11 +192,11 @@ export function AdminAuthModal({
       <PaperBackground>
         <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
           <div className="flex items-center justify-between py-5">
-            <a href="#/" aria-label="Nexora Books home" className="rounded-sm">
-              <BrandLockup size={26} wordmarkClassName="text-lg" />
+            <a href="/" aria-label="CloudBills home" className="rounded-sm">
+              <BrandLockup size={38} wordmarkClassName="text-2xl" />
             </a>
             <a
-              href="#/"
+              href="/"
               className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground"
             >
               Public site
@@ -225,7 +225,7 @@ export function AdminAuthModal({
       open={open}
       onClose={onClose}
       title="Super admin access"
-      description="Restricted console for Nexora staff."
+      description="Restricted console for CloudBills staff."
       size="sm"
     >
       {form}

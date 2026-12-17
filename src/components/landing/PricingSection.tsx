@@ -3,30 +3,40 @@ import { ArrowRight, Check } from 'lucide-react';
 import { buttonClasses } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cn } from '@/lib/cn';
+import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS } from '@/lib/constants';
 import { formatINR } from '@/lib/money';
-import { useAppState } from '@/state/AppStateProvider';
 import type { BillingCycle } from '@/types/admin';
 
-export function PricingSection() {
-  const { plans, trialDays } = useAppState();
+export function PricingSection({ showHeading = true }: { showHeading?: boolean }) {
+  // The public catalogue is always the two plans the product sells, whatever an
+  // older workspace document or browser cache holds.
+  const plans = DEFAULT_PLANS;
+  const trialDays = DEFAULT_TRIAL_DAYS;
   const [cycle, setCycle] = useState<BillingCycle>('monthly');
 
   return (
     <section id="pricing" className="border-t border-border bg-muted/25">
       <div className="mx-auto max-w-[1180px] px-5 py-16 lg:py-20">
-        <div className="flex flex-wrap items-end justify-between gap-6">
-          <div className="max-w-2xl">
-            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
-              Pricing
-            </p>
-            <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.015em] sm:text-4xl">
-              Plans that fit the firm.
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              Switch billing cycles without a sales call. Every plan starts with a{' '}
-              {trialDays}-day trial.
-            </p>
-          </div>
+        <div
+          className={cn(
+            'flex flex-wrap items-end justify-between gap-6',
+            !showHeading && 'justify-end',
+          )}
+        >
+          {showHeading ? (
+            <div className="max-w-2xl">
+              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
+                Pricing
+              </p>
+              <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.015em] sm:text-4xl">
+                Plans that fit the firm.
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Switch billing cycles without a sales call. Every plan starts with a{' '}
+                {trialDays}-day trial.
+              </p>
+            </div>
+          ) : null}
           <SegmentedControl
             items={[
               { id: 'monthly', label: 'Monthly' },
@@ -38,7 +48,7 @@ export function PricingSection() {
           />
         </div>
 
-        <div className="mt-10 grid gap-4 md:grid-cols-2">
+        <div className={cn('grid gap-4 md:grid-cols-2', showHeading && 'mt-10')}>
           {plans.map((plan) => {
             const price = cycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
             const savings = Math.round(
@@ -96,7 +106,7 @@ export function PricingSection() {
                 </ul>
 
                 <a
-                  href="#/erp/signup"
+                  href="/#/erp/signup"
                   className={buttonClasses({
                     variant: plan.highlighted ? 'primary' : 'secondary',
                     size: 'sm',

@@ -36,6 +36,24 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+/** A line's extra description, unless it only repeats the item name in another case. */
+function lineDescription(line: VoucherLine): string {
+  const description = (line.description ?? '').trim();
+  if (!description) return '';
+  return description.toLowerCase() === (line.ledgerName ?? '').trim().toLowerCase()
+    ? ''
+    : description;
+}
+
+/** The description with each sub-line a bill printed broken onto its own line. */
+function descriptionHtml(line: VoucherLine): string {
+  return lineDescription(line)
+    .split(/\n+/)
+    .map((part) => escapeHtml(part.trim()))
+    .filter(Boolean)
+    .join('<br/>');
+}
+
 /**
  * A firm's own words, resolved and then made safe for the sheet. Newlines become line
  * breaks, so a paragraph typed into the designer reads as a paragraph on the paper.
@@ -103,10 +121,15 @@ export function voucherHtml(
 
   const partyBlock = toggles.partyDetails
     ? `<div class="party">
-        <p class="label">Billed to</p>
+        <p class="label">${voucher.type === 'purchase' ? 'Supplier' : 'Billed to'}</p>
         <strong>${escapeHtml(party)}</strong>
         <p class="muted">${escapeHtml(voucher.partyGstin || 'Unregistered')}</p>
         <p class="muted">Place of supply ${escapeHtml((voucher.partyGstin?.slice(0, 2) || client.stateCode).padStart(2, '0'))}</p>
+        ${
+          !toggles.billingShipping && extras?.billingAddress
+            ? `<p class="muted">${escapeHtml(extras.billingAddress)}</p>`
+            : ''
+        }
         ${
           toggles.billingShipping && extras?.billingAddress
             ? `<p class="muted"><span class="label">Billing</span> ${escapeHtml(extras.billingAddress)}</p>`
@@ -257,6 +280,8 @@ export function voucherHtml(
             bill.extensions?.length ? ` · extended ${bill.extensions.length}×` : ''
           }`,
     );
+  } else if (voucher.ewayBillNo) {
+    compliance.push(`e-Way Bill: ${escapeHtml(voucher.ewayBillNo)} · from the supplier's bill`);
   }
   const complianceBlock =
     flags.compliance && compliance.length
@@ -286,7 +311,7 @@ export function voucherHtml(
       .map((line) => {
         const tax = (line.taxable * line.gstRate) / 100;
         return `<tr>
-          <td>${escapeHtml(line.ledgerName)}${line.description ? `<br/><span class="muted">${escapeHtml(line.description)}</span>` : ''}</td>
+          <td>${escapeHtml(line.ledgerName)}${lineDescription(line) ? `<br/><span class="muted">${descriptionHtml(line)}</span>` : ''}</td>
           <td class="num">${line.quantity ?? ''}${line.unit ? ` ${escapeHtml(line.unit)}` : ''}</td>
           <td class="num">${formatINRDecimal(line.rate ?? 0)}</td>
           ${toggles.gstSeparatelyRetail && taxEnabled ? `<td class="num">${line.gstRate}%</td>` : ''}
@@ -366,7 +391,7 @@ ${eject}
       head: 'Item / ledger',
       num: false,
       cell: (line) =>
-        `<td>${escapeHtml(line.ledgerName)}${line.description ? `<br/><span class="muted">${escapeHtml(line.description)}</span>` : ''}</td>`,
+        `<td>${escapeHtml(line.ledgerName)}${lineDescription(line) ? `<br/><span class="muted">${descriptionHtml(line)}</span>` : ''}</td>`,
     },
     ...(flags.hsn ? [{ head: 'HSN / SAC', num: false, cell: (line: VoucherLine) => `<td class="mono">${line.hsn ? escapeHtml(line.hsn) : '—'}</td>` }] : []),
     ...(flags.quantity ? [{ head: 'Qty', num: true, cell: (line: VoucherLine) => `<td class="num">${line.quantity ?? ''}${line.unit ? ` ${escapeHtml(line.unit)}` : ''}</td>` }] : []),
@@ -411,7 +436,7 @@ ${eject}
   const css =
     settings.layout === 'classic'
       ? `
-  body { font-family: Georgia, "Times New Roman", serif; color: #1a1a1a; }
+  body { font-family: Georgia, "Times New Roman", serif; color: #11192c; }
   .head { border-bottom: 1px solid #333; }
   h1 { font-family: Georgia, serif; font-size: 19px; }
   .meta h2 { letter-spacing: .18em; font-weight: 400; font-size: 12px; }
@@ -420,12 +445,12 @@ ${eject}
   .totals .grand td { border-top: 1px solid #333; }
   .boxed table.lines th, .boxed table.lines td { border: 1px solid #ddd; }`
       : `
-  body { font-family: "Segoe UI", Arial, sans-serif; color: #2b2621; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #11192c; }
   .head { border-bottom: 2px solid ${accent}; }
   h1 { font-size: 20px; color: ${accent}; }
   .totals .grand td { border-top: 2px solid ${accent}; }
-  .boxed table.lines th, .boxed table.lines td { border: 1px solid #ded7cd; }
-  table.lines th { background: #faf7f2; }`;
+  .boxed table.lines th, .boxed table.lines td { border: 1px solid #d8e4ef; }
+  table.lines th { background: #f2f7fb; }`;
 
   return `<!doctype html>
 <html><head><meta charset="utf-8" />
@@ -444,21 +469,21 @@ ${eject}
   .head .logo { object-fit: contain; }
   h1 { margin: 0; font-weight: 600; }
   h2 { font-size: 14px; margin: 0 0 2px; }
-  .muted { color: #77706a; margin: 2px 0; }
+  .muted { color: #5b6b80; margin: 2px 0; }
   .meta { text-align: right; }
   .head.right .meta { text-align: left; }
   .doc-title { font-size: 15px; letter-spacing: .16em; font-weight: 700; text-transform: uppercase; margin: 8px 0 0; }
   .strap { margin: 4px 0 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: ${accent}; }
   .strap-line { margin: 8px 0 0; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: ${accent}; }
   .banner { margin: 8px 0 0; font-size: 9px; letter-spacing: .16em; font-weight: 600; text-transform: uppercase; color: ${accent}; }
-  .cancelled { display: inline-block; margin: 8px 0 0; padding: 2px 10px; border: 2px solid #a62b2b; color: #a62b2b; font-weight: 700; letter-spacing: .2em; transform: rotate(-4deg); }
+  .cancelled { display: inline-block; margin: 8px 0 0; padding: 2px 10px; border: 2px solid #b4453c; color: #b4453c; font-weight: 700; letter-spacing: .2em; transform: rotate(-4deg); }
   .party { margin: 14px 0 0; }
-  .label { font-family: "Consolas", monospace; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: #77706a; }
+  .label { font-family: "Consolas", monospace; font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: #5b6b80; }
   .party .label { margin-right: 4px; }
   table { width: 100%; border-collapse: collapse; }
   table.lines { margin-top: 10px; }
   table.lines th, table.lines td { text-align: left; padding: 6px 8px; }
-  table.lines th { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #77706a; border-bottom: 1px solid #ded7cd; }
+  table.lines th { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #5b6b80; border-bottom: 1px solid #d8e4ef; }
   .plain table.lines th, .plain table.lines td { border-left: 0; border-right: 0; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .mono { font-family: "Consolas", "Courier New", monospace; }
@@ -466,16 +491,16 @@ ${eject}
   .totals td { border: 0; padding: 3px 8px; }
   .totals .grand td { font-weight: 600; font-size: 13px; }
   .words { margin: 8px 0 0; font-size: 11px; }
-  .note { margin-top: 16px; border: 1px solid #ded7cd; padding: 10px; background: #faf7f2; }
-  .decl, .terms, .daily, .foot { margin-top: 12px; font-size: 10px; color: #4b453f; }
+  .note { margin-top: 16px; border: 1px solid #d8e4ef; padding: 10px; background: #f2f7fb; }
+  .decl, .terms, .daily, .foot { margin-top: 12px; font-size: 10px; color: #33445c; }
   .itc { font-size: 10px; }
   .sign { display: flex; justify-content: space-between; margin-top: 40px; }
   .sign div { width: 42%; border-top: 1px solid ${accent}; padding-top: 6px; text-align: center; font-size: 11px; }
-  .runhead { font-size: 10px; color: #77706a; border-bottom: 1px solid #ded7cd; padding-bottom: 6px; margin-bottom: 4px; }
-  .pagefoot { margin-top: 14px; font-size: 9px; color: #77706a; text-align: right; }
+  .runhead { font-size: 10px; color: #5b6b80; border-bottom: 1px solid #d8e4ef; padding-bottom: 6px; margin-bottom: 4px; }
+  .pagefoot { margin-top: 14px; font-size: 9px; color: #5b6b80; text-align: right; }
   .eject { page-break-after: always; }
   .hsn { margin-top: 14px; width: auto; min-width: 260px; }
-  .hsn th, .hsn td { padding: 3px 8px; border: 1px solid #ded7cd; font-size: 10px; }
+  .hsn th, .hsn td { padding: 3px 8px; border: 1px solid #d8e4ef; font-size: 10px; }
   .fullpage { height: 100%; }
   ${css}
 </style></head>
@@ -578,8 +603,8 @@ export function payslipHtml(
 ): string {
   return `<!doctype html><html><head><meta charset="utf-8"/><title>Payslip ${escapeHtml(employee.name)} · ${escapeHtml(monthLabel)}</title>
 <style>
-  body { font-family: Georgia, 'Times New Roman', serif; color: #1a1a1a; margin: 32px; }
-  .brand { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #1a1a1a; padding-bottom: 8px; }
+  body { font-family: Georgia, 'Times New Roman', serif; color: #11192c; margin: 32px; }
+  .brand { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #11192c; padding-bottom: 8px; }
   .brand h1 { font-size: 20px; margin: 0; letter-spacing: 0.04em; }
   .brand .tag { font-family: monospace; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: #666; }
   .meta { margin-top: 16px; font-size: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 24px; }
@@ -594,7 +619,7 @@ export function payslipHtml(
 </style></head><body>
   <div class="brand">
     <h1>Payslip · ${escapeHtml(monthLabel)}</h1>
-    <span class="tag">Nexora Books</span>
+    <span class="tag">CloudBills</span>
   </div>
   <div class="meta">
     <div><span>Employer:</span> ${escapeHtml(client.businessName)}</div>
@@ -629,7 +654,7 @@ export function payslipHtml(
       <tr class="total"><td>Net pay</td><td class="num">${formatINRDecimal(line.net)}</td></tr>
     </tbody>
   </table>
-  <p class="note">This is a system-generated payslip from Nexora Books and does not require a physical signature.</p>
+  <p class="note">This is a system-generated payslip from CloudBills and does not require a physical signature.</p>
   <div class="sign">
     <div>Employee acknowledgement</div>
     <div>For ${escapeHtml(client.businessName)}</div>

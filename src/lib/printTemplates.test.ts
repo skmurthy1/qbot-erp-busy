@@ -22,7 +22,9 @@ import {
   templateErrors,
   templateProblem,
   unknownTokens,
+  voucherPrintExtras,
 } from './printTemplates';
+import { defaultInvoicePrintSettings } from './printSettings';
 
 const client = createSeedState('2026-11-17').clients[0];
 
@@ -353,5 +355,37 @@ describe('reducer', () => {
       reducer(next, { type: 'print/delete', clientId, templateId: copy.id, actor: 'Owner' }).erpData[clientId]
         .printTemplates.length,
     ).toBe(datasetOf(state).printTemplates.length);
+  });
+});
+
+describe('the party address read from the bill', () => {
+  it('prints the address read from the uploaded bill when the party ledger has none', () => {
+    const state = createSeedState('2026-12-13');
+    const firm = state.clients[0];
+    const dataset = state.erpData[firm.id];
+    const bill: Voucher = {
+      ...voucher,
+      partyName: 'Enlivening Technologies Private Limited',
+      partyGstin: '29AADCE7184P1ZT',
+      partyAddress:
+        '14/3A, 1A4, 4th Floor, Balarajs Arcade\nWhitefield Road, Opp: Brigade\nCosmopolis, Whitefield, Bengaluru',
+    };
+    const extras = voucherPrintExtras(dataset, firm, bill);
+    expect(extras.billingAddress).toContain('Balarajs Arcade');
+    const html = voucherHtml(firm, bill, null, extras, {
+      ...defaultInvoicePrintSettings(),
+      layout: 'letter',
+    });
+    expect(html).toContain('Balarajs Arcade');
+    expect(html).toContain('Cosmopolis, Whitefield, Bengaluru');
+  });
+});
+
+describe('the party address on the GST sheet', () => {
+  it('prints the address under the party name without switching on the billing/shipping split', () => {
+    const html = voucherHtml(client, voucher, null, {
+      billingAddress: '14/3A, 1A4, 4th Floor, Balarajs Arcade\nWhitefield Road, Opp: Brigade',
+    });
+    expect(html).toContain('Balarajs Arcade');
   });
 });

@@ -35,7 +35,7 @@ export interface XlsxSheet {
   widths?: number[];
   /** Turn on Excel's autofilter across the header row. Defaults to true when `headerRow` is set. */
   filter?: boolean;
-  /** Bold line 1 — "Nexora Books · Sales register". `headerRow` shifts down by one to match. */
+  /** Bold line 1 — "CloudBills · Sales register". `headerRow` shifts down by one to match. */
   title?: string;
   /** Italic grey line after the table. This is where the provenance note belongs. */
   note?: string;
@@ -391,7 +391,7 @@ function workbookXml(sheets: { name: string; sheetId: number }[]): string {
   return [
     XML_DECL,
     '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">',
-    '<fileVersion appName="Nexora Books"/>',
+    '<fileVersion appName="CloudBills"/>',
     '<bookViews><workbookView activeTab="0" windowWidth="20000" windowHeight="12000"/></bookViews>',
     '<sheets>',
     ...sheets.map((sheet) => `<sheet name="${escapeXml(sheet.name)}" sheetId="${sheet.sheetId}" r:id="rId${sheet.sheetId}"/>`),
@@ -461,11 +461,11 @@ function iso(d: Date): string {
 }
 
 function coreXml(meta: XlsxMeta, when: Date): string {
-  const creator = escapeXml(meta.creator ?? 'Nexora Books');
+  const creator = escapeXml(meta.creator ?? 'CloudBills');
   return [
     XML_DECL,
     '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">',
-    `<dc:title>${escapeXml(meta.title ?? 'Nexora Books report')}</dc:title>`,
+    `<dc:title>${escapeXml(meta.title ?? 'CloudBills report')}</dc:title>`,
     `<dc:subject>${escapeXml(meta.subject ?? '')}</dc:subject>`,
     `<dc:creator>${creator}</dc:creator>`,
     `<cp:lastModifiedBy>${creator}</cp:lastModifiedBy>`,
@@ -479,9 +479,9 @@ function appXml(sheets: { name: string }[]): string {
   return [
     XML_DECL,
     '<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes">',
-    '<Application>Nexora Books</Application>',
+    '<Application>CloudBills</Application>',
     '<DocSecurity>0</DocSecurity>',
-    `<Company>${escapeXml(sheets.length === 1 ? sheets[0].name : 'Nexora Books')}</Company>`,
+    `<Company>${escapeXml(sheets.length === 1 ? sheets[0].name : 'CloudBills')}</Company>`,
     '</Properties>',
   ].join('');
 }

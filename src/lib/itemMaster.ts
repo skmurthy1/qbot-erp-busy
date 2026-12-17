@@ -38,6 +38,8 @@ export interface ItemDraft {
   reorderLevel: string;
   godown: string;
   taxCategory: string;
+  /** HSN = goods, SAC = services; decides what the code box under it collects. */
+  gstCategory: 'HSN' | 'SAC';
   hsn: string;
   gstRate: string;
   salesPriceList: string;
@@ -104,6 +106,7 @@ export const EMPTY_ITEM_DRAFT: ItemDraft = {
   reorderLevel: '',
   godown: 'Main godown',
   taxCategory: '',
+  gstCategory: 'HSN',
   hsn: '',
   gstRate: '18',
   salesPriceList: '',
@@ -177,6 +180,14 @@ export const HSN_SUGGESTIONS: { code: string; label: string }[] = [
   { code: '9992', label: 'Education services' },
 ];
 
+/**
+ * The GST category of an item's code. Items saved before the category existed are read from
+ * the code itself: SAC numbers are the 99xxxx service codes, everything else is goods.
+ */
+export function gstCategoryOf(item: Pick<StockItem, 'gstCategory' | 'hsn'>): 'HSN' | 'SAC' {
+  return item.gstCategory ?? (item.hsn.startsWith('99') ? 'SAC' : 'HSN');
+}
+
 export function hsnError(value: string): string | null {
   const code = value.trim();
   if (!code) return null;
@@ -238,6 +249,7 @@ export function itemFromDraft(draft: ItemDraft): StockItem {
     printName: draft.printName.trim() || undefined,
     itemGroup: draft.itemGroup.trim() || undefined,
     taxCategory: draft.taxCategory.trim() || undefined,
+    gstCategory: draft.gstCategory,
     salesPriceList: draft.salesPriceList.trim() || undefined,
     salesPrice: draft.salesPrice.trim() ? money(numberFrom(draft.salesPrice)) : undefined,
     purchasePrice: draft.purchasePrice.trim()
@@ -320,6 +332,7 @@ export function draftFromItem(item: StockItem): ItemDraft {
     reorderLevel: number(item.reorderLevel),
     godown: item.godown,
     taxCategory: item.taxCategory ?? '',
+    gstCategory: gstCategoryOf(item),
     hsn: item.hsn,
     gstRate: String(item.gstRate),
     salesPriceList: item.salesPriceList ?? '',

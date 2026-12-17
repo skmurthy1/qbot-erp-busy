@@ -111,7 +111,7 @@ export function AutomationSettingsTab({ today }: { today: ISODate }) {
     upiId.trim() || 'nexora@upi',
     payeeName.trim() || 'Nexora Softwares',
     999,
-    `Nexora Books ${samplePlan.name}`,
+    `CloudBills ${samplePlan.name}`,
   );
 
   const insertToken = (token: string) => {
