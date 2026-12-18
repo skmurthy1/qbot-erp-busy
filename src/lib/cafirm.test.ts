@@ -24,6 +24,7 @@ import {
   makeClientUser,
   MAX_FIRM_CLIENTS,
   normalizeLoginId,
+  restoreForAccount,
   suggestClientLoginId,
 } from '@/lib/cafirm';
 
@@ -250,6 +251,36 @@ describe('consoleFirmForEmail', () => {
       ),
     ).toBeNull();
     expect(consoleFirmForEmail([firm({ email: 'a@ca.in', active: false })], 'a@ca.in')).toBeNull();
+  });
+});
+
+describe('restoreForAccount', () => {
+  const doc = (erpSession: { clientId: string; impersonatedByAdmin: boolean } | null) => ({
+    caFirms: [firm({ email: 'vidya@ca.in' })],
+    erpSession,
+  });
+
+  it('takes the own-books session away from an account whose address opens the console', () => {
+    const own = doc({ clientId: 'cl-sunrise', impersonatedByAdmin: false });
+    const result = restoreForAccount(own, 'vidya@ca.in');
+    expect(result.firm?.id).toBe('cf-test');
+    expect(result.doc.erpSession).toBeNull();
+    // The stored document is not mutated; the caller decides what to write back.
+    expect(own.erpSession?.clientId).toBe('cl-sunrise');
+  });
+
+  it('keeps a books session that the console itself opened', () => {
+    const acting = doc({ clientId: 'cl-sunrise', impersonatedByAdmin: true });
+    const result = restoreForAccount(acting, 'vidya@ca.in');
+    expect(result.firm?.id).toBe('cf-test');
+    expect(result.doc.erpSession).toEqual(acting.erpSession);
+  });
+
+  it('hands every other account its workspace back unchanged', () => {
+    const client = doc({ clientId: 'cl-sunrise', impersonatedByAdmin: false });
+    const result = restoreForAccount(client, 'someone@business.in');
+    expect(result.firm).toBeNull();
+    expect(result.doc).toBe(client);
   });
 });
 

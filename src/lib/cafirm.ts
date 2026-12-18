@@ -82,6 +82,21 @@ export function consoleFirmForEmail(firms: CaFirm[], email: string): CaFirm | nu
 }
 
 /**
+ * The workspace an account is handed back when it is restored. The address on a firm record is the
+ * practice's identity, so a books session sitting in that document — the seeded demo's, or one saved
+ * before the address was written — must not reopen a client day book in place of the console. A visit
+ * the console itself started is marked as impersonation and survives, because that is the CA choosing
+ * to work inside a client.
+ */
+export function restoreForAccount<
+  T extends { caFirms: CaFirm[]; erpSession: { impersonatedByAdmin?: boolean } | null },
+>(doc: T, email: string): { firm: CaFirm | null; doc: T } {
+  const firm = consoleFirmForEmail(doc.caFirms, email);
+  if (!firm || !doc.erpSession || doc.erpSession.impersonatedByAdmin) return { firm, doc };
+  return { firm, doc: { ...doc, erpSession: null } };
+}
+
+/**
  * The address on a firm record is how a practice signs in, and two firms sharing one address open
  * nothing — `consoleFirmForEmail` refuses to guess. The console therefore has to refuse the second
  * record while it is being written rather than leave the practice locked out.

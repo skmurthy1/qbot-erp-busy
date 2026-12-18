@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
-import { consoleFirmForEmail } from '@/lib/cafirm';
+import { restoreForAccount } from '@/lib/cafirm';
 import { cloudMessage, pickSignInClient } from '@/lib/cloud';
 import { navigate } from '@/lib/route';
 import { cloudLogin, cloudWorkspace } from '@/services/cloud';
@@ -63,9 +63,12 @@ export function CloudLogin() {
       return;
     }
 
-    const data = remote.data;
+    // One form, two destinations. The address on a firm record is the practice's identity, so a CA
+    // never carries a second password; everyone else gets the books. A console account also keeps no
+    // day-book session, so a later reload of this door cannot bounce it into a client.
+    const { firm, doc } = restoreForAccount(remote.data, account);
     const adopt = () => {
-      dispatch({ type: 'state/replace', state: data });
+      dispatch({ type: 'state/replace', state: doc });
       window.dispatchEvent(
         new CustomEvent('nexora:cloud-session', {
           detail: { account, version: remote.version, savedAt: new Date().toISOString() },
@@ -74,9 +77,6 @@ export function CloudLogin() {
       setBusy(false);
     };
 
-    // One form, two destinations. The address on a firm record is the practice's identity, so a CA
-    // never carries a second password; everyone else gets the books.
-    const firm = consoleFirmForEmail(data.caFirms, account);
     if (firm) {
       adopt();
       dispatch({ type: 'cafirm/login', caFirmId: firm.id, now: Date.now() });
@@ -87,7 +87,7 @@ export function CloudLogin() {
 
     // The company last opened in this account wins, so a reload — or a fresh sign-in
     // after switching companies — opens the same books.
-    const client = pickSignInClient(data.clients, account, data.erpSession?.clientId);
+    const client = pickSignInClient(doc.clients, account, doc.erpSession?.clientId);
     if (!client) {
       setBusy(false);
       setError('This account has no company yet. Start a free trial to create one.');

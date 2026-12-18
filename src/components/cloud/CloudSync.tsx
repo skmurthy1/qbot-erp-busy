@@ -15,7 +15,7 @@ import { Cloud, CloudOff, LoaderCircle, LogOut, TriangleAlert } from 'lucide-rea
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
-import { consoleFirmForEmail } from '@/lib/cafirm';
+import { consoleFirmForEmail, restoreForAccount } from '@/lib/cafirm';
 import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, pickSignInClient, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
 import {
   cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudResendVerification,
@@ -24,6 +24,7 @@ import {
 import { sealConsolePin } from '@/lib/credentials';
 import { setCloudFlush } from '@/lib/cloudFlush';
 import { navigate } from '@/lib/route';
+import { isAdminSessionLive } from '@/lib/session';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useHashRoute } from '@/state/useHashRoute';
 import type { PersistedState } from '@/types/state';
@@ -331,13 +332,49 @@ export function CloudSync({ children }: { children: ReactNode }) {
         setCloud((current) => cloudReducer(current, { type: 'unavailable', notice: remote.error ?? 'unknown' }));
         return null;
       }
+      // Restoring a workspace is a routing decision too. A practice whose address sits on a firm
+      // record is a console account, so the day-book session its document was saved with is dropped
+      // and the console is opened in its place.
+      const { firm, doc } = restoreForAccount(remote.data, signInAccount);
       suppressRef.current = true;
-      dispatch({ type: 'state/replace', state: remote.data });
+      dispatch({ type: 'state/replace', state: doc });
+      if (firm) {
+        const open = doc.caFirmSession;
+        if (!open || open.caFirmId !== firm.id || !isAdminSessionLive(open, Date.now())) {
+          dispatch({ type: 'cafirm/login', caFirmId: firm.id, now: Date.now() });
+        }
+      }
       setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
-      return remote.data;
+      return doc;
     },
     [adoptLocalState, dispatch],
   );
+
+  // The console outranks the books for a practice, and not only on a reload: the public menu reaches
+  // the sign-in door with a hash change, which never re-runs the restore above. Anything inside the
+  // ERP area that is not a deliberate act-as visit belongs to the console, and a signup screen stays
+  // a signup screen.
+  useEffect(() => {
+    if (!active || !cloud.account) return;
+    const firm = consoleFirmForEmail(state.caFirms, cloud.account);
+    if (!firm || route.area !== 'erp' || route.erpScreen === 'signup') return;
+    if (state.erpSession?.impersonatedByAdmin) return;
+    if (state.erpSession) dispatch({ type: 'erp/logout' });
+    const open = state.caFirmSession;
+    if (!open || open.caFirmId !== firm.id || !isAdminSessionLive(open, Date.now())) {
+      dispatch({ type: 'cafirm/login', caFirmId: firm.id, now: Date.now() });
+    }
+    navigate({ area: 'firm', firmTab: 'overview' });
+  }, [
+    active,
+    cloud.account,
+    dispatch,
+    route.area,
+    route.erpScreen,
+    state.caFirmSession,
+    state.caFirms,
+    state.erpSession,
+  ]);
 
   useEffect(() => {
     if (!active) return;

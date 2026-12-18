@@ -87,6 +87,10 @@ export function OtpLogin() {
   };
 
   const openConsole = (firmId: string, firmName: string, changed: boolean) => {
+    // The console is this account's destination, so a day book left open from an earlier visit is
+    // closed on the way in. Otherwise the next reload of the sign-in door bounces the practice back
+    // into a client it was never asking for.
+    dispatch({ type: 'erp/logout' });
     dispatch({ type: 'cafirm/login', caFirmId: firmId, now: Date.now() });
     navigate({ area: 'firm', firmTab: 'overview' });
     toast(

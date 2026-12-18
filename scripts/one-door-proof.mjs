@@ -1,6 +1,7 @@
 // One sign-in form decides the destination: the email written on a CA firm record opens the console,
-// any other account email opens that company's books, and the firm area itself offers no credentials
-// form of its own. Run against a production-shaped local server (DEMO_MODE=0, cloud forced on).
+// any other account email opens that company's books, restoring a workspace keeps that decision (a
+// saved day-book session cannot bounce a practice back into a client), and the firm area itself offers
+// no credentials form of its own. Run against a production-shaped local server (DEMO_MODE=0).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -166,6 +167,9 @@ try {
   }
   setDoc(CA_EMAIL, (doc) => {
     doc.caFirms = [firmRecord(CA_EMAIL)];
+    // The workspace a practice is handed carries the books it opened last. Restoring that document is
+    // what put the CA in a client day book instead of the console, so the proof plants it on purpose.
+    doc.erpSession = { clientId: doc.clients[0].id, impersonatedByAdmin: false };
   });
 
   // The practice's own email at the one form: the console opens, not the books.
@@ -174,6 +178,52 @@ try {
   const caConsoleHeading = (await caSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
   await caSession.page.screenshot({ path: `${OUT}/ca-console-1440.png` });
   console.log('CA email at the form  ->', caConsoleUrl.replace(ORIGIN, ''), '| heading:', caConsoleHeading);
+
+  // Two warm ways back to the sign-in door, because a menu link and a refresh are different
+  // navigations: a hash change never reloads the page, so the stored workspace is not read again.
+  // Neither one may hand the practice a client day book.
+  await caSession.page.goto(`${ORIGIN}/?cloud=1&r=1#/erp/login`, { waitUntil: 'domcontentloaded' });
+  await sleep(6000);
+  const reloadUrl = caSession.page.url().replace(ORIGIN, '').replace('/?cloud=1&r=1', '');
+  const reloadHeading = (await caSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
+  await caSession.page.screenshot({ path: `${OUT}/ca-refresh-door-1440.png` });
+  console.log('CA refresh at the door->', reloadUrl, '| heading:', reloadHeading);
+
+  await caSession.page.evaluate(() => {
+    window.location.hash = '#/erp/login';
+  });
+  await sleep(4500);
+  const clickUrl = caSession.page.url().replace(ORIGIN, '');
+  const clickHeading = (await caSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
+  await caSession.page.screenshot({ path: `${OUT}/ca-menu-click-1440.png` });
+  console.log('CA link at the door   ->', clickUrl, '| heading:', clickHeading);
+  // An act-as visit is the practice choosing to be inside a client, so the same warm path must leave
+  // those books open instead of pulling it back to the console.
+  setDoc(CA_EMAIL, (doc) => {
+    doc.erpSession = { clientId: doc.clients[0].id, impersonatedByAdmin: true };
+    doc.impersonation = {
+      clientId: doc.clients[0].id,
+      startedAt: new Date().toISOString(),
+      source: 'cafirm',
+      caFirmId: 'cf-proof',
+      reason: 'REQUEST · Client request — the owner asked us to look',
+      actorName: 'CA Proof',
+    };
+  });
+  await caSession.page.goto(`${ORIGIN}/?cloud=1&a=1#/firm/overview`, { waitUntil: 'domcontentloaded' });
+  await sleep(6000);
+  await caSession.page.evaluate(() => {
+    window.location.hash = '#/erp/login';
+  });
+  await sleep(4500);
+  const actAsUrl = caSession.page.url().replace(ORIGIN, '');
+  const actAsHeading = (await caSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
+  await caSession.page.screenshot({ path: `${OUT}/ca-act-as-1440.png` });
+  console.log('CA acting as a client ->', actAsUrl, '| heading:', actAsHeading);
+  setDoc(CA_EMAIL, (doc) => {
+    doc.erpSession = null;
+    doc.impersonation = null;
+  });
   await caSession.context.close();
 
   const clientSession = await openPage();
@@ -229,6 +279,9 @@ try {
   const ok =
     staleFirmDoor.length === 0 &&
     caConsoleUrl.includes('#/firm/overview') &&
+    reloadUrl.includes('#/firm/overview') &&
+    clickUrl.includes('#/firm/overview') &&
+    actAsUrl.includes('#/erp/dashboard') &&
     /Proof & Associates/.test(caConsoleHeading) &&
     clientUrl.includes('#/erp/dashboard') &&
     gateCopy.includes('email on your firm record') &&
