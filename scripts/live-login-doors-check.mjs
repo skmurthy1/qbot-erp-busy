@@ -1,4 +1,4 @@
-// Live check of the single sign-in door: header copy, the client route, and the firm-ID fallback link.
+// Live smoke check of the two doors: the header labels, where a client account lands, and that the
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 
@@ -59,3 +59,5 @@ console.log(
 await browser.close();
 console.log('shots:', OUT);
 console.log(JSON.stringify(results, null, 2));
+
+// firm-ID console page still renders its own form. Read-only apart from one sign-in.
