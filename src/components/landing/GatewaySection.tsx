@@ -43,7 +43,7 @@ export function GatewaySection({ showHeading = true }: { showHeading?: boolean }
                 href="/#/erp/login"
                 className={buttonClasses({ className: 'group w-full sm:w-auto' })}
               >
-                Client Login
+                Login
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
               </a>
             </div>

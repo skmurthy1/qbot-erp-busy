@@ -43,7 +43,7 @@ export function LandingHeader({ page }: { page: SitePage }) {
               href="/#/erp/login"
               className="hidden items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium text-foreground transition-colors hover:text-primary sm:inline-flex md:hidden lg:inline-flex"
             >
-              Client Login
+              Login
               <ArrowRight className="size-3" />
             </a>
             <a
@@ -84,7 +84,7 @@ export function LandingHeader({ page }: { page: SitePage }) {
             href="/#/erp/login"
             className="inline-flex items-center gap-1.5 rounded-sm py-1 text-xs font-medium text-foreground"
           >
-            Client Login
+            Login
             <ArrowRight className="size-3" />
           </a>
           <a href="/#/firm" className="rounded-sm py-1 text-xs font-medium text-muted-foreground">
