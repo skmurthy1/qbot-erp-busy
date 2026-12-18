@@ -110,6 +110,8 @@ export interface CaFirm {
   passwordDigest: string;
   mustChangePassword?: boolean;
   passwordSetAt?: ISODateTime;
+  /** The account that opens this console; `email` stays the address printed on documents. */
+  ownerEmail?: string;
   active: boolean;
   createdAt: ISODate;
   maxClients: number;

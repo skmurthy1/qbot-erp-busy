@@ -53,11 +53,6 @@ export function LandingFooter() {
                 </a>
               </li>
               <li>
-                <a href="/#/firm" className="text-foreground/80 transition-colors hover:text-primary">
-                  CA firm Login
-                </a>
-              </li>
-              <li>
                 <a
                   href="/#/erp/signup"
                   className="text-foreground/80 transition-colors hover:text-primary"

@@ -1,5 +1,5 @@
 import type { CaFirm, ClientUser, ISODate, ISODateTime, TenantClient } from '@/types/admin';
-import { sealCredential, isUsableCredential, verifyCredential } from './credentials';
+import { sealCredential, isSeededCredential, isUsableCredential, verifyCredential } from './credentials';
 
 export const MAX_FIRM_CLIENTS = 1000;
 
@@ -65,6 +65,30 @@ export function findLoginAccount(
     if (client.credentials.portalId.toLowerCase() === needle) return { client };
   }
   return undefined;
+}
+
+/** Which door a signed-in account belongs to: the firm that claims it, or null for the client ERP. */
+export function ownedConsoleFirm(
+  firms: CaFirm[],
+  account: string,
+  options?: { demoMode?: boolean },
+): CaFirm | null {
+  const needle = account.trim().toLowerCase();
+  if (!needle) return null;
+  const claims = firms.filter((firm) => firm.ownerEmail?.trim().toLowerCase() === needle);
+  if (claims.length !== 1) return null;
+  const firm = claims[0];
+  if (!firm.active || firm.mustChangePassword) return null;
+  // A seeded console only opens where the sample credentials are meant to be usable.
+  if (!options?.demoMode && isSeededCredential(firm, firm.loginId)) return null;
+  return firm;
+}
+
+/** Whether any firm claims this email, openable or not — so the sign-in can say why it stopped. */
+export function firmClaimsEmail(firms: CaFirm[], account: string): boolean {
+  const needle = account.trim().toLowerCase();
+  if (!needle) return false;
+  return firms.some((firm) => firm.ownerEmail?.trim().toLowerCase() === needle);
 }
 
 export function loginIdTaken(

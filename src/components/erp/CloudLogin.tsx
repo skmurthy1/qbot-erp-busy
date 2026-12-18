@@ -6,7 +6,9 @@ import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
+import { firmClaimsEmail, ownedConsoleFirm } from '@/lib/cafirm';
 import { cloudMessage, pickSignInClient } from '@/lib/cloud';
+import { isDemoMode } from '@/lib/demo';
 import { navigate } from '@/lib/route';
 import { cloudLogin, cloudWorkspace } from '@/services/cloud';
 import { useAppDispatch } from '@/state/AppStateProvider';
@@ -61,27 +63,48 @@ export function CloudLogin() {
       return;
     }
 
+    const data = remote.data;
+    const adopt = () => {
+      dispatch({ type: 'state/replace', state: data });
+      window.dispatchEvent(
+        new CustomEvent('nexora:cloud-session', {
+          detail: { account, version: remote.version, savedAt: new Date().toISOString() },
+        }),
+      );
+      setBusy(false);
+    };
+
+    // One door, two destinations: a firm that claims this email goes straight to its console,
+    // so a practice never has to remember a second login ID alongside the client one.
+    const firm = ownedConsoleFirm(data.caFirms, account, { demoMode: isDemoMode() });
+    if (firm) {
+      adopt();
+      dispatch({ type: 'cafirm/login', caFirmId: firm.id, now: Date.now() });
+      navigate({ area: 'firm', firmTab: 'overview' });
+      toast(`Signed in to ${firm.name}`, 'success');
+      return;
+    }
+    // A claim that cannot open has to say so; quietly opening someone's books instead reads as
+    // the console being broken.
+    if (firmClaimsEmail(data.caFirms, account)) {
+      setBusy(false);
+      setError(
+        'This email belongs to a CA firm whose console is not open yet. Sign in with your firm ID from the CA firm console link below.',
+      );
+      return;
+    }
+
     // The company last opened in this account wins, so a reload — or a fresh sign-in
     // after switching companies — opens the same books.
-    const client = pickSignInClient(
-      remote.data.clients,
-      account,
-      remote.data.erpSession?.clientId,
-    );
+    const client = pickSignInClient(data.clients, account, data.erpSession?.clientId);
     if (!client) {
       setBusy(false);
       setError('This account has no company yet. Start a free trial to create one.');
       return;
     }
 
-    dispatch({ type: 'state/replace', state: remote.data });
+    adopt();
     dispatch({ type: 'erp/login', clientId: client.id, impersonatedByAdmin: false });
-    window.dispatchEvent(
-      new CustomEvent('nexora:cloud-session', {
-        detail: { account, version: remote.version, savedAt: new Date().toISOString() },
-      }),
-    );
-    setBusy(false);
     navigate({ area: 'erp', erpScreen: 'dashboard' });
     toast(`Signed in to ${client.businessName}`, 'success');
   };
@@ -147,7 +170,8 @@ export function CloudLogin() {
               </span>
               <h1 className="mt-4 font-serif text-2xl leading-tight">Sign in</h1>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Use the email and password you registered with.
+                Use the email and password you registered with. A CA firm&apos;s practice email
+                opens the firm console instead of the books.
               </p>
 
               <form
