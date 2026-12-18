@@ -7,6 +7,7 @@ import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { credentialOpens, normalizeLoginId } from '@/lib/cafirm';
+import { cloudActive } from '@/lib/cloud';
 import { credentialProblems, isSeededCredential } from '@/lib/credentials';
 import { DEMO_FIRM_PASSWORD } from '@/lib/constants';
 import { isDemoMode } from '@/lib/demo';
@@ -17,6 +18,10 @@ export function FirmLogin() {
   const state = useAppState();
   const dispatch = useAppDispatch();
   const { toast } = useToast();
+  const cloud = cloudActive(
+    window.location.hostname,
+    new URLSearchParams(window.location.search).get('cloud'),
+  );
 
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -98,7 +103,7 @@ export function FirmLogin() {
             href="#/erp/login"
             className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground"
           >
-            Client sign in
+            Client Login
           </a>
         </div>
 
@@ -144,6 +149,9 @@ export function FirmLogin() {
               <h2 className="mt-4 font-serif text-2xl leading-tight">CA firm access</h2>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                 Sign in with the super login CloudBills issued to your practice.
+                {cloud && !demo
+                  ? ' A console belongs to a CloudBills account, so sign in to that account first if this form says no firm was found.'
+                  : null}
               </p>
 
               {changing ? (
@@ -257,7 +265,7 @@ export function FirmLogin() {
                     href="#/erp/login"
                     className="text-xs text-muted-foreground transition-colors hover:text-foreground"
                   >
-                    Client sign in
+                    Client Login
                   </a>
                 </div>
               </form>

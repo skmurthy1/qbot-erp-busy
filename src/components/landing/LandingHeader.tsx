@@ -43,8 +43,14 @@ export function LandingHeader({ page }: { page: SitePage }) {
               href="/#/erp/login"
               className="hidden items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium text-foreground transition-colors hover:text-primary sm:inline-flex md:hidden lg:inline-flex"
             >
-              Login
+              Client Login
               <ArrowRight className="size-3" />
+            </a>
+            <a
+              href="/#/firm/login"
+              className="hidden rounded-sm px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex md:hidden lg:inline-flex"
+            >
+              CA Login
             </a>
             <a href="/#/erp/signup" className={buttonClasses({ size: 'sm' })}>
               Start free trial
@@ -73,13 +79,19 @@ export function LandingHeader({ page }: { page: SitePage }) {
         </nav>
 
         {/* Phones, and the tablet range where the section nav leaves no room inline. */}
-        <div className="border-t border-border/70 py-2 sm:hidden md:flex lg:hidden">
+        <div className="flex items-center gap-5 border-t border-border/70 py-2 sm:hidden md:flex lg:hidden">
           <a
             href="/#/erp/login"
             className="inline-flex items-center gap-1.5 rounded-sm py-1 text-xs font-medium text-foreground"
           >
-            Login
+            Client Login
             <ArrowRight className="size-3" />
+          </a>
+          <a
+            href="/#/firm/login"
+            className="rounded-sm py-1 text-xs font-medium text-muted-foreground"
+          >
+            CA Login
           </a>
         </div>
       </div>

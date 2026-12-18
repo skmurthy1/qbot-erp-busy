@@ -6,14 +6,12 @@ import {
   looksLikeDigest,
   newCredentialSecret,
   sealCredential,
-  seededCredential,
   verifyCredential,
 } from './credentials';
 import type { CaFirm, ClientUser, TenantClient } from '@/types/admin';
 import {
   credentialOpens,
   credentialSheet,
-  firmClaimsEmail,
   findLoginAccount,
   firmCapacity,
   firmClients,
@@ -24,7 +22,6 @@ import {
   makeClientUser,
   MAX_FIRM_CLIENTS,
   normalizeLoginId,
-  ownedConsoleFirm,
   suggestClientLoginId,
 } from '@/lib/cafirm';
 
@@ -232,79 +229,5 @@ describe('CA firm helpers', () => {
     expect(sheet).not.toContain('Portal@26');
     expect(sheet).not.toContain(CREDENTIAL_PREFIX);
     expect(sheet).toContain('password');
-  });
-});
-
-describe('ownedConsoleFirm', () => {
-  const claim = 'cafirm@cloudbills.in';
-
-  it('opens the firm that claims the signed-in account', () => {
-    const mine = firm({ id: 'cf-mine', ownerEmail: claim });
-    expect(ownedConsoleFirm([firm({ id: 'cf-other' }), mine], claim)).toBe(mine);
-  });
-
-  it('ignores case and stray spaces on either side of the claim', () => {
-    const mine = firm({ ownerEmail: ' CAFIRM@cloudbooks.in ' });
-    expect(ownedConsoleFirm([mine], 'cafirm@cloudbooks.in')).toBe(mine);
-    expect(ownedConsoleFirm([mine], 'Cafirm@CloudBooks.IN')).toBe(mine);
-  });
-
-  it('returns null when no firm claims the account', () => {
-    expect(ownedConsoleFirm([firm(), firm({ id: 'cf-2' })], claim)).toBeNull();
-  });
-
-  it('returns null for a paused firm', () => {
-    expect(ownedConsoleFirm([firm({ ownerEmail: claim, active: false })], claim)).toBeNull();
-  });
-
-  it('returns null while the firm still has to replace its issued password', () => {
-    expect(ownedConsoleFirm([firm({ ownerEmail: claim, mustChangePassword: true })], claim)).toBeNull();
-  });
-
-  it('refuses a seeded firm, by default and with demo mode off', () => {
-    const seeded = firm({
-      ...seededCredential('Test@26', 'TEST-CA'),
-      ownerEmail: claim,
-    });
-    expect(ownedConsoleFirm([seeded], claim)).toBeNull();
-    expect(ownedConsoleFirm([seeded], claim, { demoMode: false })).toBeNull();
-  });
-
-  it('accepts a seeded firm in demo mode, which is where the sample consoles live', () => {
-    const seeded = firm({
-      ...seededCredential('Test@26', 'TEST-CA'),
-      ownerEmail: claim,
-    });
-    expect(ownedConsoleFirm([seeded], claim, { demoMode: true })).toBe(seeded);
-  });
-
-  it('returns null when two firms claim the same account', () => {
-    expect(
-      ownedConsoleFirm(
-        [firm({ id: 'cf-a', ownerEmail: claim }), firm({ id: 'cf-b', ownerEmail: claim })],
-        claim,
-      ),
-    ).toBeNull();
-  });
-
-  it('returns null for a blank account', () => {
-    expect(ownedConsoleFirm([firm({ ownerEmail: claim })], '   ')).toBeNull();
-  });
-});
-
-describe('firmClaimsEmail', () => {
-  const claim = 'cafirm@cloudbills.in';
-
-  it('says a claim exists even when that firm cannot open', () => {
-    expect(firmClaimsEmail([firm({ ownerEmail: claim, active: false })], claim)).toBe(true);
-    expect(
-      firmClaimsEmail([firm({ ownerEmail: claim, mustChangePassword: true })], claim),
-    ).toBe(true);
-  });
-
-  it('is false when the email belongs to no firm', () => {
-    expect(firmClaimsEmail([firm(), firm({ id: 'cf-2' })], claim)).toBe(false);
-    expect(firmClaimsEmail([], claim)).toBe(false);
-    expect(firmClaimsEmail([firm({ ownerEmail: claim })], '   ')).toBe(false);
   });
 });

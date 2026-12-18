@@ -740,7 +740,9 @@ export function CloudSync({ children }: { children: ReactNode }) {
             <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">CloudBills cloud</p>
             <h2 id="cloud-gate-title" className="mt-1 text-xl font-semibold">
               {mode === 'signin'
-                ? 'Sign in to your books'
+                ? route.area === 'firm'
+                  ? 'Open your CloudBills account'
+                  : 'Sign in to your books'
                 : mode === 'forgot'
                   ? 'Reset your password'
                   : mode === 'verify'
@@ -749,7 +751,9 @@ export function CloudSync({ children }: { children: ReactNode }) {
             </h2>
             <p id="cloud-gate-description" className="mt-2 text-sm text-muted-foreground">
               {mode === 'signin'
-                ? 'Signing in loads this account’s cloud books and replaces what is open in this browser.'
+                ? route.area === 'firm'
+                  ? 'A CA console is issued inside a CloudBills account. Sign in, then use the firm ID on the next screen.'
+                  : 'Signing in loads this account’s cloud books and replaces what is open in this browser.'
                 : mode === 'forgot'
                   ? 'Enter the account, or the email you registered with. A one-hour reset link goes to its mailbox.'
                   : mode === 'verify'

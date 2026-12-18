@@ -43,7 +43,7 @@ export function GatewaySection({ showHeading = true }: { showHeading?: boolean }
                 href="/#/erp/login"
                 className={buttonClasses({ className: 'group w-full sm:w-auto' })}
               >
-                Login
+                Client Login
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
               </a>
             </div>
@@ -60,20 +60,20 @@ export function GatewaySection({ showHeading = true }: { showHeading?: boolean }
               </div>
               <h3 className="mt-4 font-serif text-2xl leading-tight">CA firm portal</h3>
               <p className="mt-2 max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
-                Sign in with the email on your practice account and the console opens instead of
-                the books: firm-level dashboard, bulk voucher entry and client subscription
-                controls in one place.
+                Sign in with the firm ID CloudBills issued for your practice and work across
+                every client ledger: firm-level dashboard, bulk voucher entry and client
+                subscription controls in one place.
               </p>
               <p className="mt-4 rounded-sm border border-border bg-muted/60 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 firm console · one login, every client
               </p>
               <div className="mt-6 flex-1" />
               <a
-                href="/#/firm"
-                className="mt-2 inline-flex items-center gap-1 self-start text-xs text-muted-foreground transition-colors hover:text-brand-red"
+                href="/#/firm/login"
+                className={buttonClasses({ className: 'group w-full sm:w-auto' })}
               >
-                Sign in with a firm ID instead
-                <ArrowRight className="size-3" />
+                CA Login
+                <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
               </a>
             </div>
           </article>

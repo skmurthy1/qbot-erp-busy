@@ -49,7 +49,12 @@ export function LandingFooter() {
             <ul className="mt-3 space-y-2 text-xs">
               <li>
                 <a href="/#/erp/login" className="text-foreground/80 transition-colors hover:text-primary">
-                  Login
+                  Client Login
+                </a>
+              </li>
+              <li>
+                <a href="/#/firm/login" className="text-foreground/80 transition-colors hover:text-primary">
+                  CA Login
                 </a>
               </li>
               <li>

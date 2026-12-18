@@ -423,7 +423,7 @@ export function OtpLogin() {
                       href="#/firm/login"
                       className="text-xs text-primary transition-colors hover:underline"
                     >
-                      CA firm console
+                      CA Login
                     </a>
                   </div>
                 </form>
@@ -620,7 +620,7 @@ export function OtpLogin() {
                 href="#/firm/login"
                 className="text-muted-foreground transition-colors hover:text-foreground"
               >
-                CA firm console
+                CA Login
               </a>
             </div>
           </div>
