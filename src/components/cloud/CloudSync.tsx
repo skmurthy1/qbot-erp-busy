@@ -15,6 +15,7 @@ import { Cloud, CloudOff, LoaderCircle, LogOut, TriangleAlert } from 'lucide-rea
 import { Button, buttonClasses } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
+import { consoleFirmForEmail } from '@/lib/cafirm';
 import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, pickSignInClient, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
 import {
   cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudResendVerification,
@@ -467,16 +468,24 @@ export function CloudSync({ children }: { children: ReactNode }) {
     const workspace = await loadRemote(signedIn);
     // The gate opens on signed-out ERP routes, including the portal page itself. There
     // "sign in" promises the books, so open them exactly as the sign-in card does; the
-    // marketing page keeps its place.
-    if (workspace && route.area === 'erp') {
-      const client = pickSignInClient(
-        workspace.clients,
-        signedIn,
-        workspace.erpSession?.clientId,
-      );
-      if (client) {
-        dispatch({ type: 'erp/login', clientId: client.id, impersonatedByAdmin: false });
-        navigate({ area: 'erp', erpScreen: 'dashboard' });
+    // marketing page keeps its place. The address on a firm record promises the console.
+    if (workspace) {
+      const firm = consoleFirmForEmail(workspace.caFirms, signedIn);
+      if (firm) {
+        dispatch({ type: 'cafirm/login', caFirmId: firm.id, now: Date.now() });
+        navigate({ area: 'firm', firmTab: 'overview' });
+        return;
+      }
+      if (route.area === 'erp') {
+        const client = pickSignInClient(
+          workspace.clients,
+          signedIn,
+          workspace.erpSession?.clientId,
+        );
+        if (client) {
+          dispatch({ type: 'erp/login', clientId: client.id, impersonatedByAdmin: false });
+          navigate({ area: 'erp', erpScreen: 'dashboard' });
+        }
       }
     }
   };
@@ -741,7 +750,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
             <h2 id="cloud-gate-title" className="mt-1 text-xl font-semibold">
               {mode === 'signin'
                 ? route.area === 'firm'
-                  ? 'Open your CloudBills account'
+                  ? 'Sign in to your CA console'
                   : 'Sign in to your books'
                 : mode === 'forgot'
                   ? 'Reset your password'
@@ -752,7 +761,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
             <p id="cloud-gate-description" className="mt-2 text-sm text-muted-foreground">
               {mode === 'signin'
                 ? route.area === 'firm'
-                  ? 'A CA console is issued inside a CloudBills account. Sign in, then use the firm ID on the next screen.'
+                  ? 'Use the email on your firm record. The console opens in place of the books.'
                   : 'Signing in loads this account’s cloud books and replaces what is open in this browser.'
                 : mode === 'forgot'
                   ? 'Enter the account, or the email you registered with. A one-hour reset link goes to its mailbox.'

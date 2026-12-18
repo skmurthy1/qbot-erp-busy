@@ -6,6 +6,7 @@ import { Table, Td, Th, THead, Tr } from '@/components/ui/Table';
 import type { CaFirm, ISODate, TenantClient } from '@/types/admin';
 import { clientUsers, firmCapacity, firmClients } from '@/lib/cafirm';
 import { formatDate } from '@/lib/date';
+import { isDemoMode } from '@/lib/demo';
 import { navigate } from '@/lib/route';
 import { useAppState } from '@/state/AppStateProvider';
 import { ActAsDialog } from '@/components/admin/ActAsDialog';
@@ -43,7 +44,7 @@ export function FirmOverview({ firm, today }: { firm: CaFirm; today: ISODate }) 
         <div>
           <h2 className="font-serif text-2xl leading-tight">{firm.name}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Super login {firm.loginId} · {capacity.count} of {capacity.max} client firms
+            Firm ID {firm.loginId} · {capacity.count} of {capacity.max} client firms
             used · since {formatDate(firm.createdAt)}
           </p>
         </div>
@@ -163,7 +164,7 @@ export function FirmOverview({ firm, today }: { firm: CaFirm; today: ISODate }) 
                 <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-[10px] text-primary">
                   1
                 </span>
-                CloudBills issues one super login for your practice — no per-client approval.
+                One CloudBills sign-in covers the whole practice — no per-client approval.
               </li>
               <li className="flex gap-2.5">
                 <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 font-mono text-[10px] text-primary">
@@ -210,7 +211,9 @@ export function FirmOverview({ firm, today }: { firm: CaFirm; today: ISODate }) 
       </div>
 
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        Demo console · {today} · Credentials are stored as digests in this browser only.
+        {isDemoMode()
+          ? `Demo console · ${today} · Credentials are stored as digests in this browser only.`
+          : `${today} · Credentials are stored as digests, and the books save to your CloudBills account.`}
       </p>
 
       <ActAsDialog

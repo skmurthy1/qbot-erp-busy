@@ -29,6 +29,7 @@ import { formatINR } from '@/lib/money';
 import { isValidPin } from '@/lib/validation';
 import { navigate } from '@/lib/route';
 import { openAdminConsole } from '@/lib/adminWindow';
+import { cloudActive } from '@/lib/cloud';
 import { createSeedState } from '@/services/seed';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useToday } from '@/state/useToday';
@@ -41,7 +42,7 @@ import { SubscriptionsTab } from './SubscriptionsTab';
 
 const NAV: { tab: AdminTab; label: string; icon: typeof Users; description: string }[] = [
   { tab: 'clients', label: 'Clients & Databases', icon: Users, description: 'Tenant workspaces, credentials and database health.' },
-  { tab: 'cafirms', label: 'CA firms', icon: Building2, description: 'Super logins for chartered accountant practices and their client firms.' },
+  { tab: 'cafirms', label: 'CA firms', icon: Building2, description: 'Chartered accountant practices, the email each one signs in with, and their client firms.' },
   { tab: 'subscriptions', label: 'Subscriptions', icon: ReceiptText, description: 'Billing cycles, due dates, reminders and dispatch history.' },
   { tab: 'pricing', label: 'Plans & Pricing', icon: Tags, description: 'Prices, discounts and trial length applied to the public page.' },
   { tab: 'automation', label: 'Automation', icon: Zap, description: 'Reminder rules, WhatsApp template and lifecycle toggles.' },
@@ -98,6 +99,10 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
 
   const session = state.adminSession;
   const live = isAdminSessionLive(session, now);
+  const cloud = cloudActive(
+    window.location.hostname,
+    new URLSearchParams(window.location.search).get('cloud'),
+  );
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 5000);
@@ -203,7 +208,7 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
             <BrandLockup size={34} wordmarkClassName="text-xl" />
           </a>
           <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground">
-            Super admin · demo
+            {cloud ? 'Super admin · cloud' : 'Super admin · demo'}
           </p>
         </div>
 
@@ -223,15 +228,17 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
               PIN
             </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start px-2 text-muted-foreground"
-            onClick={() => setResetOpen(true)}
-          >
-            <RotateCcw className="size-3.5" />
-            Reset demo data
-          </Button>
+          {!cloud ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start px-2 text-muted-foreground"
+              onClick={() => setResetOpen(true)}
+            >
+              <RotateCcw className="size-3.5" />
+              Reset demo data
+            </Button>
+          ) : null}
           {MARKETING_STUDIO_ENABLED && (
             <a
               href="#/marketing/overview"
@@ -251,7 +258,7 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
           <div className="flex items-center gap-2 px-2 pt-1">
             <Logo size={26} />
             <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
-              Demo · local data
+              {cloud ? 'Cloud · saved to account' : 'Demo · local data'}
             </span>
           </div>
         </div>

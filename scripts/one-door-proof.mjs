@@ -1,8 +1,8 @@
-// Two doors, kept apart: the client sign-in only ever opens books — even when the same email is
-// written on a CA firm record — and the console opens only from its own page with the firm login ID.
-// Run against a production-shaped local server (DEMO_MODE=0, cloud forced on with ?cloud=1).
+// One sign-in form decides the destination: the email written on a CA firm record opens the console,
+// any other account email opens that company's books, and the firm area itself offers no credentials
+// form of its own. Run against a production-shaped local server (DEMO_MODE=0, cloud forced on).
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { chromium } from 'playwright';
 
@@ -10,7 +10,7 @@ const PORT = 3397;
 const ORIGIN = `http://127.0.0.1:${PORT}`;
 const ROOT = process.cwd();
 const DB = `${ROOT}/data/proof-doors-e2e.db`;
-const OUT = `${ROOT}/previews/2026-12-18-login-doors`;
+const OUT = `${ROOT}/previews/2026-12-18-one-door`;
 const CA_EMAIL = 'caproof@local.test';
 const CLIENT_EMAIL = 'clientproof@local.test';
 const PASSWORD = 'KiranTextiles@26';
@@ -22,7 +22,7 @@ const fail = (message) => {
 };
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// The digest shape from src/lib/credentials.ts, so the console door really authenticates.
+// The digest shape from src/lib/credentials.ts, so the record looks like a real issued one.
 const mix = (hash, value) => {
   const h = (hash ^ value) >>> 0;
   const m = Math.imul(h, 0x01000193) >>> 0;
@@ -62,6 +62,13 @@ const FIRM_SALT = 'cafe1234';
 if (FIRM_SALT === stableSalt(FIRM_LOGIN_ID)) fail('salt would read as a seeded credential');
 const FIRM_DIGEST = `nx1$2048$${FIRM_SALT}$${stretch(FIRM_SALT, FIRM_PASSWORD, 2048)}`;
 
+// The retired door must not survive in the bundle the release actually serves. Landing and firm code
+// ship in lazy chunks, so every asset is read rather than the ones index.html lists.
+const staleFirmDoor = readdirSync(`${ROOT}/dist/assets`)
+  .filter((name) => name.endsWith('.js'))
+  .filter((name) => readFileSync(`${ROOT}/dist/assets/${name}`, 'utf8').includes('#/firm/login'))
+  .map((name) => name.replace(/-[A-Za-z0-9_-]{8}\.js$/, ''));
+
 rmSync(DB, { force: true });
 mkdirSync(`${ROOT}/data`, { recursive: true });
 mkdirSync(OUT, { recursive: true });
@@ -81,20 +88,18 @@ const server = spawn(process.execPath, ['server/index.mjs'], {
   stdio: 'ignore',
 });
 
-// A firm record that the console door can open: an issued digest, active, no forced change.
-// `ownerEmail` is written on purpose — the client door has to ignore it.
+// A practice record whose own email field is the sign-in identity.
 const firmRecord = (email) => ({
   id: 'cf-proof',
   name: 'Proof & Associates',
   ownerName: 'CA Proof',
   mobile: '9886600000',
-  email: '',
+  email,
   loginId: FIRM_LOGIN_ID,
   passwordDigest: FIRM_DIGEST,
   active: true,
   createdAt: '2026-12-18',
   maxClients: 50,
-  ownerEmail: email,
 });
 
 async function signup(page, email, business) {
@@ -124,17 +129,6 @@ async function signInCloud(page, email) {
   await page.fill('#cloud-login-password', PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await sleep(4000);
-  return page.url();
-}
-
-async function signInFirm(page) {
-  await page.goto(`${ORIGIN}/?cloud=1#/firm/login`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#firm-login-id', { timeout: 30000 });
-  await page.evaluate(() => document.querySelectorAll('div.fixed.inset-0').forEach((el) => el.remove()));
-  await page.fill('#firm-login-id', FIRM_LOGIN_ID);
-  await page.fill('#firm-password', FIRM_PASSWORD);
-  await page.getByRole('button', { name: 'Open CA console' }).click();
-  await sleep(3000);
   return page.url();
 }
 
@@ -174,35 +168,53 @@ try {
     doc.caFirms = [firmRecord(CA_EMAIL)];
   });
 
-  // Door one: a CA's own email, written on his firm record, still opens only the books.
+  // The practice's own email at the one form: the console opens, not the books.
   const caSession = await openPage();
-  const caBooksUrl = await signInCloud(caSession.page, CA_EMAIL);
-  const caBooksHeading = (await caSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
-  await caSession.page.screenshot({ path: `${OUT}/ca-books-1440.png` });
-  console.log('CA email at client door ->', caBooksUrl.replace(ORIGIN, ''), '| heading:', caBooksHeading);
-
-  // Door two: the same browser, the console page, the firm login ID.
-  const firmUrl = await signInFirm(caSession.page);
-  const firmHeading = (await caSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
+  const caConsoleUrl = await signInCloud(caSession.page, CA_EMAIL);
+  const caConsoleHeading = (await caSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
   await caSession.page.screenshot({ path: `${OUT}/ca-console-1440.png` });
-  console.log('firm ID at CA door     ->', firmUrl.replace(ORIGIN, ''), '| heading:', firmHeading);
+  console.log('CA email at the form  ->', caConsoleUrl.replace(ORIGIN, ''), '| heading:', caConsoleHeading);
   await caSession.context.close();
 
-  {
-    const { page, context } = await openPage();
-    const clientUrl = await signInCloud(page, CLIENT_EMAIL);
-    await page.screenshot({ path: `${OUT}/client-dashboard-1440.png` });
-    console.log('client email           ->', clientUrl.replace(ORIGIN, ''));
-    await context.close();
-  }
+  const clientSession = await openPage();
+  const clientUrl = await signInCloud(clientSession.page, CLIENT_EMAIL);
+  const clientHeading = (await clientSession.page.locator('h1, h2').first().innerText().catch(() => '')).trim();
+  await clientSession.page.screenshot({ path: `${OUT}/client-dashboard-1440.png` });
+  console.log('client email          ->', clientUrl.replace(ORIGIN, ''), '| heading:', clientHeading);
+  await clientSession.context.close();
 
-  // The two buttons on the public site, from the bundle this release ships.
+  // A signed-out visitor who reaches the console address gets a signpost, not a second form.
+  const doorSession = await openPage();
+  await doorSession.page.goto(`${ORIGIN}/?cloud=1#/firm`, { waitUntil: 'domcontentloaded' });
+  await doorSession.page.waitForSelector('#cloud-gate-title', { timeout: 30000 });
+  const gateTitle = (await doorSession.page.locator('#cloud-gate-title').innerText()).trim();
+  const gateCopy = (await doorSession.page.locator('#cloud-gate-description').innerText()).trim();
+  await doorSession.page.screenshot({ path: `${OUT}/firm-gate-1440.png` });
+  await doorSession.page.evaluate(() =>
+    document.querySelectorAll('div.fixed.inset-0').forEach((el) => el.remove()),
+  );
+  await sleep(500);
+  const doorInputs = await doorSession.page.$$eval('input', (els) => els.map((el) => el.id).join(','));
+  const doorText = (await doorSession.page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  await doorSession.page.screenshot({ path: `${OUT}/firm-door-1440.png` });
+  console.log('signed-out #/firm     -> gate:', gateTitle, '|', gateCopy.slice(0, 70));
+  console.log('door card inputs      ->', doorInputs || '(none)');
+  console.log('door card text        ->', doorText.slice(0, 140));
+  await doorSession.context.close();
+
+  // The public menu, from the bundle this release ships.
   for (const width of [1440, 1024, 390]) {
     const site = await browser.newContext({ viewport: { width, height: 900 } });
     const sitePage = await site.newPage();
     await sitePage.goto(`${ORIGIN}/`, { waitUntil: 'networkidle' });
     await sitePage.waitForSelector('header', { timeout: 30000 });
     await sitePage.screenshot({ path: `${OUT}/header-${width}.png`, clip: { x: 0, y: 0, width, height: 260 } });
+    const headerLinks = await sitePage.locator('header a').evaluateAll((els) =>
+      els
+        .filter((a) => /login/i.test(a.textContent ?? ''))
+        .map((a) => `${(a.textContent ?? '').trim()} -> ${a.getAttribute('href')}`),
+    );
+    if (width === 1440) console.log('header login links      ->', headerLinks.join(' | '));
     await sitePage.goto(`${ORIGIN}/portals`, { waitUntil: 'networkidle' });
     await sitePage.waitForSelector('#portals', { timeout: 30000 });
     await sitePage.locator('#portals').screenshot({ path: `${OUT}/portals-${width}.png` });
@@ -212,22 +224,18 @@ try {
     await site.close();
   }
 
-  const firmLogin = await openPage();
-  await firmLogin.page.goto(`${ORIGIN}/?cloud=1#/firm/login`, { waitUntil: 'domcontentloaded' });
-  await firmLogin.page.waitForSelector('#firm-login-id', { timeout: 30000 });
-  await firmLogin.page.evaluate(() =>
-    document.querySelectorAll('div.fixed.inset-0').forEach((el) => el.remove()),
-  );
-  await firmLogin.page.screenshot({ path: `${OUT}/firm-login-1440.png` });
-  await firmLogin.context.close();
-
   await browser.close();
 
   const ok =
-    caBooksUrl.includes('#/erp/dashboard') &&
-    firmUrl.includes('#/firm/overview') &&
-    /Proof & Associates/.test(firmHeading) &&
-    !caBooksHeading.includes('Proof & Associates');
+    staleFirmDoor.length === 0 &&
+    caConsoleUrl.includes('#/firm/overview') &&
+    /Proof & Associates/.test(caConsoleHeading) &&
+    clientUrl.includes('#/erp/dashboard') &&
+    gateCopy.includes('email on your firm record') &&
+    !doorInputs.includes('firm-login-id') &&
+    !doorInputs.includes('firm-password') &&
+    /CA firm console/.test(doorText);
+  console.log('chunks still naming #/firm/login:', staleFirmDoor.join(', ') || '(none)');
   console.log(ok ? 'PROOF PASS' : 'PROOF FAIL');
   process.exitCode = ok ? 0 : 1;
 } finally {

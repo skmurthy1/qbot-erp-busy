@@ -6,15 +6,17 @@ import { Button } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
+import { consoleFirmForEmail } from '@/lib/cafirm';
 import { cloudMessage, pickSignInClient } from '@/lib/cloud';
 import { navigate } from '@/lib/route';
 import { cloudLogin, cloudWorkspace } from '@/services/cloud';
 import { useAppDispatch } from '@/state/AppStateProvider';
 
 /**
- * The client sign-in path. One account — the email address typed at registration — opens the
- * cloud books and the company inside them, so there is no second portal ID to hunt for and no
- * console PIN floating over the form. A CA practice reaches its console from the CA firm door.
+ * The one sign-in form for both products. The email typed at registration opens the cloud books and
+ * the company inside them, and the same form opens a CA console for the address written on a firm
+ * record — so a practice carries one password, not two. There is no portal ID to hunt for and no
+ * console PIN floating over the form.
  */
 export function CloudLogin() {
   const dispatch = useAppDispatch();
@@ -62,6 +64,27 @@ export function CloudLogin() {
     }
 
     const data = remote.data;
+    const adopt = () => {
+      dispatch({ type: 'state/replace', state: data });
+      window.dispatchEvent(
+        new CustomEvent('nexora:cloud-session', {
+          detail: { account, version: remote.version, savedAt: new Date().toISOString() },
+        }),
+      );
+      setBusy(false);
+    };
+
+    // One form, two destinations. The address on a firm record is the practice's identity, so a CA
+    // never carries a second password; everyone else gets the books.
+    const firm = consoleFirmForEmail(data.caFirms, account);
+    if (firm) {
+      adopt();
+      dispatch({ type: 'cafirm/login', caFirmId: firm.id, now: Date.now() });
+      navigate({ area: 'firm', firmTab: 'overview' });
+      toast(`Signed in to ${firm.name}`, 'success');
+      return;
+    }
+
     // The company last opened in this account wins, so a reload — or a fresh sign-in
     // after switching companies — opens the same books.
     const client = pickSignInClient(data.clients, account, data.erpSession?.clientId);
@@ -71,13 +94,7 @@ export function CloudLogin() {
       return;
     }
 
-    dispatch({ type: 'state/replace', state: data });
-    window.dispatchEvent(
-      new CustomEvent('nexora:cloud-session', {
-        detail: { account, version: remote.version, savedAt: new Date().toISOString() },
-      }),
-    );
-    setBusy(false);
+    adopt();
     dispatch({ type: 'erp/login', clientId: client.id, impersonatedByAdmin: false });
     navigate({ area: 'erp', erpScreen: 'dashboard' });
     toast(`Signed in to ${client.businessName}`, 'success');
@@ -144,8 +161,8 @@ export function CloudLogin() {
               </span>
               <h1 className="mt-4 font-serif text-2xl leading-tight">Sign in</h1>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Use the email and password you registered with. A CA practice opens its console
-                from the CA Login below.
+                Use the email and password you registered with. A CA practice uses the email on its
+                firm record, and its console opens instead of the books.
               </p>
 
               <form
@@ -220,12 +237,6 @@ export function CloudLogin() {
               Your books are stored against this email. Contact support if you cannot sign in.
             </p>
             <div className="mt-2 flex justify-center gap-4 text-[11px]">
-              <a
-                href="#/firm/login"
-                className="text-muted-foreground transition-colors hover:text-foreground"
-              >
-                CA Login
-              </a>
               <a
                 href="#/"
                 className="text-muted-foreground transition-colors hover:text-foreground"

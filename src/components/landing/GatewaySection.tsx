@@ -60,16 +60,16 @@ export function GatewaySection({ showHeading = true }: { showHeading?: boolean }
               </div>
               <h3 className="mt-4 font-serif text-2xl leading-tight">CA firm portal</h3>
               <p className="mt-2 max-w-[42ch] text-sm leading-relaxed text-muted-foreground">
-                Sign in with the firm ID CloudBills issued for your practice and work across
-                every client ledger: firm-level dashboard, bulk voucher entry and client
-                subscription controls in one place.
+                Sign in with the email on your firm record and work across every client ledger:
+                firm-level dashboard, bulk voucher entry and client subscription controls in one
+                place.
               </p>
               <p className="mt-4 rounded-sm border border-border bg-muted/60 px-3 py-2 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
                 firm console · one login, every client
               </p>
               <div className="mt-6 flex-1" />
               <a
-                href="/#/firm/login"
+                href="/#/erp/login"
                 className={buttonClasses({ className: 'group w-full sm:w-auto' })}
               >
                 CA Login

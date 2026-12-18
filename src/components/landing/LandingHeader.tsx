@@ -47,7 +47,7 @@ export function LandingHeader({ page }: { page: SitePage }) {
               <ArrowRight className="size-3" />
             </a>
             <a
-              href="/#/firm/login"
+              href="/#/erp/login"
               className="hidden rounded-sm px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex md:hidden lg:inline-flex"
             >
               CA Login
@@ -88,7 +88,7 @@ export function LandingHeader({ page }: { page: SitePage }) {
             <ArrowRight className="size-3" />
           </a>
           <a
-            href="/#/firm/login"
+            href="/#/erp/login"
             className="rounded-sm py-1 text-xs font-medium text-muted-foreground"
           >
             CA Login

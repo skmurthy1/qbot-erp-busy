@@ -67,6 +67,31 @@ export function findLoginAccount(
   return undefined;
 }
 
+/**
+ * Which console a signed-in account opens. The address on the firm record is the identity, so a
+ * practice signs in with its CloudBills account and never with a second firm password. Ambiguity is
+ * refused rather than resolved: two firms sharing an address, or a paused firm, open nothing.
+ */
+export function consoleFirmForEmail(firms: CaFirm[], email: string): CaFirm | null {
+  const needle = email.trim().toLowerCase();
+  if (!needle) return null;
+  const claims = firms.filter(
+    (firm) => firm.active && firm.email.trim().toLowerCase() === needle,
+  );
+  return claims.length === 1 ? claims[0] : null;
+}
+
+/**
+ * The address on a firm record is how a practice signs in, and two firms sharing one address open
+ * nothing — `consoleFirmForEmail` refuses to guess. The console therefore has to refuse the second
+ * record while it is being written rather than leave the practice locked out.
+ */
+export function firmEmailTaken(firms: CaFirm[], email: string, exceptId?: string): boolean {
+  const needle = email.trim().toLowerCase();
+  if (!needle) return false;
+  return firms.some((firm) => firm.id !== exceptId && firm.email.trim().toLowerCase() === needle);
+}
+
 export function loginIdTaken(
   caFirms: CaFirm[],
   clients: TenantClient[],

@@ -1,22 +1,24 @@
 import {
   ArrowUpRight,
   Building2,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrandLockup, Logo } from '@/components/brand/Logo';
+import { PaperBackground } from '@/components/layout/PaperBackground';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
 import type { Route } from '@/lib/route';
 import { cn } from '@/lib/cn';
+import { isDemoMode } from '@/lib/demo';
 import { formatCountdown, isAdminSessionLive } from '@/lib/session';
 import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useToday } from '@/state/useToday';
 import { FirmClients } from './FirmClients';
-import { FirmLogin } from './FirmLogin';
 import { FirmOverview } from './FirmOverview';
 import { FirmUsers } from './FirmUsers';
 
@@ -25,6 +27,53 @@ const NAV: { tab: 'overview' | 'clients' | 'users'; label: string; icon: typeof 
   { tab: 'clients', label: 'Client firms', icon: Building2 },
   { tab: 'users', label: 'Users & access', icon: Users },
 ];
+
+/**
+ * The console has no door of its own: the email on the firm record is the practice's CloudBills
+ * address, so signing in there decides the destination. This card only says where to go.
+ */
+function ConsoleDoor() {
+  return (
+    <PaperBackground>
+      <div className="mx-auto flex min-h-screen w-full max-w-[1180px] flex-col px-5">
+        <header className="flex items-center justify-between py-5">
+          <a href="#/" aria-label="CloudBills home" className="rounded-sm">
+            <BrandLockup size={38} wordmarkClassName="text-2xl" />
+          </a>
+          <a
+            href="#/"
+            className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Public site
+          </a>
+        </header>
+
+        <main className="flex flex-1 items-center justify-center pb-16">
+          <div className="w-full max-w-md rounded-sm border border-border bg-card p-6 shadow-sm">
+            <span className="inline-flex size-9 items-center justify-center rounded-sm bg-primary/10 text-primary">
+              <Building2 className="size-4" />
+            </span>
+            <h1 className="mt-4 font-serif text-2xl leading-tight">CA firm console</h1>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              Sign in with the email written on your firm record. The console opens in place of
+              the books, with the same password as your CloudBills account.
+            </p>
+            <Button
+              className="mt-5 w-full"
+              onClick={() => navigate({ area: 'erp', erpScreen: 'login' })}
+            >
+              <KeyRound className="size-4" />
+              Sign in to open the console
+            </Button>
+            <p className="mt-3 text-center text-[11px] leading-relaxed text-muted-foreground">
+              A client signing in at the same form opens their own books.
+            </p>
+          </div>
+        </main>
+      </div>
+    </PaperBackground>
+  );
+}
 
 function SessionClock({ expiresAt, onExpire }: { expiresAt: number; onExpire: () => void }) {
   const [now, setNow] = useState(() => Date.now());
@@ -64,6 +113,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
   const expireGuard = useRef(false);
 
   const session = state.caFirmSession;
+  const demo = isDemoMode();
   const firm = session ? state.caFirms.find((candidate) => candidate.id === session.caFirmId) : undefined;
   const live = isAdminSessionLive(session, now);
 
@@ -99,7 +149,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
     };
   }, [live, dispatch]);
 
-  if (!session || !live) return <FirmLogin />;
+  if (!session || !live) return <ConsoleDoor />;
 
   if (!firm || !firm.active) {
     return (
@@ -223,7 +273,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
           <div className="flex items-center gap-2">
             <Logo size={24} />
             <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
-              CloudBills · local demo data
+              {demo ? 'CloudBills · local demo data' : 'CloudBills · saved to your account'}
             </span>
           </div>
           <a href="#/" className="text-[11px] text-muted-foreground hover:text-foreground">

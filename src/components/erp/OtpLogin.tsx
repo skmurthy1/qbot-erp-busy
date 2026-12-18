@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/cn';
 import { DEMO_OTP } from '@/lib/constants';
 import { cloudActive } from '@/lib/cloud';
-import { credentialOpens, findLoginAccount, type LoginAccount } from '@/lib/cafirm';
+import { credentialOpens, consoleFirmForEmail, findLoginAccount, type LoginAccount } from '@/lib/cafirm';
 import { credentialProblems, isSeededCredential } from '@/lib/credentials';
 import { isDemoMode } from '@/lib/demo';
 import { navigate } from '@/lib/route';
@@ -32,6 +32,8 @@ export function OtpLogin() {
   // J-3 — the account that just proved the issued password, held here so the change form can write
   // the new digest without the typed secret ever reaching the store.
   const [pending, setPending] = useState<LoginAccount | null>(null);
+  // The same change-password stage serves a firm whose console password was issued rather than chosen.
+  const [pendingFirm, setPendingFirm] = useState<string | null>(null);
   const [nextPassword, setNextPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [targetId, setTargetId] = useState<string | null>(null);
@@ -63,6 +65,7 @@ export function OtpLogin() {
     setTargetId(null);
     setDigits(['', '', '', '', '', '']);
     setPending(null);
+    setPendingFirm(null);
     setNextPassword('');
     setConfirmPassword('');
     setError('');
@@ -83,8 +86,36 @@ export function OtpLogin() {
     );
   };
 
+  const openConsole = (firmId: string, firmName: string, changed: boolean) => {
+    dispatch({ type: 'cafirm/login', caFirmId: firmId, now: Date.now() });
+    navigate({ area: 'firm', firmTab: 'overview' });
+    toast(
+      `Signed in to ${firmName}${changed ? ' · password updated' : ''}`,
+      'success',
+    );
+  };
+
   const submitNewPassword = () => {
     setError('');
+    if (pendingFirm) {
+      const firm = state.caFirms.find((candidate) => candidate.id === pendingFirm);
+      if (!firm) return;
+      const problems = credentialProblems(nextPassword, firm.loginId);
+      if (problems.length > 0) {
+        setError(`New password: ${problems.join(' ')}`);
+        return;
+      }
+      if (nextPassword !== confirmPassword) {
+        setError('The two passwords do not match.');
+        return;
+      }
+      dispatch({ type: 'cafirm/credentialChange', id: firm.id, password: nextPassword });
+      setNextPassword('');
+      setConfirmPassword('');
+      setPendingFirm(null);
+      openConsole(firm.id, firm.name, true);
+      return;
+    }
     if (!pending) return;
     const loginIdForRule = pending.user?.loginId ?? pending.client.credentials.portalId;
     const problems = credentialProblems(nextPassword, loginIdForRule);
@@ -118,6 +149,36 @@ export function OtpLogin() {
       setError('Enter the password for this account.');
       return;
     }
+    // A practice is identified by the email on its firm record. On a cloud host this screen is
+    // replaced by CloudLogin, which opens the console with the account password; here the digest on
+    // the firm record is the only secret behind it, so this form still checks that.
+    const firm = consoleFirmForEmail(state.caFirms, loginId);
+    if (firm) {
+      if (!firm.active) {
+        setError('This CA firm account is paused by CloudBills. Contact support to reactivate it.');
+        return;
+      }
+      if (!isDemoMode() && isSeededCredential(firm, firm.loginId)) {
+        setError(
+          'This is a seeded demo firm and is disabled on this deployment. Contact CloudBills to issue real firm credentials.',
+        );
+        return;
+      }
+      if (!credentialOpens(firm, password)) {
+        setError('Incorrect password for this CA firm login.');
+        setPassword('');
+        return;
+      }
+      if (firm.mustChangePassword) {
+        setPendingFirm(firm.id);
+        setPassword('');
+        setStage('change');
+        return;
+      }
+      openConsole(firm.id, firm.name, false);
+      return;
+    }
+
     const account = findLoginAccount(state.clients, loginId);
     if (!account) {
       setError('No account found for that email or user ID.');
@@ -419,12 +480,9 @@ export function OtpLogin() {
                     <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
                       Signed up here? Use your email
                     </p>
-                    <a
-                      href="#/firm/login"
-                      className="text-xs text-primary transition-colors hover:underline"
-                    >
-                      CA Login
-                    </a>
+                    <p className="text-xs text-muted-foreground">
+                      CA firm? Use the email on your firm record
+                    </p>
                   </div>
                 </form>
                 )
@@ -441,9 +499,11 @@ export function OtpLogin() {
                       Issued password in use
                     </p>
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                      {pending?.user
-                        ? `The password for ${pending.user.loginId} was issued by your CA firm, not chosen by you. Set your own before the books open.`
-                        : `The portal password for ${pending?.client.credentials.portalId} was issued to you. Set your own before the books open.`}
+                      {pendingFirm
+                        ? 'This console password was issued to the practice. Set the one your partners will remember before the console opens.'
+                        : pending?.user
+                          ? `The password for ${pending.user.loginId} was issued by your CA firm, not chosen by you. Set your own before the books open.`
+                          : `The portal password for ${pending?.client.credentials.portalId} was issued to you. Set your own before the books open.`}
                     </p>
                   </div>
                   <Field label="New password" htmlFor="login-new-password">
@@ -617,10 +677,10 @@ export function OtpLogin() {
                 Start a free trial
               </a>
               <a
-                href="#/firm/login"
+                href="#/"
                 className="text-muted-foreground transition-colors hover:text-foreground"
               >
-                CA Login
+                Public site
               </a>
             </div>
           </div>

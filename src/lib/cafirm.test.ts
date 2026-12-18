@@ -10,11 +10,13 @@ import {
 } from './credentials';
 import type { CaFirm, ClientUser, TenantClient } from '@/types/admin';
 import {
+  consoleFirmForEmail,
   credentialOpens,
   credentialSheet,
   findLoginAccount,
   firmCapacity,
   firmClients,
+  firmEmailTaken,
   isValidCredentialPassword,
   isValidLoginId,
   loginIdTaken,
@@ -229,5 +231,35 @@ describe('CA firm helpers', () => {
     expect(sheet).not.toContain('Portal@26');
     expect(sheet).not.toContain(CREDENTIAL_PREFIX);
     expect(sheet).toContain('password');
+  });
+});
+
+describe('consoleFirmForEmail', () => {
+  it('opens the console for the active firm whose record carries that email', () => {
+    const firms = [firm({ email: 'Vidya@CA.in' }), firm({ id: 'cf-2', email: '' })];
+    expect(consoleFirmForEmail(firms, '  vidya@ca.in ')?.id).toBe('cf-test');
+    expect(consoleFirmForEmail(firms, 'nobody@ca.in')).toBeNull();
+    expect(consoleFirmForEmail(firms, '')).toBeNull();
+  });
+
+  it('refuses to guess when two firms share the address or the firm is paused', () => {
+    expect(
+      consoleFirmForEmail(
+        [firm({ email: 'a@ca.in' }), firm({ id: 'cf-2', email: 'A@CA.IN' })],
+        'a@ca.in',
+      ),
+    ).toBeNull();
+    expect(consoleFirmForEmail([firm({ email: 'a@ca.in', active: false })], 'a@ca.in')).toBeNull();
+  });
+});
+
+describe('firmEmailTaken', () => {
+  it('reports the address another firm already signs in with', () => {
+    const firms = [firm({ email: 'vidya@ca.in' })];
+    expect(firmEmailTaken(firms, ' Vidya@CA.in ')).toBe(true);
+    expect(firmEmailTaken(firms, 'other@ca.in')).toBe(false);
+    expect(firmEmailTaken(firms, '')).toBe(false);
+    // Editing the record that already holds it is not a clash.
+    expect(firmEmailTaken(firms, 'vidya@ca.in', 'cf-test')).toBe(false);
   });
 });

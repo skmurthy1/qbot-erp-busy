@@ -1,4 +1,4 @@
-import { Building2, Copy, KeyRound, LogIn, Plus, Power } from 'lucide-react';
+import { Building2, Copy, KeyRound, LogIn, Mail, Plus, Power } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/Toast';
 import type { CaFirm, ISODate } from '@/types/admin';
 import {
   firmClients,
+  firmEmailTaken,
   isValidCredentialPassword,
   isValidLoginId,
   loginIdTaken,
@@ -63,6 +64,11 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
   const [draft, setDraft] = useState({ ...EMPTY_DRAFT });
   const [formError, setFormError] = useState('');
   const [issue, setIssue] = useState<IssueSheet | null>(null);
+  // The record email is the console sign-in address, so it has to be changeable without re-creating
+  // the practice.
+  const [emailEdit, setEmailEdit] = useState<{ id: string; name: string } | null>(null);
+  const [emailDraft, setEmailDraft] = useState('');
+  const [emailError, setEmailError] = useState('');
 
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -72,6 +78,7 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
         firm.name.toLowerCase().includes(needle) ||
         firm.loginId.toLowerCase().includes(needle) ||
         firm.ownerName.toLowerCase().includes(needle) ||
+        firm.email.toLowerCase().includes(needle) ||
         firm.mobile.includes(needle)
       );
     });
@@ -108,6 +115,28 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
     toast(`New password issued for ${firm.loginId} · shown once`, 'success');
   };
 
+  const openEmailEdit = (firm: CaFirm) => {
+    setEmailDraft(firm.email);
+    setEmailError('');
+    setEmailEdit({ id: firm.id, name: firm.name });
+  };
+
+  const saveEmailEdit = () => {
+    if (!emailEdit) return;
+    const value = emailDraft.trim();
+    if (!isValidEmail(value)) {
+      setEmailError('Enter the email address the practice signs in with.');
+      return;
+    }
+    if (firmEmailTaken(state.caFirms, value, emailEdit.id)) {
+      setEmailError('Another CA firm already signs in with that address.');
+      return;
+    }
+    dispatch({ type: 'cafirm/update', id: emailEdit.id, patch: { email: value } });
+    toast(`${emailEdit.name} signs in with ${value}`, 'success');
+    setEmailEdit(null);
+  };
+
   const openCreate = () => {
     setDraft({ ...EMPTY_DRAFT, password: newCredentialPassword() });
     setFormError('');
@@ -134,8 +163,16 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
       setFormError('Enter a valid 10-digit mobile number.');
       return;
     }
-    if (email && !isValidEmail(email)) {
+    if (!email) {
+      setFormError('The sign-in email is required. It is the address the practice opens its console with.');
+      return;
+    }
+    if (!isValidEmail(email)) {
       setFormError('The email address does not look valid.');
+      return;
+    }
+    if (firmEmailTaken(state.caFirms, email)) {
+      setFormError('Another CA firm already signs in with that email.');
       return;
     }
     if (!isValidLoginId(loginId)) {
@@ -169,7 +206,7 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
       secret: draft.password,
       maxClients: firm.maxClients || MAX_FIRM_CLIENTS,
     });
-    toast(`${firm.name} created · share ${firm.loginId}`, 'success');
+    toast(`${firm.name} created · signs in with ${firm.email}`, 'success');
   };
 
   return (
@@ -178,8 +215,9 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
         <div>
           <h2 className="font-serif text-2xl leading-tight">CA firms</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Issue a super login to a practice. The firm then creates client books (up to{' '}
-            {MAX_FIRM_CLIENTS.toLocaleString('en-IN')} per firm) and manages their user IDs.
+            A practice opens its console with the email on its record. The firm then creates
+            client books (up to {MAX_FIRM_CLIENTS.toLocaleString('en-IN')} per firm) and manages
+            their user IDs.
           </p>
         </div>
         <Button size="sm" onClick={openCreate}>
@@ -213,7 +251,7 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search CA firms, logins or partners"
+          placeholder="Search CA firms, emails or partners"
           aria-label="Search CA firms"
           className="max-w-xs"
         />
@@ -227,7 +265,7 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
           <Building2 className="mx-auto size-6 text-muted-foreground" />
           <p className="mt-3 text-sm font-medium">No CA firms yet</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Issue the first super login to a chartered accountant practice.
+            Add the first chartered accountant practice and set its sign-in email.
           </p>
           <Button size="sm" className="mt-4" onClick={openCreate}>
             <Plus className="size-3.5" />
@@ -288,15 +326,22 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
                         <button
                           type="button"
                           onClick={async () => {
-                            // Only the login ID is copied. There is nothing secret left in the row
-                            // to copy, and a password that travels in a clipboard is the one that
-                            // ends up in a group chat.
+                            // Only the sign-in address is copied. There is nothing secret left in
+                            // the row to copy, and a password that travels in a clipboard is the
+                            // one that ends up in a group chat.
                             const ok = await copyToClipboard(
-                              `${firm.name} · CA firm console #/firm/login · Login ID ${firm.loginId}`,
+                              `${firm.name} · CA console at #/erp/login · ${
+                                firm.email
+                                  ? `sign in with ${firm.email}`
+                                  : 'no sign-in email on this record yet'
+                              }`,
                             );
-                            toast(ok ? 'Firm login ID copied' : 'Copy failed', ok ? 'success' : 'error');
+                            toast(
+                              ok ? 'Console sign-in details copied' : 'Copy failed',
+                              ok ? 'success' : 'error',
+                            );
                           }}
-                          aria-label="Copy firm login ID"
+                          aria-label="Copy console sign-in details"
                           className="transition-colors hover:text-foreground"
                         >
                           <Copy className="size-3" />
@@ -324,6 +369,15 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
                           className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                         >
                           <KeyRound className="size-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEmailEdit(firm)}
+                          title="Change the console sign-in email"
+                          aria-label={`Change sign-in email for ${firm.name}`}
+                          className="rounded-sm p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          <Mail className="size-3.5" />
                         </button>
                         <button
                           type="button"
@@ -362,7 +416,7 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="New CA firm"
-        description="This becomes the practice's super login. They manage their own client firms."
+        description="The email on this record is how the practice opens its console. They manage their own client firms."
         size="md"
         footer={
           <>
@@ -413,7 +467,7 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
               className="font-mono tabular-nums"
             />
           </Field>
-          <Field label="Email (optional)" htmlFor="ca-email">
+          <Field label="Console sign-in email" htmlFor="ca-email">
             <Input
               id="ca-email"
               type="email"
@@ -466,7 +520,8 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
           ) : (
             <p className="sm:col-span-2 text-[11px] leading-relaxed text-muted-foreground">
               The firm can create up to {MAX_FIRM_CLIENTS.toLocaleString('en-IN')} client
-              firms. Share the login ID and password with the practice once created.
+              firms. On this site the practice signs in with the email above; the login ID and
+              password open a console on a copy the practice hosts itself.
             </p>
           )}
         </div>
@@ -505,10 +560,17 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
                 {issue.name}
               </p>
               <p className="mt-2 text-sm">
-                Login ID · <span className="font-mono">{issue.loginId}</span>
+                Sign in with ·{' '}
+                <span className="font-mono">
+                  {state.caFirms.find((candidate) => candidate.id === issue.firmId)?.email ||
+                    'no email on this record yet'}
+                </span>
               </p>
               <p className="mt-1 text-sm">
-                Password · <span className="font-mono text-primary">{issue.secret}</span>
+                Firm ID · <span className="font-mono">{issue.loginId}</span>
+              </p>
+              <p className="mt-1 text-sm">
+                Console password · <span className="font-mono text-primary">{issue.secret}</span>
               </p>
               <p className="mt-1 text-sm">
                 Cap · <span className="font-mono">{issue.maxClients.toLocaleString('en-IN')} client firms</span>
@@ -519,25 +581,74 @@ export function CaFirmsTab({ today }: { today: ISODate }) {
               size="sm"
               className="w-full"
               onClick={async () => {
+                const email = state.caFirms.find((candidate) => candidate.id === issue.firmId)?.email;
                 const ok = await copyToClipboard(
-                  `${issue.name}\nCA firm console: #/firm/login\nLogin ID: ${issue.loginId}\nPassword: ${issue.secret}`,
+                  `${issue.name}\nCA console: sign in at #/erp/login${
+                    email ? ` with ${email}` : ''
+                  }\nFirm ID: ${issue.loginId}\nConsole password: ${issue.secret}`,
                 );
-                toast(ok ? 'Super login copied' : 'Copy failed', ok ? 'success' : 'error');
+                toast(ok ? 'Console details copied' : 'Copy failed', ok ? 'success' : 'error');
               }}
             >
               <Copy className="size-3.5" />
-              Copy super login
+              Copy console details
             </Button>
             <p className="rounded-sm border border-brand-amber/40 bg-brand-amber/[0.07] px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-              Stored as a digest. The practice has to set its own password the first time it
-              signs in, and this dialog is the only place the issued one is ever printed.
+              The password is stored as a digest, and this dialog is the only place the issued one
+              is ever printed. It opens a console on a copy of CloudBills that the practice hosts
+              itself. On this site the console opens at the same sign-in form with the email on this
+              record and that account&apos;s own CloudBills password.
             </p>
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Send these details to the practice. They sign in at the CA firm console and
-              create client firms, user IDs and passwords themselves.
+              Send these details to the practice. It signs in at the ordinary CloudBills login with
+              the email on its record, then creates client firms, user IDs and passwords itself.
             </p>
           </div>
         ) : null}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(emailEdit)}
+        onClose={() => setEmailEdit(null)}
+        title="Console sign-in email"
+        description={emailEdit?.name}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setEmailEdit(null)}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={saveEmailEdit}>
+              <Mail className="size-3.5" />
+              Save email
+            </Button>
+          </>
+        }
+      >
+        <Field label="Email the practice signs in with" htmlFor="ca-email-edit">
+          <Input
+            id="ca-email-edit"
+            type="email"
+            data-autofocus
+            value={emailDraft}
+            onChange={(event) => {
+              setEmailDraft(event.target.value);
+              setEmailError('');
+            }}
+            placeholder="partner@capractice.in"
+          />
+        </Field>
+        {emailError ? (
+          <p role="alert" className="mt-2 text-xs text-brand-red">
+            {emailError}
+          </p>
+        ) : (
+          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+            Use the address on the practice&apos;s CloudBills account — that account&apos;s own
+            password opens the console. Once an email sits on a firm record, signing in with it
+            opens the console instead of that account&apos;s books.
+          </p>
+        )}
       </Dialog>
     </div>
   );
