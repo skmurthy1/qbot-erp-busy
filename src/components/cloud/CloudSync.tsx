@@ -23,6 +23,15 @@ import {
 } from '@/services/cloud';
 import { sealConsolePin } from '@/lib/credentials';
 import { setCloudFlush } from '@/lib/cloudFlush';
+import {
+  BUILD_CHECK_MS,
+  canReloadNow,
+  fetchLatestBuild,
+  isStaleBuild,
+  recordReloadAttempt,
+  runningBuildEntry,
+  shouldAttemptReload,
+} from '@/lib/buildWatch';
 import { navigate } from '@/lib/route';
 import { isAdminSessionLive } from '@/lib/session';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
@@ -92,6 +101,10 @@ export function CloudSync({ children }: { children: ReactNode }) {
   const pendingRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const inflightRef = useRef<Promise<boolean> | null>(null);
+  // True while the operator sits on a sign-in surface: the login/signup route or the
+  // cloud gate. There a stale bundle must give way even mid-typing, because it is the
+  // bundle that would pick the destination after sign-in.
+  const signInSurfaceRef = useRef(false);
   stateRef.current = state;
   snapshotRef.current = cloud;
 
@@ -432,6 +445,69 @@ export function CloudSync({ children }: { children: ReactNode }) {
     return () => window.clearInterval(id);
   }, [active, pushTracked]);
 
+  // A tab left open across a release keeps running the bundle it loaded, and a changed
+  // hash never reloads the page — so an old sign-in flow can still be deciding where the
+  // operator lands. Ask the server which entry bundle it serves now; when it is newer,
+  // save the workspace and reload onto it, but never out from under an edit or a dialog.
+  useEffect(() => {
+    if (!active) return;
+    let disposed = false;
+    let checking = false;
+    const check = () => {
+      if (disposed || checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      void (async () => {
+        try {
+          const entry = runningBuildEntry(
+            Array.from(document.querySelectorAll<HTMLScriptElement>('script[type="module"][src]')).map(
+              (script) => script.src,
+            ),
+          );
+          if (!entry) return;
+          const latest = await fetchLatestBuild();
+          if (disposed || !latest || !isStaleBuild(entry, latest)) return;
+          const canReload = () =>
+            document.visibilityState === 'visible' &&
+            (signInSurfaceRef.current ||
+              canReloadNow(
+                document.activeElement,
+                Boolean(
+                  document.querySelector(
+                    '[role="dialog"][aria-modal="true"]:not([data-cloud-gate])',
+                  ),
+                ),
+              ));
+          if (!canReload()) return;
+          if (!shouldAttemptReload(window.sessionStorage, entry, latest, Date.now())) return;
+          const saved = await flushNow().catch(() => false);
+          if (disposed || !saved || snapshotRef.current.stage === 'conflict') return;
+          if (!canReload()) return;
+          recordReloadAttempt(window.sessionStorage, entry, latest, Date.now());
+          window.location.reload();
+        } catch {
+          // Offline, or a host without the route: try again on the next tick.
+        } finally {
+          checking = false;
+        }
+      })();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    void Promise.resolve().then(check);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('hashchange', check);
+    window.addEventListener('focus', check);
+    const id = window.setInterval(check, BUILD_CHECK_MS);
+    return () => {
+      disposed = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('hashchange', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [active, flushNow]);
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
@@ -561,11 +637,14 @@ export function CloudSync({ children }: { children: ReactNode }) {
     void push(snapshotRef.current.version, stateRef.current);
   };
 
+  const authRoute =
+    route.area === 'erp' && (route.erpScreen === 'login' || route.erpScreen === 'signup');
   const gated =
     panelOpen ||
     (cloud.stage === 'signed-out' &&
       gateForRoute(route.area, route.erpScreen) &&
       !gateDismissed);
+  signInSurfaceRef.current = gated || authRoute;
 
   useEffect(() => {
     if (!gated) return;
@@ -622,9 +701,6 @@ export function CloudSync({ children }: { children: ReactNode }) {
   }, [gated, closeGate]);
 
   if (!active) return <>{children}</>;
-
-  const authRoute =
-    route.area === 'erp' && (route.erpScreen === 'login' || route.erpScreen === 'signup');
 
   const tone =
     cloud.stage === 'conflict' || cloud.stage === 'unavailable'
@@ -778,6 +854,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
             ref={gateRef}
             role="dialog"
             aria-modal="true"
+            data-cloud-gate="true"
             aria-labelledby="cloud-gate-title"
             aria-describedby="cloud-gate-description"
             tabIndex={-1}

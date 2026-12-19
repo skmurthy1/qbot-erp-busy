@@ -412,6 +412,36 @@ export function createNexoraServer(options = {}) {
       return;
     }
 
+    // The entry bundle this deployment serves right now. An open tab compares it with the
+    // script it loaded and reloads onto a newer build instead of running a stale one.
+    if (pathname === '/api/version') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, {
+          ...SECURITY_HEADERS,
+          allow: 'GET, HEAD',
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        res.end();
+        return;
+      }
+      let build = null;
+      try {
+        const html = await readFile(join(PUBLIC_DIR, 'index.html'), 'utf8');
+        const match = html.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/);
+        if (match) build = match[1];
+      } catch {
+        // No built shell in this directory: answer with no build rather than an error.
+      }
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ build }));
+      return;
+    }
+
     if (pathname === '/api' || pathname.startsWith('/api/')) {
       let body;
       try {
