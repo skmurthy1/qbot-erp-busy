@@ -45,6 +45,7 @@ describe('parseRoute', () => {
     const route = parseRoute('#/firm/clients');
     expect(route.area).toBe('firm');
     expect(route.firmTab).toBe('clients');
+    expect(parseRoute('#/firm/backup').firmTab).toBe('backup');
     expect(parseRoute('#/firm/nope').firmTab).toBe('overview');
     expect(parseRoute('#/firm').firmTab).toBe('overview');
   });
@@ -68,11 +69,13 @@ describe('public site pages', () => {
     expect(sitePagePath('demo')).toBe('/demo');
     expect(sitePagePath('pricing')).toBe('/pricing');
     expect(sitePagePath('portals')).toBe('/portals');
+    expect(sitePagePath('privacy')).toBe('/privacy');
   });
 
   it('recognises page paths, tolerating a trailing slash', () => {
     expect(sitePageForPath('/product')).toBe('product');
     expect(sitePageForPath('/pricing/')).toBe('pricing');
+    expect(sitePageForPath('/privacy')).toBe('privacy');
     expect(sitePageForPath('/')).toBe('home');
     expect(sitePageForPath('/sitemap.xml')).toBeNull();
     expect(sitePageForPath('/nope')).toBeNull();

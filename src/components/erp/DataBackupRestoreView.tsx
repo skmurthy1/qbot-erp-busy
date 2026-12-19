@@ -27,6 +27,9 @@ import { formatDate, nowISO } from '@/lib/date';
 import { slugify } from '@/lib/id';
 import { formatINR, formatINRDecimal } from '@/lib/money';
 import { buildTallyXml, parseTallyXml, planTallyImport, tallyImportSummary, type TallyImportResult } from '@/lib/tallyXml';
+import { backupFileName } from '@/lib/driveBackup';
+import { DriveBackupPanel } from '@/components/drive/DriveBackupPanel';
+import { useDriveBackup } from '@/components/drive/useDriveBackup';
 import { downloadText, downloadWorkbook as writeWorkbook } from '@/services/adminService';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { datasetFor } from '@/state/selectors';
@@ -78,6 +81,16 @@ export function DataBackupRestoreView({
   };
 
   const [result, setResult] = useState<BusyParseResult | null>(null);
+  // The Drive copy is the same JSON this page downloads, written to the operator's own Google account.
+  const driveBackup = useDriveBackup({
+    clients: [client],
+    today,
+    build: (one) => ({
+      name: backupFileName(one, today),
+      text: JSON.stringify(makeBackup(one, plan, dataset), null, 2),
+    }),
+  });
+
   const [sourceName, setSourceName] = useState('');
   const [readError, setReadError] = useState('');
   /** Kept apart from the BUSY panel's error so a refused restore shows where it happened. */
@@ -710,6 +723,42 @@ export function DataBackupRestoreView({
               Accepts CloudBills backups and admin client exports · demo
             </p>
           </div>
+        </section>
+      </div>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <DriveBackupPanel
+          backup={driveBackup}
+          labelFor={() => client.businessName}
+          allowed={mayExport}
+          deniedNote="This operator may not export data, so Drive backups stay off. The owner grants “Export and back up” under Security (Alt+O)."
+        />
+        <section className="rounded-sm border border-border bg-card">
+          <div className="border-b border-border px-4 py-3">
+            <h2 className="font-serif text-base">What a Drive copy holds</h2>
+          </div>
+          <ul className="space-y-2.5 px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">
+            <li className="flex gap-2">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
+              The same JSON this page downloads: client, plan, every table and the SHA-256 manifest that a
+              restore is checked against.
+            </li>
+            <li className="flex gap-2">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
+              One file per firm per day, named with the firm and the date, rewritten in place instead of
+              piling up copies.
+            </li>
+            <li className="flex gap-2">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
+              Only the files CloudBills itself created — the permission Google gives is per-file, so the
+              rest of the Drive is never readable from here.
+            </li>
+            <li className="flex gap-2">
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              Copies happen while a CloudBills window is open. Google expires the permission about hourly,
+              so an open window asks for one click each hour to keep going.
+            </li>
+          </ul>
         </section>
       </div>
 

@@ -39,7 +39,7 @@ const INTAKE_BODY_CAP = INTAKE_BODY_LIMIT_BYTES + 64 * 1024;
  * shell for these paths only; every other unknown path still gets the 404 page, so
  * a typo cannot quietly become a soft 404.
  */
-const SITE_PAGES = new Set(['/product', '/demo', '/pricing', '/portals']);
+const SITE_PAGES = new Set(['/product', '/demo', '/pricing', '/portals', '/privacy']);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -67,11 +67,14 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'self'",
   "object-src 'none'",
-  "script-src 'self'",
+  // Google's sign-in library for Drive backups: its script, its popup frame, and the two hosts the
+  // browser talks to afterwards. Nothing here lets a third party script the app.
+  "script-src 'self' https://accounts.google.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://accounts.google.com https://www.googleapis.com",
+  "frame-src 'self' https://accounts.google.com",
   "media-src 'self' blob:",
   "manifest-src 'self'",
 ].join('; ');
@@ -82,6 +85,8 @@ const SECURITY_HEADERS = {
   'x-frame-options': 'SAMEORIGIN',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  // Google's popup has to keep its handle on this window to hand the token back.
+  'cross-origin-opener-policy': 'same-origin-allow-popups',
   'content-security-policy': CONTENT_SECURITY_POLICY,
 };
 

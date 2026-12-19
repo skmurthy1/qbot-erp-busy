@@ -22,7 +22,7 @@ describe('seoForRoute', () => {
   });
 
   it('gives each public page its own indexable document', () => {
-    const pages: SitePage[] = ['home', 'product', 'demo', 'pricing', 'portals'];
+    const pages: SitePage[] = ['home', 'product', 'demo', 'pricing', 'portals', 'privacy'];
     const seo = pages.map((sitePage) => seoForRoute(route({ area: 'landing', sitePage })));
     expect(new Set(seo.map((entry) => entry.title)).size).toBe(pages.length);
     expect(new Set(seo.map((entry) => entry.description)).size).toBe(pages.length);

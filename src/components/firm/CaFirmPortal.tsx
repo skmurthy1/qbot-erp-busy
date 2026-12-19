@@ -1,6 +1,7 @@
 import {
   ArrowUpRight,
   Building2,
+  DatabaseBackup,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -19,12 +20,14 @@ import { navigate } from '@/lib/route';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { useToday } from '@/state/useToday';
 import { FirmClients } from './FirmClients';
+import { FirmBackup } from './FirmBackup';
 import { FirmOverview } from './FirmOverview';
 import { FirmUsers } from './FirmUsers';
 
-const NAV: { tab: 'overview' | 'clients' | 'users'; label: string; icon: typeof Users }[] = [
+const NAV: { tab: 'overview' | 'clients' | 'users' | 'backup'; label: string; icon: typeof Users }[] = [
   { tab: 'overview', label: 'Overview', icon: LayoutDashboard },
   { tab: 'clients', label: 'Client firms', icon: Building2 },
+  { tab: 'backup', label: 'Data & backup', icon: DatabaseBackup },
   { tab: 'users', label: 'Users & access', icon: Users },
 ];
 
@@ -197,7 +200,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
         href={`#/firm/${item.tab}`}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex items-center gap-2 rounded-sm px-3 py-2 text-sm transition-colors',
+          'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm px-3 py-2 text-sm transition-colors',
           active
             ? 'bg-card font-medium text-foreground shadow-sm'
             : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
@@ -267,6 +270,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
 
         {route.firmTab === 'clients' ? <FirmClients firm={firm} today={today} /> : null}
         {route.firmTab === 'users' ? <FirmUsers firm={firm} today={today} /> : null}
+        {route.firmTab === 'backup' ? <FirmBackup firm={firm} today={today} /> : null}
         {route.firmTab === 'overview' ? <FirmOverview firm={firm} today={today} /> : null}
 
         <footer className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">

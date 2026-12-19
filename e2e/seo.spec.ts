@@ -36,6 +36,7 @@ test('each public page is served at a real URL with its own head', async ({ page
     { path: '/demo', canonical: `${APEX}demo`, title: /Demo · Watch the ledger/ },
     { path: '/pricing', canonical: `${APEX}pricing`, title: /Pricing · Plans/ },
     { path: '/portals', canonical: `${APEX}portals`, title: /Portals · Client and CA firm/ },
+    { path: '/privacy', canonical: `${APEX}privacy`, title: /Privacy policy · CloudBills/ },
   ];
 
   for (const entry of pages) {

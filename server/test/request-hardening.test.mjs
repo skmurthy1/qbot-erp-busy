@@ -173,7 +173,7 @@ test('static assets are cached immutably and missing assets are 404, not the she
   assert.equal(page.status, 301);
   assert.equal(page.headers.location, '/');
 
-  for (const path of ['/product', '/demo', '/pricing', '/portals', '/pricing/']) {
+  for (const path of ['/product', '/demo', '/pricing', '/portals', '/privacy', '/pricing/']) {
     const sitePage = await call(port, path);
     assert.equal(sitePage.status, 200, `${path} should serve the app shell`);
     assert.match(sitePage.headers['content-type'], /text\/html/);
@@ -205,6 +205,19 @@ test('the canonical host redirects www to the apex and text responses are gzippe
   })) {
     assert.match(home.headers[name], value, `${name} should be set on the document`);
   }
+});
+
+test('the document policy lets Google sign-in and Drive through and keeps the popup opener alive', async (t) => {
+  const port = await start(t);
+  const home = await call(port, '/');
+  const csp = home.headers['content-security-policy'];
+
+  // The backup screens load Google's library, let it open its own window, then call Drive from the page.
+  assert.match(csp, /script-src [^;]*https:\/\/accounts\.google\.com/);
+  assert.match(csp, /frame-src [^;]*https:\/\/accounts\.google\.com/);
+  assert.match(csp, /connect-src [^;]*https:\/\/accounts\.google\.com/);
+  assert.match(csp, /connect-src [^;]*https:\/\/www\.googleapis\.com/);
+  assert.equal(home.headers['cross-origin-opener-policy'], 'same-origin-allow-popups');
 });
 
 test('the apex comes from the first allowed origin when no canonical host is given', async (t) => {

@@ -7,6 +7,7 @@ import { Hero } from './Hero';
 import { LandingFooter } from './LandingFooter';
 import { LandingHeader } from './LandingHeader';
 import { PricingSection } from './PricingSection';
+import { PrivacyPolicy } from './PrivacyPolicy';
 import { SiteOverview } from './SiteOverview';
 import { SitePageIntro } from './SitePageIntro';
 import { useAppState } from '@/state/AppStateProvider';
@@ -68,6 +69,8 @@ export function FrontendLandingPage({ sitePage }: { sitePage: SitePage }) {
             <GatewaySection showHeading={false} />
           </>
         ) : null}
+
+        {sitePage === 'privacy' ? <PrivacyPolicy /> : null}
       </main>
       <LandingFooter />
     </PaperBackground>

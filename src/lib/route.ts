@@ -1,11 +1,12 @@
 export type Area = 'landing' | 'erp' | 'admin' | 'marketing' | 'firm';
 /** The public marketing site is a set of real pages, one per address. */
-export type SitePage = 'home' | 'product' | 'demo' | 'pricing' | 'portals';
+export type SitePage = 'home' | 'product' | 'demo' | 'pricing' | 'portals' | 'privacy';
 export type AdminTab = 'clients' | 'cafirms' | 'subscriptions' | 'pricing' | 'automation';
 export type FirmTab =
   | 'overview'
   | 'clients'
   | 'users'
+  | 'backup'
   | 'identity'
   | 'staff'
   | 'compliance'
@@ -77,6 +78,7 @@ const SITE_PAGE_PATHS: Record<SitePage, string> = {
   demo: '/demo',
   pricing: '/pricing',
   portals: '/portals',
+  privacy: '/privacy',
 };
 
 export function sitePagePath(page: SitePage): string {
@@ -118,6 +120,7 @@ const FIRM_TABS: FirmTab[] = [
   'overview',
   'clients',
   'users',
+  'backup',
   'identity',
   'staff',
   'compliance',

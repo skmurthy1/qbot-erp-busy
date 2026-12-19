@@ -50,6 +50,13 @@ const SITE_PAGES: Record<SitePage, RouteSeo> = {
     canonical: `${SITE_ORIGIN}/portals`,
     robots: INDEXABLE,
   },
+  privacy: {
+    title: 'Privacy policy · CloudBills',
+    description:
+      'How CloudBills handles account details, books, uploaded documents and the optional Google Drive backup — what is stored, where, and for how long.',
+    canonical: `${SITE_ORIGIN}/privacy`,
+    robots: INDEXABLE,
+  },
 };
 
 /**

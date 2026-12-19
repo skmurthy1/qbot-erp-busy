@@ -82,7 +82,12 @@ export function LandingFooter() {
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
           <span>© 2026 CloudBills</span>
-          <span>Made for Indian businesses</span>
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <PageLink href="/privacy" className="transition-colors hover:text-foreground">
+              Privacy policy
+            </PageLink>
+            <span>Made for Indian businesses</span>
+          </span>
         </div>
       </div>
     </footer>
