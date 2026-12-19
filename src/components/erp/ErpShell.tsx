@@ -127,6 +127,7 @@ const NAV: {
   feature?: keyof CompanyFeatures;
 }[] = [
   { screen: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+  { screen: 'backup', label: 'Data & backup', icon: DatabaseBackup },
   { screen: 'daybook', label: 'Day book', icon: BookOpenCheck },
   { screen: 'profit-loss', label: 'Profit & loss', icon: TrendingUp },
   { screen: 'balance-sheet', label: 'Balance sheet', icon: Landmark },
@@ -160,7 +161,6 @@ const NAV: {
   { screen: 'audit', label: 'Audit trail', icon: ShieldCheck },
   { screen: 'security', label: 'Security control', icon: UserCog },
   { screen: 'subscription', label: 'My subscription', icon: CreditCard },
-  { screen: 'backup', label: 'Data & backup', icon: DatabaseBackup },
 ];
 
 /**
@@ -245,7 +245,7 @@ const TITLES: Record<string, { title: string; description: string }> = {
     description: 'Who may work in this company, what each operator is allowed to do and the risks still open.',
   },
   subscription: { title: 'My subscription', description: 'Plan, invoices, payment methods and auto-renewal.' },
-  backup: { title: 'Data & backup', description: 'Migrate BUSY data, export a branch or take a JSON backup.' },
+  backup: { title: 'Data & backup', description: 'Back up to Google Drive, migrate BUSY data, export a branch or take a JSON backup.' },
 };
 
 function voucherShortcut(event: KeyboardEvent): VoucherType | null {

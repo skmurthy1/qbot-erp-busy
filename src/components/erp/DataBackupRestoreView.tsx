@@ -378,6 +378,42 @@ export function DataBackupRestoreView({
           stay greyed out until the owner grants the right under Security control (Alt+O).
         </p>
       ) : null}
+      <div className="grid gap-4 md:grid-cols-2">
+        <DriveBackupPanel
+          backup={driveBackup}
+          labelFor={() => client.businessName}
+          allowed={mayExport}
+          deniedNote="This operator may not export data, so Drive backups stay off. The owner grants “Export and back up” under Security (Alt+O)."
+        />
+        <section className="rounded-sm border border-border bg-card">
+          <div className="border-b border-border px-4 py-3">
+            <h2 className="font-serif text-base">What a Drive copy holds</h2>
+          </div>
+          <ul className="space-y-2.5 px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">
+            <li className="flex gap-2">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
+              The same JSON this page downloads: client, plan, every table and the SHA-256 manifest that a
+              restore is checked against.
+            </li>
+            <li className="flex gap-2">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
+              One file per firm per day, named with the firm and the date, rewritten in place instead of
+              piling up copies.
+            </li>
+            <li className="flex gap-2">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
+              Only the files CloudBills itself created — the permission Google gives is per-file, so the
+              rest of the Drive is never readable from here.
+            </li>
+            <li className="flex gap-2">
+              <Info className="mt-0.5 size-3.5 shrink-0" />
+              Copies happen while a CloudBills window is open. Google expires the permission about hourly,
+              so an open window asks for one click each hour to keep going.
+            </li>
+          </ul>
+        </section>
+      </div>
+
       <section className="rounded-sm border border-border bg-card">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-4">
           <div className="max-w-xl">
@@ -723,42 +759,6 @@ export function DataBackupRestoreView({
               Accepts CloudBills backups and admin client exports · demo
             </p>
           </div>
-        </section>
-      </div>
-
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <DriveBackupPanel
-          backup={driveBackup}
-          labelFor={() => client.businessName}
-          allowed={mayExport}
-          deniedNote="This operator may not export data, so Drive backups stay off. The owner grants “Export and back up” under Security (Alt+O)."
-        />
-        <section className="rounded-sm border border-border bg-card">
-          <div className="border-b border-border px-4 py-3">
-            <h2 className="font-serif text-base">What a Drive copy holds</h2>
-          </div>
-          <ul className="space-y-2.5 px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">
-            <li className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
-              The same JSON this page downloads: client, plan, every table and the SHA-256 manifest that a
-              restore is checked against.
-            </li>
-            <li className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
-              One file per firm per day, named with the firm and the date, rewritten in place instead of
-              piling up copies.
-            </li>
-            <li className="flex gap-2">
-              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand-green" />
-              Only the files CloudBills itself created — the permission Google gives is per-file, so the
-              rest of the Drive is never readable from here.
-            </li>
-            <li className="flex gap-2">
-              <Info className="mt-0.5 size-3.5 shrink-0" />
-              Copies happen while a CloudBills window is open. Google expires the permission about hourly,
-              so an open window asks for one click each hour to keep going.
-            </li>
-          </ul>
         </section>
       </div>
 
