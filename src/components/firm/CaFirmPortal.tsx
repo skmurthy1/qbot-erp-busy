@@ -129,6 +129,15 @@ export function CaFirmPortal({ route }: { route: Route }) {
     expireGuard.current = false;
   }, [session?.expiresAt]);
 
+  const signOut = useCallback(() => {
+    dispatch({ type: 'cafirm/logout' });
+    // The console session and the cloud account must end together, or a reload or the
+    // door's sign-in link restores the console automatically from the live cloud session.
+    window.dispatchEvent(new Event('nexora:cloud-signout'));
+    toast('Signed out of the CA console');
+    navigate({ area: 'firm', firmTab: 'overview' });
+  }, [dispatch, toast]);
+
   const handleExpire = useCallback(() => {
     if (expireGuard.current) return;
     expireGuard.current = true;
@@ -169,14 +178,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
             support to reactivate the console.
           </p>
           <div className="mt-5 flex gap-2">
-            <Button
-              onClick={() => {
-                dispatch({ type: 'cafirm/logout' });
-                navigate({ area: 'firm', firmTab: 'overview' });
-              }}
-            >
-              Sign out
-            </Button>
+            <Button onClick={signOut}>Sign out</Button>
             <a
               href="#/"
               className="inline-flex h-10 items-center rounded-sm border border-border bg-card px-4 text-sm transition-colors hover:bg-muted"
@@ -242,15 +244,7 @@ export function CaFirmPortal({ route }: { route: Route }) {
               <ArrowUpRight className="size-3.5" />
               Client sign in
             </a>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                dispatch({ type: 'cafirm/logout' });
-                toast('Signed out of the CA console');
-                navigate({ area: 'firm', firmTab: 'overview' });
-              }}
-            >
+            <Button variant="secondary" size="sm" onClick={signOut}>
               <LogOut className="size-3.5" />
               Sign out
             </Button>

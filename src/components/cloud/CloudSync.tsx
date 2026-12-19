@@ -221,7 +221,16 @@ export function CloudSync({ children }: { children: ReactNode }) {
       timerRef.current = null;
     }
     if (snapshotRef.current.account && mayPush(snapshotRef.current)) {
-      await pushTracked(snapshotRef.current.version, { ...stateRef.current, erpSession: null });
+      // The caller's logout dispatch has not re-rendered yet, so the stored copy is trimmed
+      // here: neither a day-book session nor a console session may survive a sign-out.
+      const before = stateRef.current;
+      const fromFirm = before.impersonation?.source === 'cafirm';
+      await pushTracked(snapshotRef.current.version, {
+        ...before,
+        erpSession: null,
+        caFirmSession: null,
+        impersonation: fromFirm ? null : before.impersonation,
+      });
     }
     await cloudLogout();
     setIssuedPin(null);
@@ -428,6 +437,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
+      if (!mayPush(snapshotRef.current)) return;
       void pushTracked(snapshotRef.current.version, stateRef.current);
     }, SAVE_DEBOUNCE_MS);
     return () => {
