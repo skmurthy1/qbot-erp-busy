@@ -112,10 +112,17 @@ describe('sync state machine', () => {
 });
 
 describe('payload rules', () => {
-  it('stops above the Function body limit and lets normal books through', () => {
+  it('stops above the server body limit and lets normal books through', () => {
     expect(shouldRefusePush(MAX_DOC_BYTES)).toBe(false);
     expect(shouldRefusePush(MAX_DOC_BYTES + 1)).toBe(true);
     expect(shouldRefusePush(Number.POSITIVE_INFINITY)).toBe(true);
+  });
+
+  // Measured on the live account: one bill costs ~1,660 bytes (the voucher plus its ledger
+  // rows), so 2,000 of them land near 3.4 MB. A cap under that strands the books in one
+  // browser — the cloud copy silently stops updating while everything looks saved.
+  it('cloud-saves a company with two thousand bills', () => {
+    expect(shouldRefusePush(3_400_000)).toBe(false);
   });
 
   it('measures the document that would actually be sent', () => {

@@ -144,9 +144,22 @@ test('an absurdly long request line answers 414 instead of parsing it', async (t
 test('a body over the cap answers 413 and the server keeps serving', async (t) => {
   const port = await start(t);
 
-  const response = await sendOversizedBody(port, '/api/workspace', 3 * 1024 * 1024);
+  const response = await sendOversizedBody(port, '/api/workspace', 7 * 1024 * 1024);
   assert.equal(response.status, 413);
   assert.equal(response.body, 'payload too large');
+
+  const health = await call(port, '/healthz');
+  assert.equal(health.status, 200);
+});
+
+// A bill costs ~1,660 bytes (the voucher plus its ledger rows), so two thousand of them push
+// the document past 3 MB. Rejecting that size strands the books in one browser, so the gate
+// must answer on the body's merits — session or JSON — rather than with 413.
+test('a 4 MB workspace body clears the size gate and is not rejected as too large', async (t) => {
+  const port = await start(t);
+
+  const response = await sendOversizedBody(port, '/api/workspace', 4 * 1024 * 1024);
+  assert.notEqual(response.status, 413, `size gate rejected a book-sized document: ${response.status} ${response.body}`);
 
   const health = await call(port, '/healthz');
   assert.equal(health.status, 200);

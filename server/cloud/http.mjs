@@ -8,8 +8,10 @@ export const PUBLIC_ORIGIN = 'https://cloudbills.in';
 
 // Auth bodies are tiny; a booked-out company document is not. Both are measured on
 // the bytes actually streamed, because Content-Length can be absent or misleading.
+// A two-thousand-bill company serializes to roughly 3.4 MB, so the workspace limit
+// sits well above that; the browser's own localStorage ceiling is what bounds it.
 export const BODY_LIMIT_BYTES = 8 * 1024;
-export const WORKSPACE_LIMIT_BYTES = 2 * 1024 * 1024;
+export const WORKSPACE_LIMIT_BYTES = 6 * 1024 * 1024;
 
 export class AppError extends Error {
   constructor(code, status, detail = null) {

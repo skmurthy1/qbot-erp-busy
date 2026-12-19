@@ -37,8 +37,12 @@ export function cloudApiBase(host: string): string {
   return CLOUD_PLATFORM_HOSTS.includes(hostOf(host)) ? '/functions/v1/app' : '';
 }
 
-/** The Function refuses a document larger than 2 MB; stop just short of it. */
-export const MAX_DOC_BYTES = 1_900_000;
+/**
+ * The server refuses a document over its workspace body limit; stop short of it. This is the
+ * browser's ceiling rather than ours — Chrome caps localStorage at ~5 MB per origin, so books
+ * past this size need IndexedDB, not a bigger number here.
+ */
+export const MAX_DOC_BYTES = 4_500_000;
 
 /** Debounce: a busy voucher entry writes once, not once per keystroke. */
 export const SAVE_DEBOUNCE_MS = 2_500;

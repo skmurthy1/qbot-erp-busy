@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip as gzipCallback } from 'node:zlib';
 import { createApplication } from './cloud/router.mjs';
+import { WORKSPACE_LIMIT_BYTES } from './cloud/http.mjs';
 import { createSqliteDb } from './cloud-db.mjs';
 import { INTAKE_BODY_LIMIT_BYTES, intakeDirFor } from './intake/store.mjs';
 import { mailReady, sendEmailVerification, sendPasswordReset } from './mail.mjs';
@@ -30,7 +31,8 @@ export const MAX_URL_LENGTH = 8 * 1024;
 /** Both apex and `www` are trusted for writes; `www` is redirected at the edge. */
 export const DEFAULT_APP_ORIGINS = ['https://cloudbills.in', 'https://www.cloudbills.in'];
 
-const BODY_CAP = 2 * 1024 * 1024 + 64 * 1024;
+/** Sits just over the workspace document's own limit so that gate, not this one, is the answer a real book gets. */
+const BODY_CAP = WORKSPACE_LIMIT_BYTES + 64 * 1024;
 /** Document uploads are base64 in the JSON body, so the wire size is ~4/3 the file. */
 const INTAKE_BODY_CAP = INTAKE_BODY_LIMIT_BYTES + 64 * 1024;
 
