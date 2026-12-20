@@ -7,10 +7,11 @@ import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
 import { restoreForAccount } from '@/lib/cafirm';
-import { cloudMessage, pickSignInClient } from '@/lib/cloud';
+import { cloudMessage, decideBootSync, pickSignInClient, sameAccount, sameDocument } from '@/lib/cloud';
 import { navigate } from '@/lib/route';
 import { cloudLogin, cloudWorkspace } from '@/services/cloud';
-import { useAppDispatch } from '@/state/AppStateProvider';
+import { loadPendingLocal } from '@/services/storage';
+import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 
 /**
  * The one sign-in form for both products. The email typed at registration opens the cloud books and
@@ -19,6 +20,7 @@ import { useAppDispatch } from '@/state/AppStateProvider';
  * console PIN floating over the form.
  */
 export function CloudLogin() {
+  const state = useAppState();
   const dispatch = useAppDispatch();
   const { toast } = useToast();
 
@@ -67,11 +69,25 @@ export function CloudLogin() {
     // never carries a second password; everyone else gets the books. A console account also keeps no
     // day-book session, so a later reload of this door cannot bounce it into a client.
     const { firm, doc } = restoreForAccount(remote.data, account);
+    // A local copy with edits the cloud never confirmed is kept: resumed when the cloud row is
+    // still the version it was built on, otherwise parked as a conflict for the operator.
+    const pending = loadPendingLocal();
+    const decision =
+      pending && sameAccount(pending.account, account)
+        ? decideBootSync(pending, account, remote.version, sameDocument(state, doc))
+        : 'use-remote';
+    const working = decision === 'use-remote' ? doc : state;
     const adopt = () => {
-      dispatch({ type: 'state/replace', state: doc });
+      if (decision === 'use-remote') dispatch({ type: 'state/replace', state: doc });
       window.dispatchEvent(
         new CustomEvent('nexora:cloud-session', {
-          detail: { account, version: remote.version, savedAt: new Date().toISOString() },
+          detail: {
+            account,
+            version: remote.version,
+            savedAt: new Date().toISOString(),
+            resume: decision === 'resume-local',
+            conflict: decision === 'conflict',
+          },
         }),
       );
       setBusy(false);
@@ -87,7 +103,7 @@ export function CloudLogin() {
 
     // The company last opened in this account wins, so a reload — or a fresh sign-in
     // after switching companies — opens the same books.
-    const client = pickSignInClient(doc.clients, account, doc.erpSession?.clientId);
+    const client = pickSignInClient(working.clients, account, working.erpSession?.clientId);
     if (!client) {
       setBusy(false);
       setError('This account has no company yet. Start a free trial to create one.');

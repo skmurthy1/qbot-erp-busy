@@ -240,6 +240,82 @@ export function shouldRefusePush(bytes: number): boolean {
   return bytes > MAX_DOC_BYTES;
 }
 
+/**
+ * The browser's marker for edits the cloud has not confirmed yet. Written while a change
+ * waits for (or retries) its cloud write, cleared only once the server accepts it, so a
+ * reload can tell a stale server copy apart from a newer browser copy.
+ */
+export interface PendingLocal {
+  account: string;
+  /** Server row version the unconfirmed local copy was built on. */
+  baseVersion: number;
+  at: string;
+  /** The last write ended on a version conflict that needs a human choice. */
+  blocked?: boolean;
+}
+
+export type BootDecision = 'use-remote' | 'resume-local' | 'conflict';
+
+export function sameAccount(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const left = (a ?? '').trim().toLowerCase();
+  const right = (b ?? '').trim().toLowerCase();
+  return left.length > 0 && left === right;
+}
+
+export function parsePendingLocal(raw: string | null): PendingLocal | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as Partial<PendingLocal>;
+    if (
+      typeof value.account !== 'string' ||
+      !value.account.trim() ||
+      typeof value.baseVersion !== 'number' ||
+      !Number.isInteger(value.baseVersion) ||
+      value.baseVersion < 0 ||
+      typeof value.at !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      account: value.account,
+      baseVersion: value.baseVersion,
+      at: value.at,
+      blocked: value.blocked === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function sameDocument(a: unknown, b: unknown): boolean {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What boot does with the browser copy now that the server copy is in hand. A pending
+ * local copy is never replaced silently: resume its write when the server row is still
+ * the version it was built on, otherwise park the conflict for the operator to settle.
+ */
+export function decideBootSync(
+  pending: PendingLocal | null,
+  account: string,
+  remoteVersion: number,
+  localMatchesRemote: boolean,
+): BootDecision {
+  if (!pending || !sameAccount(pending.account, account)) return 'use-remote';
+  if (localMatchesRemote) return 'use-remote';
+  if (pending.blocked) return 'conflict';
+  if (pending.baseVersion === remoteVersion) return 'resume-local';
+  return 'conflict';
+}
+
 /** A signed-out visitor is gated everywhere except the marketing page. */
 export function gatesArea(area: string): boolean {
   return area !== 'landing';

@@ -16,11 +16,12 @@ import { Button, buttonClasses } from '@/components/ui/Button';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import { consoleFirmForEmail, restoreForAccount } from '@/lib/cafirm';
-import { cloudActive, cloudMessage, docBytes, gateForRoute, idleCloud, mayPush, pickSignInClient, rollConsolePin, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
+import { cloudActive, cloudMessage, decideBootSync, docBytes, gateForRoute, idleCloud, mayPush, pickSignInClient, rollConsolePin, sameAccount, sameDocument, shouldRefusePush, SAVE_DEBOUNCE_MS, stageLabel, cloudReducer, type CloudSnapshot } from '@/lib/cloud';
 import {
   cloudForgotPassword, cloudLogin, cloudLogout, cloudMe, cloudPush, cloudResendVerification,
   cloudResetPassword, cloudVerifyEmail, cloudWorkspace,
 } from '@/services/cloud';
+import { clearPendingLocal, loadPendingLocal, savePendingLocal } from '@/services/storage';
 import { sealConsolePin } from '@/lib/credentials';
 import { setCloudFlush } from '@/lib/cloudFlush';
 import {
@@ -112,6 +113,8 @@ export function CloudSync({ children }: { children: ReactNode }) {
     const bytes = docBytes(doc);
     if (shouldRefusePush(bytes)) {
       pendingRef.current = false;
+      const account = snapshotRef.current.account;
+      if (account) savePendingLocal({ account, baseVersion, at: new Date().toISOString() });
       setCloud((current) => cloudReducer(current, { type: 'refused', notice: 'payload_too_large' }));
       return false;
     }
@@ -129,14 +132,31 @@ export function CloudSync({ children }: { children: ReactNode }) {
         queued: false,
         notice: null,
       };
+      const account = snapshotRef.current.account;
+      if (account) {
+        // Only a confirmed write that carries the current state clears the pending marker;
+        // a newer edit that arrived mid-flight stays marked on top of the version just issued.
+        if (stateRef.current === doc) clearPendingLocal();
+        else savePendingLocal({ account, baseVersion: version, at: new Date().toISOString() });
+      }
       setCloud((current) => cloudReducer(current, { type: 'saved', version, at: updatedAt }));
       return true;
     }
     pendingRef.current = true;
+    const notice = result.error ?? 'unknown';
+    const account = snapshotRef.current.account;
+    if (account) {
+      savePendingLocal({
+        account,
+        baseVersion: notice === 'write_conflict' ? (result.serverVersion ?? baseVersion) : baseVersion,
+        at: new Date().toISOString(),
+        blocked: notice === 'write_conflict',
+      });
+    }
     setCloud((current) =>
       cloudReducer(current, {
         type: 'refused',
-        notice: result.error ?? 'unknown',
+        notice,
         version: result.serverVersion ?? undefined,
       }),
     );
@@ -225,12 +245,13 @@ export function CloudSync({ children }: { children: ReactNode }) {
       // here: neither a day-book session nor a console session may survive a sign-out.
       const before = stateRef.current;
       const fromFirm = before.impersonation?.source === 'cafirm';
-      await pushTracked(snapshotRef.current.version, {
+      const saved = await pushTracked(snapshotRef.current.version, {
         ...before,
         erpSession: null,
         caFirmSession: null,
         impersonation: fromFirm ? null : before.impersonation,
       });
+      if (saved) clearPendingLocal();
     }
     await cloudLogout();
     setIssuedPin(null);
@@ -251,18 +272,32 @@ export function CloudSync({ children }: { children: ReactNode }) {
         version?: number;
         savedAt?: string;
         welcome?: boolean;
+        resume?: boolean;
+        conflict?: boolean;
       }>).detail ?? {};
       if (!detail.account) return;
       const at = detail.savedAt ?? new Date().toISOString();
-      setCloud((current) => ({
-        ...current,
-        stage: 'live',
-        account: detail.account ?? current.account,
-        version: detail.version ?? current.version,
-        savedAt: at,
-        queued: false,
-        notice: null,
-      }));
+      if (detail.conflict) {
+        // The sign-in form kept a local copy the cloud has moved past; show the choice.
+        setCloud((current) =>
+          cloudReducer(
+            { ...current, account: detail.account ?? current.account },
+            { type: 'refused', notice: 'write_conflict', version: detail.version },
+          ),
+        );
+      } else {
+        setCloud((current) => ({
+          ...current,
+          stage: 'live',
+          account: detail.account ?? current.account,
+          version: detail.version ?? current.version,
+          savedAt: at,
+          queued: false,
+          notice: null,
+        }));
+        // The sign-in form kept a pending local copy built on this version; finish its write.
+        if (detail.resume) void pushTracked(detail.version ?? 0, stateRef.current);
+      }
       setPanelOpen(false);
       if (detail.welcome) setWelcome(detail.account);
     };
@@ -307,7 +342,10 @@ export function CloudSync({ children }: { children: ReactNode }) {
           erpSession: { clientId: detail.clientId!, impersonatedByAdmin: false },
         });
         // The shell dispatches erp/login next; that document is already stored.
-        if (saved) suppressRef.current = true;
+        if (saved) {
+          suppressRef.current = true;
+          clearPendingLocal();
+        }
         done(saved);
       })();
     };
@@ -348,6 +386,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
       setCloud((current) => cloudReducer({ ...current, account: signInAccount }, { type: 'loading' }));
       const remote = await cloudWorkspace();
       if (remote.status === 404 && remote.error === 'no_workspace') {
+        clearPendingLocal();
         return adoptLocalState();
       }
       if (!remote.ok || !remote.data) {
@@ -358,6 +397,31 @@ export function CloudSync({ children }: { children: ReactNode }) {
       // record is a console account, so the day-book session its document was saved with is dropped
       // and the console is opened in its place.
       const { firm, doc } = restoreForAccount(remote.data, signInAccount);
+      const pending = loadPendingLocal();
+      const local = stateRef.current;
+      const decision =
+        pending && sameAccount(pending.account, signInAccount)
+          ? decideBootSync(pending, signInAccount, remote.version, sameDocument(local, doc))
+          : 'use-remote';
+      if (decision === 'resume-local') {
+        // The browser copy holds edits the server never confirmed and the row is still the
+        // version they were built on: keep them and finish the write instead of dropping them.
+        setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
+        await pushTracked(remote.version, local);
+        return local;
+      }
+      if (decision === 'conflict') {
+        // Another device saved since these local edits were made. Keep the local copy and let
+        // the operator choose; nothing is overwritten until they do.
+        setCloud((current) =>
+          cloudReducer(
+            { ...current, account: signInAccount },
+            { type: 'refused', notice: 'write_conflict', version: remote.version },
+          ),
+        );
+        return local;
+      }
+      clearPendingLocal();
       suppressRef.current = true;
       dispatch({ type: 'state/replace', state: doc });
       if (firm) {
@@ -369,7 +433,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
       setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
       return doc;
     },
-    [adoptLocalState, dispatch],
+    [adoptLocalState, dispatch, pushTracked],
   );
 
   // The console outranks the books for a practice, and not only on a reload: the public menu reaches
@@ -428,8 +492,19 @@ export function CloudSync({ children }: { children: ReactNode }) {
       return;
     }
     if (snapshotRef.current.stage === 'off') return;
-    if (!mayPush(snapshotRef.current)) {
-      if (snapshotRef.current.account) pendingRef.current = true;
+    const snapshot = snapshotRef.current;
+    if (snapshot.account && (snapshot.stage === 'live' || snapshot.stage === 'unavailable' || snapshot.stage === 'conflict')) {
+      // Mark the change before anything can reload the page. Only a confirmed write clears
+      // or moves this marker, so a reload that beats the write keeps the local copy.
+      savePendingLocal({
+        account: snapshot.account,
+        baseVersion: snapshot.version,
+        at: new Date().toISOString(),
+        blocked: snapshot.stage === 'conflict',
+      });
+    }
+    if (!mayPush(snapshot)) {
+      if (snapshot.account) pendingRef.current = true;
       return;
     }
     const bytes = docBytes(stateRef.current);
@@ -640,6 +715,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
     suppressRef.current = true;
     dispatch({ type: 'state/replace', state: remote.data });
     pendingRef.current = false;
+    clearPendingLocal();
     setCloud((current) => cloudReducer(current, { type: 'remote', version: remote.version }));
   };
 

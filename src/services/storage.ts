@@ -1,4 +1,5 @@
 import type { PersistedState } from '@/types/state';
+import { parsePendingLocal, type PendingLocal } from '@/lib/cloud';
 import { normalizeDataset } from '@/lib/dataset';
 import { todayLocal } from '@/lib/date';
 import { sealStateCredentials } from '@/lib/credentials';
@@ -11,6 +12,9 @@ import {
 } from './seed';
 
 export const STATE_KEY = 'nexora.state.v1';
+
+/** Marker for edits the cloud has not confirmed yet; read on boot before any remote replace. */
+export const PENDING_KEY = 'nexora.cloud.pending.v1';
 
 export type SaveResult = 'ok' | 'quota' | 'error';
 
@@ -130,4 +134,29 @@ export function saveState(state: PersistedState): SaveResult {
 
 export function clearState(): void {
   window.localStorage.removeItem(STATE_KEY);
+}
+
+export function loadPendingLocal(): PendingLocal | null {
+  try {
+    return parsePendingLocal(window.localStorage.getItem(PENDING_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Best effort: when the browser is out of space the local copy itself is the fallback. */
+export function savePendingLocal(pending: PendingLocal): void {
+  try {
+    window.localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+  } catch {
+    // Storage is full; the pending copy still lives in memory for this session.
+  }
+}
+
+export function clearPendingLocal(): void {
+  try {
+    window.localStorage.removeItem(PENDING_KEY);
+  } catch {
+    // Nothing to clear when storage is unreachable.
+  }
 }

@@ -8,16 +8,21 @@ import {
   cloudApiBase,
   cloudMessage,
   cloudReducer,
+  decideBootSync,
   docBytes,
   gatesArea,
   gateForRoute,
   idleCloud,
   isCloudHost,
   mayPush,
+  parsePendingLocal,
   rollConsolePin,
+  sameAccount,
+  sameDocument,
   shouldRefusePush,
   stageLabel,
   type CloudSnapshot,
+  type PendingLocal,
 } from '@/lib/cloud';
 import type { PersistedState } from '@/types/state';
 
@@ -108,6 +113,56 @@ describe('sync state machine', () => {
     expect(cloudReducer(idleCloud, { type: 'reset' }).stage).toBe('off');
     expect(cloudReducer(live, { type: 'reset' }).stage).toBe('checking');
     expect(cloudReducer(live, { type: 'reset' }).account).toBeNull();
+  });
+});
+
+describe('reload protection for unsynced local edits', () => {
+  const pending: PendingLocal = {
+    account: 'owner@firm.in',
+    baseVersion: 4,
+    at: '2026-12-20T10:00:00.000Z',
+  };
+
+  it('replaces the local copy only when nothing local is waiting to be saved', () => {
+    expect(decideBootSync(null, 'owner@firm.in', 4, false)).toBe('use-remote');
+    // A marker left by another account on this browser says nothing about this account's books.
+    expect(decideBootSync(pending, 'other@firm.in', 4, false)).toBe('use-remote');
+    // Identical documents need no recovery: the earlier write did land, only its reply was lost.
+    expect(decideBootSync(pending, 'owner@firm.in', 4, true)).toBe('use-remote');
+  });
+
+  it('keeps a pending local copy built on the current server version and resumes its write', () => {
+    expect(decideBootSync(pending, 'owner@firm.in', 4, false)).toBe('resume-local');
+    expect(decideBootSync({ ...pending, account: ' Owner@Firm.in ' }, 'owner@firm.in', 4, false)).toBe(
+      'resume-local',
+    );
+  });
+
+  it('asks the operator when another device moved the cloud copy on', () => {
+    expect(decideBootSync(pending, 'owner@firm.in', 5, false)).toBe('conflict');
+    // A conflict the operator has not answered yet must not be auto-resolved by a reload.
+    expect(decideBootSync({ ...pending, blocked: true }, 'owner@firm.in', 4, false)).toBe('conflict');
+  });
+
+  it('reads only a well-formed pending marker', () => {
+    expect(parsePendingLocal(null)).toBeNull();
+    expect(parsePendingLocal('')).toBeNull();
+    expect(parsePendingLocal('not json')).toBeNull();
+    expect(parsePendingLocal(JSON.stringify({ account: 'a@b.in' }))).toBeNull();
+    expect(parsePendingLocal(JSON.stringify({ account: '', baseVersion: 1, at: 'x' }))).toBeNull();
+    expect(parsePendingLocal(JSON.stringify({ account: 'a@b.in', baseVersion: -1, at: 'x' }))).toBeNull();
+    expect(parsePendingLocal(JSON.stringify({ account: 'a@b.in', baseVersion: 1.5, at: 'x' }))).toBeNull();
+    expect(parsePendingLocal(JSON.stringify({ account: 'a@b.in', baseVersion: 1 }))).toBeNull();
+    expect(parsePendingLocal(JSON.stringify(pending))).toEqual({ ...pending, blocked: false });
+    expect(parsePendingLocal(JSON.stringify({ ...pending, blocked: true }))?.blocked).toBe(true);
+  });
+
+  it('compares accounts and documents without caring about case or key order gaps', () => {
+    expect(sameAccount('Owner@Firm.in', 'owner@firm.in')).toBe(true);
+    expect(sameAccount(null, '')).toBe(false);
+    expect(sameAccount('', '')).toBe(false);
+    expect(sameDocument({ a: 1, b: [1, 2] }, { a: 1, b: [1, 2] })).toBe(true);
+    expect(sameDocument({ a: 1, b: [1, 2] }, { a: 1, b: [1, 3] })).toBe(false);
   });
 });
 
