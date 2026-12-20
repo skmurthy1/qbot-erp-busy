@@ -71,14 +71,27 @@ describe('public site pages', () => {
     expect(sitePagePath('pricing')).toBe('/pricing');
     expect(sitePagePath('portals')).toBe('/portals');
     expect(sitePagePath('privacy')).toBe('/privacy');
+    expect(sitePagePath('compare')).toBe('/compare');
+    expect(sitePagePath('compare-tally')).toBe('/compare/tally');
+    expect(sitePagePath('compare-busy')).toBe('/compare/busy');
+    expect(sitePagePath('compare-zoho-books')).toBe('/compare/zoho-books');
+    expect(sitePagePath('compare-vyapar')).toBe('/compare/vyapar');
+    expect(sitePagePath('compare-mybillbook')).toBe('/compare/mybillbook');
+    expect(sitePagePath('about')).toBe('/about');
   });
 
   it('recognises page paths, tolerating a trailing slash', () => {
     expect(sitePageForPath('/product')).toBe('product');
     expect(sitePageForPath('/pricing/')).toBe('pricing');
     expect(sitePageForPath('/privacy')).toBe('privacy');
+    expect(sitePageForPath('/compare')).toBe('compare');
+    expect(sitePageForPath('/compare/tally')).toBe('compare-tally');
+    expect(sitePageForPath('/compare/tally/')).toBe('compare-tally');
+    expect(sitePageForPath('/compare/zoho-books')).toBe('compare-zoho-books');
+    expect(sitePageForPath('/about')).toBe('about');
     expect(sitePageForPath('/')).toBe('home');
     expect(sitePageForPath('/sitemap.xml')).toBeNull();
+    expect(sitePageForPath('/compare/unknown')).toBeNull();
     expect(sitePageForPath('/nope')).toBeNull();
   });
 

@@ -25,6 +25,11 @@ import { mailReady, sendEmailVerification, sendPasswordReset } from './mail.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+/** Per-page head for the public site, generated from the app's SEO table (src/lib/seo.ts). */
+const SITE_PAGE_META = JSON.parse(
+  readFileSync(new URL('./site-pages.json', import.meta.url), 'utf8'),
+);
+
 /** A request line longer than this is rejected before it reaches URL parsing. */
 export const MAX_URL_LENGTH = 8 * 1024;
 
@@ -41,7 +46,20 @@ const INTAKE_BODY_CAP = INTAKE_BODY_LIMIT_BYTES + 64 * 1024;
  * shell for these paths only; every other unknown path still gets the 404 page, so
  * a typo cannot quietly become a soft 404.
  */
-const SITE_PAGES = new Set(['/product', '/demo', '/pricing', '/portals', '/privacy']);
+const SITE_PAGES = new Set([
+  '/product',
+  '/demo',
+  '/pricing',
+  '/portals',
+  '/privacy',
+  '/compare',
+  '/compare/tally',
+  '/compare/busy',
+  '/compare/zoho-books',
+  '/compare/vyapar',
+  '/compare/mybillbook',
+  '/about',
+]);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -200,6 +218,60 @@ function sendError(res, status, message, type = 'text/plain; charset=utf-8') {
   res.end(message);
 }
 
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Give the shell the head of the page that was actually requested and add its breadcrumb
+ * and FAQ JSON-LD. Crawlers that do not run JavaScript then see the right title,
+ * canonical and structured data, and the app keeps the same values once it boots.
+ */
+function injectPageHead(html, meta) {
+  if (!meta || !html.includes('</head>')) return html;
+  const title = escapeHtml(meta.title);
+  const description = escapeHtml(meta.description);
+  const canonical = escapeHtml(meta.canonical);
+  let out = html
+    .replace(/<title>[\s\S]*?<\/title>/, `<title>${title}</title>`)
+    .replace(/<link rel="canonical" href="[^"]*"/, `<link rel="canonical" href="${canonical}"`)
+    .replace(
+      /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/,
+      `<meta name="description" content="${description}" />`,
+    )
+    .replace(
+      /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/,
+      `<meta property="og:url" content="${canonical}" />`,
+    )
+    .replace(
+      /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/,
+      `<meta property="og:title" content="${title}" />`,
+    )
+    .replace(
+      /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/,
+      `<meta property="og:description" content="${description}" />`,
+    )
+    .replace(
+      /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/,
+      `<meta name="twitter:title" content="${title}" />`,
+    )
+    .replace(
+      /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/,
+      `<meta name="twitter:description" content="${description}" />`,
+    );
+  if (meta.ld) {
+    out = out.replace(
+      '</head>',
+      `<script type="application/ld+json" data-route-ld>${meta.ld.replace(/</g, '\\u003c')}</script>\n</head>`,
+    );
+  }
+  return out;
+}
+
 export function parseOrigins(value) {
   const list = Array.isArray(value) ? value : String(value ?? '').split(',');
   return list.map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean);
@@ -299,10 +371,12 @@ export function createNexoraServer(options = {}) {
     }
     // The super-admin console keeps a real URL (/admin). Everything inside it still
     // hash-routes, so the server only has to answer the app shell.
+    const cleanPath = relative.replace(/\/+$/, '') || '/';
+    const sitePage = cleanPath === '/' || SITE_PAGES.has(cleanPath) ? cleanPath : null;
     if (pathname === '/admin' || pathname.startsWith('/admin/')) relative = '/index.html';
     // The public marketing pages work the same way: a real path, one shell. The app
     // picks the page from the path once it boots.
-    if (SITE_PAGES.has(relative.replace(/\/+$/, ''))) relative = '/index.html';
+    if (sitePage) relative = '/index.html';
     if (relative.endsWith('/')) relative += 'index.html';
 
     const target = normalize(join(PUBLIC_DIR, relative));
@@ -336,6 +410,10 @@ export function createNexoraServer(options = {}) {
     } catch {
       sendError(res, 404, 'Not found');
       return;
+    }
+
+    if (sitePage && relative === '/index.html' && SITE_PAGE_META[sitePage]) {
+      bytes = Buffer.from(injectPageHead(bytes.toString('utf8'), SITE_PAGE_META[sitePage]));
     }
 
     const type = MIME[extname(filePath).toLowerCase()] || 'application/octet-stream';

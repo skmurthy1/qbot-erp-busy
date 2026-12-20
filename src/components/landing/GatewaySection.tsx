@@ -8,13 +8,14 @@ export function GatewaySection({ showHeading = true }: { showHeading?: boolean }
         {showHeading ? (
           <div className="max-w-2xl">
             <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
-              Choose your door
+              One sign-in
             </p>
             <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.015em] sm:text-4xl">
-              Two doors. One ledger.
+              One sign-in. Two consoles.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-              The same books, viewed from the shop floor or from the CA firm&apos;s desk.
+              Businesses and chartered accountants sign in through the same form. The
+              email on your account decides which console opens.
             </p>
           </div>
         ) : null}
@@ -43,7 +44,7 @@ export function GatewaySection({ showHeading = true }: { showHeading?: boolean }
                 href="/#/erp/login"
                 className={buttonClasses({ className: 'group w-full sm:w-auto' })}
               >
-                Client Login
+                Sign in to your workspace
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
               </a>
             </div>
@@ -72,12 +73,18 @@ export function GatewaySection({ showHeading = true }: { showHeading?: boolean }
                 href="/#/erp/login"
                 className={buttonClasses({ className: 'group w-full sm:w-auto' })}
               >
-                CA Login
+                Sign in to the firm console
                 <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
               </a>
             </div>
           </article>
         </div>
+
+        <p className="mt-6 max-w-3xl rounded-sm border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+          One sign-in form for both. The email on your account decides whether you land
+          in the business workspace or the CA firm console &mdash; there is no separate
+          button to pick.
+        </p>
       </div>
     </section>
   );

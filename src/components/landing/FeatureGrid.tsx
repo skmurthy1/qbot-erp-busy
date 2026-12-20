@@ -36,7 +36,7 @@ const FEATURES = [
     id: 'returns',
     icon: BarChart3,
     title: 'GST returns & statements',
-    copy: 'GSTR-1, 3B working and 2B reconciliation, then trial balance, P&L, balance sheet and ratios.',
+    copy: 'GSTR-1 JSON for the GST portal\u2019s offline utility, GSTR-3B working and GSTR-2B reconciliation, then trial balance, P&L, balance sheet and ratios.',
     metric: 'Returns + statements',
   },
   {

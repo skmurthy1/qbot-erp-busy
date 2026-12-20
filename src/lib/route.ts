@@ -1,6 +1,19 @@
 export type Area = 'landing' | 'erp' | 'admin' | 'marketing' | 'firm';
 /** The public marketing site is a set of real pages, one per address. */
-export type SitePage = 'home' | 'product' | 'demo' | 'pricing' | 'portals' | 'privacy';
+export type SitePage =
+  | 'home'
+  | 'product'
+  | 'demo'
+  | 'pricing'
+  | 'portals'
+  | 'privacy'
+  | 'compare'
+  | 'compare-tally'
+  | 'compare-busy'
+  | 'compare-zoho-books'
+  | 'compare-vyapar'
+  | 'compare-mybillbook'
+  | 'about';
 export type AdminTab = 'clients' | 'tickets' | 'cafirms' | 'subscriptions' | 'pricing' | 'automation';
 export type FirmTab =
   | 'overview'
@@ -80,6 +93,13 @@ const SITE_PAGE_PATHS: Record<SitePage, string> = {
   pricing: '/pricing',
   portals: '/portals',
   privacy: '/privacy',
+  compare: '/compare',
+  'compare-tally': '/compare/tally',
+  'compare-busy': '/compare/busy',
+  'compare-zoho-books': '/compare/zoho-books',
+  'compare-vyapar': '/compare/vyapar',
+  'compare-mybillbook': '/compare/mybillbook',
+  about: '/about',
 };
 
 export function sitePagePath(page: SitePage): string {

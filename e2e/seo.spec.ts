@@ -20,11 +20,28 @@ test('the marketing page carries one canonical, an indexable robots tag and vali
   await expect(page.locator('h1')).toHaveCount(1);
   expect(await page.locator('html').getAttribute('lang')).toBe('en');
 
-  const source = await page.locator('script[type="application/ld+json"]').textContent();
-  const graph = JSON.parse(source ?? '{}')['@graph'] as { '@type': string; offers?: unknown[] }[];
+  const sources = await page.locator('script[type="application/ld+json"]').allTextContents();
+  const graph = sources.flatMap(
+    (source) =>
+      (JSON.parse(source)['@graph'] ?? []) as {
+        '@type': string;
+        offers?: unknown[];
+        featureList?: unknown[];
+      }[],
+  );
   const types = graph.map((node) => node['@type']);
-  expect(types).toEqual(expect.arrayContaining(['Organization', 'WebSite', 'SoftwareApplication']));
-  expect(graph.find((node) => node['@type'] === 'SoftwareApplication')?.offers).toHaveLength(4);
+  expect(types).toEqual(
+    expect.arrayContaining([
+      'Organization',
+      'WebSite',
+      'SoftwareApplication',
+      'BreadcrumbList',
+      'FAQPage',
+    ]),
+  );
+  const software = graph.find((node) => node['@type'] === 'SoftwareApplication');
+  expect(software?.offers).toHaveLength(4);
+  expect(software?.featureList?.length).toBeGreaterThanOrEqual(5);
 
   const missingAlt = await page.locator('img:not([alt])').count();
   expect(missingAlt).toBe(0);
@@ -34,14 +51,25 @@ test('each public page is served at a real URL with its own head', async ({ page
   const pages = [
     { path: '/product', canonical: `${APEX}product`, title: /Product · Every screen/ },
     { path: '/demo', canonical: `${APEX}demo`, title: /Demo · Watch the ledger/ },
-    { path: '/pricing', canonical: `${APEX}pricing`, title: /Pricing · Plans/ },
-    { path: '/portals', canonical: `${APEX}portals`, title: /Portals · Client and CA firm/ },
+    { path: '/pricing', canonical: `${APEX}pricing`, title: /Pricing · CloudBills plans/ },
+    { path: '/portals', canonical: `${APEX}portals`, title: /Portals · One sign-in/ },
+    { path: '/compare', canonical: `${APEX}compare`, title: /CloudBills vs TallyPrime, BUSY, Zoho Books/ },
+    { path: '/compare/tally', canonical: `${APEX}compare/tally`, title: /CloudBills vs TallyPrime/ },
+    { path: '/compare/busy', canonical: `${APEX}compare/busy`, title: /CloudBills vs BUSY/ },
+    { path: '/compare/zoho-books', canonical: `${APEX}compare/zoho-books`, title: /CloudBills vs Zoho Books/ },
+    { path: '/compare/vyapar', canonical: `${APEX}compare/vyapar`, title: /CloudBills vs Vyapar/ },
+    { path: '/compare/mybillbook', canonical: `${APEX}compare/mybillbook`, title: /CloudBills vs myBillBook/ },
+    { path: '/about', canonical: `${APEX}about`, title: /About CloudBills · Built by Nexora Softwares/ },
     { path: '/privacy', canonical: `${APEX}privacy`, title: /Privacy policy · CloudBills/ },
   ];
 
   for (const entry of pages) {
     const response = await request.get(entry.path);
     expect(response.status(), `${entry.path} should answer 200`).toBe(200);
+    const raw = await response.text();
+    expect(raw, `${entry.path} raw canonical`).toContain(
+      `<link rel="canonical" href="${entry.canonical}"`,
+    );
 
     await page.goto(entry.path);
     await expect(page).toHaveTitle(entry.title);
@@ -57,6 +85,62 @@ test('an unknown path answers 404 instead of the marketing page', async ({ page 
   expect(response?.status()).toBe(404);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
   await expect(page.locator('h1')).toContainText('not in the book');
+});
+
+test('a comparison page carries its own breadcrumb, FAQ schema and honest sections', async ({
+  page,
+  request,
+}) => {
+  const response = await page.goto('/compare/busy');
+  expect(response?.status()).toBe(200);
+  await expect(page.locator('h1')).toHaveCount(1);
+  await expect(page.locator('h1')).toHaveText('CloudBills vs BUSY');
+  await expect(page.getByText('Where each product is the better choice.')).toBeVisible();
+  await expect(page.getByText('The three-year cost').first()).toBeVisible();
+
+  const sources = await page.locator('script[type="application/ld+json"]').allTextContents();
+  const graph = sources.flatMap((source) => JSON.parse(source)['@graph'] ?? []);
+  const faq = graph.find((node: { '@type': string }) => node['@type'] === 'FAQPage');
+  const crumbs = graph.find((node: { '@type': string }) => node['@type'] === 'BreadcrumbList');
+  expect(faq?.mainEntity?.length).toBeGreaterThanOrEqual(3);
+  expect(crumbs?.itemListElement?.map((item: { item: string }) => item.item)).toEqual([
+    'https://cloudbills.in/',
+    'https://cloudbills.in/compare',
+    'https://cloudbills.in/compare/busy',
+  ]);
+
+  const raw = await (await request.get('/compare/busy')).text();
+  expect(raw).toContain('<title>CloudBills vs BUSY — honest comparison &amp; price check</title>');
+  expect(raw).toContain('data-route-ld');
+  expect(raw).toContain('"@type":"FAQPage"');
+});
+
+test('llms.txt, robots.txt and the sitemap expose the new public pages', async ({ request }) => {
+  const llms = await request.get('/llms.txt');
+  expect(llms.status()).toBe(200);
+  expect(llms.headers()['content-type']).toContain('text/plain');
+  const llmsBody = await llms.text();
+  expect(llmsBody).toContain('# CloudBills');
+  expect(llmsBody).toContain('https://cloudbills.in/compare/tally');
+
+  const robots = await request.get('/robots.txt');
+  const robotsBody = await robots.text();
+  expect(robotsBody).toContain('GPTBot');
+  expect(robotsBody).toContain('Sitemap: https://cloudbills.in/sitemap.xml');
+
+  const sitemap = await request.get('/sitemap.xml');
+  const sitemapBody = await sitemap.text();
+  for (const loc of [
+    'https://cloudbills.in/compare',
+    'https://cloudbills.in/compare/tally',
+    'https://cloudbills.in/compare/busy',
+    'https://cloudbills.in/compare/zoho-books',
+    'https://cloudbills.in/compare/vyapar',
+    'https://cloudbills.in/compare/mybillbook',
+    'https://cloudbills.in/about',
+  ]) {
+    expect(sitemapBody).toContain(`<loc>${loc}</loc>`);
+  }
 });
 
 test('workspace routes flip the head to noindex', async ({ page }) => {

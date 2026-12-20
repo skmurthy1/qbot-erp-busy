@@ -122,7 +122,7 @@ export function PricingSection({ showHeading = true }: { showHeading?: boolean }
         </div>
 
         <p className="mt-6 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-          Prices in INR · GST extra where applicable · This is a demo environment
+          Prices in INR · GST extra where applicable · {trialDays}-day free trial on every plan
         </p>
       </div>
     </section>

@@ -1,0 +1,36 @@
+# CloudBills
+
+> CloudBills is browser-based GST billing, accounting and return-preparation software for GST-registered businesses in India and the chartered accountants (CAs) who keep their books. It is built and supported by Nexora Softwares and runs at https://cloudbills.in.
+
+## Key facts
+
+- Product: GST invoices with CGST/SGST/IGST split and HSN codes, a Tally-style day book with ten voucher types on function keys, ledgers, inventory, trial balance, profit & loss, balance sheet and ratios.
+- GST returns: prepares GSTR-1 as JSON for the GST portal's offline utility, imports GSTR-2B for reconciliation, computes GSTR-3B liability, keeps e-invoice and e-Way bill registers, and provides an ITC workbench and filing calendar. It does NOT submit to the GST portal or the IRP — users upload and submit on the portal.
+- Migration: imports BUSY-style .DAT exports with field mapping and Tally XML/CSV; JSON backup any time.
+- For CA firms: a firm console with a firm dashboard, client firms, bulk voucher entry and client subscription controls. One sign-in form routes clients and firms by the email on the account.
+- Pricing (INR, GST extra where applicable): Individual ₹500 per month or ₹4,000 per year; CA Firm ₹2,000 per month or ₹20,000 per year. Every plan starts with a 7-day free trial; no card required.
+- Availability: runs in any modern browser on computer, tablet or phone; there is no desktop or mobile app, and it needs an internet connection.
+- Company: built and supported by Nexora Softwares (India). Support runs through in-app tickets with screenshots and at nexorasoftwares@gmail.com / +91 81975 90985.
+
+## Pages
+
+- [Home](https://cloudbills.in/): what CloudBills is, how it works and common questions.
+- [Product](https://cloudbills.in/product): every screen — vouchers, day book, GST return working papers, migration, audit trail, reminders.
+- [Demo](https://cloudbills.in/demo): guided walkthrough video of the working screens.
+- [Pricing](https://cloudbills.in/pricing): Individual and CA Firm plans, monthly or yearly.
+- [Portals](https://cloudbills.in/portals): one sign-in for the client workspace and the CA firm console.
+- [About](https://cloudbills.in/about): who builds CloudBills and what it does and does not claim.
+- [Privacy policy](https://cloudbills.in/privacy): how account data, books and optional Google Drive backup are handled.
+
+## Comparisons
+
+- [Compare hub](https://cloudbills.in/compare): honest side-by-sides with check dates and 3-year costs.
+- [CloudBills vs TallyPrime](https://cloudbills.in/compare/tally): desktop offline accounting vs a browser GST workspace.
+- [CloudBills vs BUSY](https://cloudbills.in/compare/busy): direct portal uploads and desktop licences vs a browser GST workspace.
+- [CloudBills vs Zoho Books](https://cloudbills.in/compare/zoho-books): a broad cloud accounting suite vs a leaner browser day book.
+- [CloudBills vs Vyapar](https://cloudbills.in/compare/vyapar): low-cost mobile-first invoicing vs a full double-entry GST ledger.
+- [CloudBills vs myBillBook](https://cloudbills.in/compare/mybillbook): quick mobile invoicing vs full accounting and return working papers.
+
+## Optional
+
+- [Sitemap](https://cloudbills.in/sitemap.xml)

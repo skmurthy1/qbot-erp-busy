@@ -29,10 +29,12 @@ export function Hero({ trialDays }: { trialDays: number }) {
             <em className="italic text-primary">actually</em> sign off on.
           </h1>
 
-          <p className="mt-5 max-w-[46ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Ten Tally-style voucher types, stock and service lines, GST returns,
-            statements and an audit trail — with the function-key shortcuts your
-            team already knows, plus WhatsApp payment reminders that do the chasing.
+          <p className="mt-5 max-w-[50ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
+            CloudBills is GST billing and accounting software for GST-registered businesses
+            in India and the chartered accountants (CAs) who file their returns. Raise GST
+            invoices with HSN codes and the right CGST, SGST or IGST split, post the day
+            book on Tally-style function keys, reconcile GSTR-2B and prepare GSTR-1 in the
+            portal&rsquo;s offline format &mdash; all in the browser.
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">

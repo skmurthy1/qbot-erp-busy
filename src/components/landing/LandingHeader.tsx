@@ -5,12 +5,18 @@ import { cn } from '@/lib/cn';
 import type { SitePage } from '@/lib/route';
 import { PageLink } from './PageLink';
 
-const SECTIONS: { page: Exclude<SitePage, 'home'>; path: string; label: string }[] = [
+const SECTIONS: { page: SitePage; path: string; label: string }[] = [
   { page: 'product', path: '/product', label: 'Product' },
+  { page: 'compare', path: '/compare', label: 'Compare' },
   { page: 'demo', path: '/demo', label: 'Demo' },
   { page: 'pricing', path: '/pricing', label: 'Pricing' },
-  { page: 'portals', path: '/portals', label: 'Portals' },
+  { page: 'about', path: '/about', label: 'About' },
 ];
+
+function isActive(page: SitePage, section: SitePage): boolean {
+  if (page === section) return true;
+  return section === 'compare' && page.startsWith('compare-');
+}
 
 export function LandingHeader({ page }: { page: SitePage }) {
   return (
@@ -26,10 +32,10 @@ export function LandingHeader({ page }: { page: SitePage }) {
               <PageLink
                 key={section.path}
                 href={section.path}
-                aria-current={page === section.page ? 'page' : undefined}
+                aria-current={isActive(page, section.page) ? 'page' : undefined}
                 className={cn(
                   'font-mono text-[10px] uppercase tracking-[0.18em] transition-colors hover:text-foreground',
-                  page === section.page ? 'text-foreground' : 'text-muted-foreground',
+                  isActive(page, section.page) ? 'text-foreground' : 'text-muted-foreground',
                 )}
               >
                 {section.label}
@@ -43,14 +49,8 @@ export function LandingHeader({ page }: { page: SitePage }) {
               href="/#/erp/login"
               className="hidden items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium text-foreground transition-colors hover:text-primary sm:inline-flex md:hidden lg:inline-flex"
             >
-              Client Login
+              Sign in
               <ArrowRight className="size-3" />
-            </a>
-            <a
-              href="/#/erp/login"
-              className="hidden rounded-sm px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex md:hidden lg:inline-flex"
-            >
-              CA Login
             </a>
             <a href="/#/erp/signup" className={buttonClasses({ size: 'sm' })}>
               Start free trial
@@ -61,16 +61,16 @@ export function LandingHeader({ page }: { page: SitePage }) {
         {/* Phones and the 640–767 gap: the section nav is a slim strip under the bar. */}
         <nav
           aria-label="Site pages"
-          className="flex items-center justify-between gap-3 overflow-x-auto border-t border-border/70 py-1.5 md:hidden"
+          className="flex items-center justify-between gap-4 overflow-x-auto border-t border-border/70 py-1.5 md:hidden"
         >
           {SECTIONS.map((section) => (
             <PageLink
               key={section.path}
               href={section.path}
-              aria-current={page === section.page ? 'page' : undefined}
+              aria-current={isActive(page, section.page) ? 'page' : undefined}
               className={cn(
                 'shrink-0 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.14em] transition-colors',
-                page === section.page ? 'text-foreground' : 'text-muted-foreground',
+                isActive(page, section.page) ? 'text-foreground' : 'text-muted-foreground',
               )}
             >
               {section.label}
@@ -78,20 +78,14 @@ export function LandingHeader({ page }: { page: SitePage }) {
           ))}
         </nav>
 
-        {/* Phones, and the tablet range where the section nav leaves no room inline. */}
-        <div className="flex items-center gap-5 border-t border-border/70 py-2 sm:hidden md:flex lg:hidden">
+        {/* The tablet range where the section nav leaves no room for sign-in inline. */}
+        <div className="hidden items-center border-t border-border/70 py-2 md:flex lg:hidden">
           <a
             href="/#/erp/login"
             className="inline-flex items-center gap-1.5 rounded-sm py-1 text-xs font-medium text-foreground"
           >
-            Client Login
+            Sign in to your workspace
             <ArrowRight className="size-3" />
-          </a>
-          <a
-            href="/#/erp/login"
-            className="rounded-sm py-1 text-xs font-medium text-muted-foreground"
-          >
-            CA Login
           </a>
         </div>
       </div>
