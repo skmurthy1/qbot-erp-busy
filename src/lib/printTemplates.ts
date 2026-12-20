@@ -8,6 +8,7 @@ import type {
   Voucher,
   VoucherType,
 } from '@/types/erp';
+import { companyAddressLine } from './company';
 import { VOUCHER_META } from './constants';
 import { formatDate, financialYearLabel, todayLocal } from './date';
 import { uid } from './id';
@@ -392,7 +393,7 @@ export function companyPrintProfile(dataset: ErpDataset, client: TenantClient): 
     dataset.accounts.find((account) => Boolean(account.address));
   const bank = dataset.accounts.find((account) => account.group === 'bank' && account.bank?.accountNo);
   return {
-    address: home?.address?.trim() || undefined,
+    address: companyAddressLine(client) || home?.address?.trim() || undefined,
     phone: client.mobile || undefined,
     email: client.email || undefined,
     bank: bank?.bank,

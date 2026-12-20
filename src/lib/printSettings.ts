@@ -227,7 +227,7 @@ export function resolveInvoicePrint(
     companyName,
     companyAddress: base.companyAddress.trim() || extras?.address || '',
     companyGstin: base.companyGstin.trim() || client.gstin,
-    companyPan: base.companyPan.trim(),
+    companyPan: base.companyPan.trim() || (client.pan ?? '').trim(),
     bankDetails: base.bankDetails.trim() || bankLine(extras),
     signatory: base.signatory.trim() || `For ${companyName}`,
   };

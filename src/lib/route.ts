@@ -26,6 +26,7 @@ export type ErpScreen =
   | 'login'
   | 'signup'
   | 'dashboard'
+  | 'profile'
   | 'daybook'
   | 'voucher'
   | 'pos'
@@ -142,6 +143,7 @@ const ERP_SCREENS: ErpScreen[] = [
   'login',
   'signup',
   'dashboard',
+  'profile',
   'daybook',
   'voucher',
   'pos',

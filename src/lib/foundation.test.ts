@@ -798,3 +798,61 @@ describe('voucher type catalogue', () => {
 function roundUp(value: number): number {
   return Math.round(value / 100) * 100 + 500;
 }
+
+describe('company profile action', () => {
+  it('saves the edited profile on the company and leaves an audit row', () => {
+    const patch = {
+      businessName: 'Dolphin Traders',
+      shortCode: 'DOL',
+      ownerName: 'Kavya S',
+      businessType: 'Proprietorship',
+      mobile: '9845012345',
+      email: 'dolphin@example.com',
+      gstin: '29AAPFU0939F1ZV',
+      pan: 'AAPFU0939F',
+      stateCode: '29',
+      address: 'Plot 14, MIDC',
+      addressLine2: 'Bhagya Nagar',
+      city: 'Belagavi',
+      pincode: '590001',
+      financialYearStart: '2026-04-01',
+    };
+    const next = reducer(state, {
+      type: 'client/profile',
+      clientId: client.id,
+      patch,
+      actor: 'Kavya S',
+      detail: 'Company profile changed',
+    });
+
+    const saved = next.clients.find((row) => row.id === client.id);
+    expect(saved).toMatchObject(patch);
+    const audit = next.erpData[client.id].audit[0];
+    expect(audit.action).toBe('Company profile changed');
+    expect(audit.actor).toBe('Kavya S');
+    expect(audit.entity).toBe('Dolphin Traders');
+    expect(audit.detail).toBeTruthy();
+  });
+
+  it('ignores a profile edit for a company that is not in the account', () => {
+    const next = reducer(state, {
+      type: 'client/profile',
+      clientId: 'cl_missing',
+      patch: { businessName: 'Ghost' },
+      actor: 'Owner',
+      detail: 'Company profile changed',
+    });
+    expect(next).toBe(state);
+  });
+
+  it('changes the books period through period/set and audits it', () => {
+    const next = reducer(state, {
+      type: 'period/set',
+      clientId: client.id,
+      period: { from: '2025-04-01', to: '2026-03-31', label: 'FY 2025-26' },
+      actor: 'Kavya S',
+    });
+    expect(next.erpData[client.id].period).toEqual({ from: '2025-04-01', to: '2026-03-31', label: 'FY 2025-26' });
+    expect(next.erpData[client.id].audit[0].action).toBe('Period changed');
+  });
+});

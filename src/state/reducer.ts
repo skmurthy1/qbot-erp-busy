@@ -222,6 +222,7 @@ export type AppAction =
       actor: string;
     }
   | { type: 'client/update'; id: string; patch: Partial<TenantClient> }
+  | { type: 'client/profile'; clientId: string; patch: Partial<TenantClient>; actor: string; detail: string }
   | { type: 'client/create'; client: TenantClient; dataset: ErpDataset }
   | {
       type: 'client/resetCredentials';
@@ -965,6 +966,24 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
           client.id === action.id ? { ...client, ...action.patch } : client,
         ),
       };
+
+    case 'client/profile': {
+      const target = state.clients.find((client) => client.id === action.clientId);
+      if (!target) return state;
+      const next = { ...target, ...action.patch };
+      const dataset = withAudit(
+        datasetOf(state, action.clientId),
+        action.actor,
+        'Company profile changed',
+        next.businessName,
+        action.detail,
+      );
+      return {
+        ...state,
+        clients: state.clients.map((client) => (client.id === action.clientId ? next : client)),
+        erpData: { ...state.erpData, [action.clientId]: dataset },
+      };
+    }
 
     case 'client/create':
       return {

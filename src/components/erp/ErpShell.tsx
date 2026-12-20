@@ -127,6 +127,7 @@ const NAV: {
   feature?: keyof CompanyFeatures;
 }[] = [
   { screen: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+  { screen: 'profile', label: 'Company profile', icon: Building2 },
   { screen: 'backup', label: 'Data & backup', icon: DatabaseBackup },
   { screen: 'daybook', label: 'Day book', icon: BookOpenCheck },
   { screen: 'profit-loss', label: 'Profit & loss', icon: TrendingUp },
@@ -191,6 +192,10 @@ const FEATURE_ROWS: {
 
 const TITLES: Record<string, { title: string; description: string }> = {
   dashboard: { title: 'Overview', description: "This month's sales, purchases, receivables and GST position." },
+  profile: {
+    title: 'Company profile',
+    description: 'The company’s own details — name, GSTIN, PAN, address — and the books year and period.',
+  },
   daybook: { title: 'Day book', description: 'Every posted voucher and non-posting document, newest activity first.' },
   voucher: { title: 'New voucher', description: 'Post any of the twelve voucher types with GST and stock lines.' },
   pos: { title: 'POS billing', description: 'Counter-sale billing with item tiles, GST split and instant cash/UPI/card settlement.' },

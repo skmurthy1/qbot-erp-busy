@@ -23,6 +23,7 @@ import { ProjectsView } from './ProjectsView';
 import { PosView } from './PosView';
 import { PrintDesignerView } from './PrintDesignerView';
 import { ConfigureInvoiceView } from './ConfigureInvoiceView';
+import { CompanyProfileView } from './CompanyProfileView';
 import { CompanyGroupView } from './CompanyGroupView';
 import { ReportsView } from './ReportsView';
 import { RequisitionsView } from './RequisitionsView';
@@ -57,6 +58,7 @@ export function ErpWorkspace({
         {screen === 'dashboard' ? (
           <ErpDashboard client={client} plan={plan} today={today} />
         ) : null}
+        {screen === 'profile' ? <CompanyProfileView client={client} today={today} /> : null}
         {screen === 'daybook' ? <DayBook client={client} today={today} /> : null}
         {screen === 'voucher' ? <VoucherEntry client={client} today={today} /> : null}
         {screen === 'pos' ? <PosView client={client} today={today} /> : null}

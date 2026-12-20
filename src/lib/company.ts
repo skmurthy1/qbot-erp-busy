@@ -1,6 +1,8 @@
-import type { ISODate } from '@/types/admin';
+import type { ISODate, TenantClient } from '@/types/admin';
 import type { ErpDataset, ErpPeriod } from '@/types/erp';
+import { gstinError } from './accountMaster';
 import { addDays, financialYearLabel, parseISODate, toISODate } from './date';
+import { INDIAN_STATES } from './states';
 
 /** A short code the F3 list can print: letters and digits, no spaces. */
 export function normalizeCompanyCode(value: string): string {
@@ -60,6 +62,57 @@ export function periodFromFinancialYear(start: ISODate): ErpPeriod {
     to: addDays(toISODate(next), -1),
     label: `FY ${financialYearLabel(start)}`,
   };
+}
+
+const PAN_SHAPE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
+
+/**
+ * A firm that signed up before the check-digit rule may carry a GSTIN that no
+ * longer validates. It stays acceptable while untouched so its other profile
+ * details can still be saved; any new or edited GSTIN gets the strict check.
+ */
+export function profileGstinError(input: string, saved: string): string | null {
+  const value = input.trim().toUpperCase();
+  if (value === saved.trim().toUpperCase()) return null;
+  return gstinError(input);
+}
+
+export function normalizePan(input: string): string {
+  return input.trim().toUpperCase();
+}
+
+/** Blank is allowed for a firm without a PAN; anything typed must look like a PAN. */
+export function panError(input: string): string | null {
+  const value = input.trim().toUpperCase();
+  if (!value || PAN_SHAPE.test(value)) return null;
+  return 'PAN must be 10 characters: five letters, four digits, then one letter (e.g. AAPFU0939F).';
+}
+
+/** The financial years the Books year picker offers: the current one, past years, then the years ahead. */
+export function financialYearChoices(
+  today: ISODate,
+  selectedStart?: ISODate,
+): { start: ISODate; label: string }[] {
+  const current = Number(defaultFinancialYearStart(today).slice(0, 4));
+  const years: number[] = [current];
+  for (let year = current - 1; year >= current - 10; year -= 1) years.push(year);
+  for (let year = current + 1; year <= current + 4; year += 1) years.push(year);
+  const starts: ISODate[] = years.map((year) => `${year}-04-01` as ISODate);
+  if (selectedStart && /^\d{4}-\d{2}-\d{2}$/.test(selectedStart) && !starts.includes(selectedStart)) {
+    starts.unshift(selectedStart);
+  }
+  return starts.map((start) => ({ start, label: periodFromFinancialYear(start).label }));
+}
+
+/** The company's address as one line for letterheads, from whatever profile parts are filled. */
+export function companyAddressLine(
+  client: Pick<TenantClient, 'address' | 'addressLine2' | 'city' | 'pincode' | 'stateCode'>,
+): string {
+  const state = INDIAN_STATES.find((entry) => entry.code === client.stateCode)?.name ?? '';
+  const statePin = [state, client.pincode?.trim()].filter(Boolean).join(' ');
+  return [client.address?.trim(), client.addressLine2?.trim(), client.city?.trim(), statePin]
+    .filter(Boolean)
+    .join(', ');
 }
 
 /**

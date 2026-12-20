@@ -42,6 +42,12 @@ export interface TenantClient {
   /** The day the company's financial year starts, as entered when it was created. */
   financialYearStart?: ISODate;
   address?: string;
+  /** Company profile details edited on the Company profile screen. */
+  businessType?: string;
+  pan?: string;
+  addressLine2?: string;
+  city?: string;
+  pincode?: string;
   ownerName: string;
   mobile: string;
   email: string;

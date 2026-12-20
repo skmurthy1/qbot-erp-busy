@@ -3,6 +3,7 @@ import { createSeedState } from '@/services/seed';
 import {
   EMPTY_TOGGLES,
   MAX_LOGO_BYTES,
+  datasetInvoicePrint,
   defaultInvoicePrintSettings,
   invoiceHeading,
   layoutName,
@@ -10,7 +11,8 @@ import {
   resolveInvoicePrint,
 } from './printSettings';
 
-const client = createSeedState('2026-11-17').clients[0];
+const seed = createSeedState('2026-11-17');
+const client = seed.clients[0];
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
 describe('normalizeInvoicePrintSettings', () => {
@@ -107,6 +109,41 @@ describe('resolveInvoicePrint', () => {
     expect(resolved.companyGstin).toBe('27AAPFU0939F1ZV');
     expect(resolved.bankDetails).toBe('ICICI · A/c 9911');
     expect(resolved.signatory).toBe('R. Mehta');
+  });
+
+  it('fills the company PAN from the profile when the firm left it blank', () => {
+    const withPan = { ...client, pan: 'AAPFU0939F' };
+
+    expect(resolveInvoicePrint(undefined, withPan).companyPan).toBe('AAPFU0939F');
+    expect(
+      resolveInvoicePrint({ ...defaultInvoicePrintSettings(), companyPan: 'AAAPL1234C' }, withPan).companyPan,
+    ).toBe('AAAPL1234C');
+  });
+});
+
+describe('datasetInvoicePrint', () => {
+  it('prints the address saved on the company profile when print settings are blank', () => {
+    const withProfile = {
+      ...client,
+      address: 'Plot 14, MIDC',
+      addressLine2: 'Bhagya Nagar',
+      city: 'Pune',
+      stateCode: '27',
+      pincode: '411001',
+    };
+    const resolved = datasetInvoicePrint(seed.erpData[client.id], withProfile);
+
+    expect(resolved.companyAddress).toBe('Plot 14, MIDC, Bhagya Nagar, Pune, Maharashtra 411001');
+  });
+
+  it('keeps the address the firm typed in print settings over the profile', () => {
+    const dataset = {
+      ...seed.erpData[client.id],
+      invoicePrint: { ...defaultInvoicePrintSettings(), companyAddress: 'Typed in print settings' },
+    };
+    const resolved = datasetInvoicePrint(dataset, { ...client, address: 'Plot 14, MIDC', stateCode: '27' });
+
+    expect(resolved.companyAddress).toBe('Typed in print settings');
   });
 });
 
