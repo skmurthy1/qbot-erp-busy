@@ -1,5 +1,5 @@
 import { Building2, LifeBuoy, RefreshCw, Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { ImageLightbox, type LightboxImage } from '@/components/ui/ImageLightbox';
 import { Input } from '@/components/ui/Input';
@@ -217,6 +217,15 @@ export function SupportTicketsTab({ cloud }: { cloud: boolean }) {
   const [status, setStatus] = useState<AdminTicketFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+
+  // Below lg the detail panel sits under the list, so opening a row scrolls it into view.
+  const selectTicket = (id: string) => {
+    setSelectedId(id);
+    if (window.matchMedia('(max-width: 1023px)').matches) {
+      window.requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -313,7 +322,7 @@ export function SupportTicketsTab({ cloud }: { cloud: boolean }) {
         </div>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
         <div className="space-y-2">
           {cloud && loading && remote === null ? (
             <div className="rounded-sm border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
@@ -337,13 +346,15 @@ export function SupportTicketsTab({ cloud }: { cloud: boolean }) {
                 key={ticket.id}
                 ticket={ticket}
                 selected={selected?.id === ticket.id}
-                onSelect={() => setSelectedId(ticket.id)}
+                onSelect={() => selectTicket(ticket.id)}
                 onView={openLightbox}
               />
             ))
           )}
         </div>
-        <div>{selected ? <AdminTicketDetail ticket={selected} onView={openLightbox} /> : null}</div>
+        <div ref={detailRef} className="scroll-mt-24">
+          {selected ? <AdminTicketDetail ticket={selected} onView={openLightbox} /> : null}
+        </div>
       </div>
 
       <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />
