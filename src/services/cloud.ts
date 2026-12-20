@@ -5,6 +5,7 @@
  * can word, so raw provider text never reaches an operator.
  */
 import { asCloudError, cloudApiBase, type CloudErrorCode } from '@/lib/cloud';
+import type { AdminTicket } from '@/lib/adminTickets';
 import { hydrate } from '@/services/storage';
 import type { PersistedState } from '@/types/state';
 
@@ -135,4 +136,9 @@ export function cloudPush(baseVersion: number, doc: PersistedState, keepalive = 
     body: JSON.stringify({ baseVersion, doc }),
     keepalive,
   });
+}
+
+/** Super-admin only: every account's tickets, flattened and screenshots sanitised server-side. */
+export function cloudAdminTickets() {
+  return request<{ tickets: AdminTicket[]; generatedAt: string }>('/api/admin/tickets');
 }

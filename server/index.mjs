@@ -31,6 +31,7 @@ const { server, close, dbPath, appOrigin } = createNexoraServer({
   rosterServerOwned: ROSTER_SERVER_OWNED,
   operatorIdleMinutes: OPERATOR_IDLE_MINUTES,
   trustProxy: TRUST_PROXY,
+  superAdminAccounts: process.env.NEXORA_SUPER_ADMIN_ACCOUNTS || '',
 });
 
 server.listen(PORT, HOST, () => {

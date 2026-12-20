@@ -16,6 +16,7 @@ const instance = createNexoraServer({
   dbPath: join(DATA_DIR, 'e2e.db'),
   appOrigins: [BASE_URL],
   demoMode: false,
+  superAdminAccounts: process.env.NEXORA_SUPER_ADMIN_ACCOUNTS ?? 'superadmin@cloudbills.in',
 });
 
 instance.server.once('error', (error) => {

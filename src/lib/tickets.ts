@@ -1,5 +1,6 @@
 import type {
   SupportTicket,
+  TicketAttachment,
   TicketCategory,
   TicketMessage,
   TicketPriority,
@@ -43,8 +44,20 @@ export function ticketReference(id: string): string {
 export function makeTicketMessage(
   author: TicketMessage['author'],
   body: string,
+  attachments: TicketAttachment[] = [],
 ): TicketMessage {
-  return { id: uid('msg'), author, body: body.trim(), createdAt: nowISO() };
+  return {
+    id: uid('msg'),
+    author,
+    body: body.trim(),
+    createdAt: nowISO(),
+    ...(attachments.length ? { attachments: attachments.slice() } : {}),
+  };
+}
+
+/** How many screenshots a ticket carries across its whole thread. */
+export function ticketAttachmentCount(ticket: Pick<SupportTicket, 'messages'>): number {
+  return ticket.messages.reduce((total, message) => total + (message.attachments?.length ?? 0), 0);
 }
 
 export function createSupportTicket(args: {
@@ -53,6 +66,7 @@ export function createSupportTicket(args: {
   category: TicketCategory;
   priority: TicketPriority;
   description: string;
+  attachments?: TicketAttachment[];
 }): SupportTicket {
   const createdAt = nowISO();
   const id = uid('tkt');
@@ -66,7 +80,7 @@ export function createSupportTicket(args: {
     createdAt,
     updatedAt: createdAt,
     messages: [
-      makeTicketMessage('client', args.description),
+      makeTicketMessage('client', args.description, args.attachments ?? []),
       makeTicketMessage(
         'support',
         `Namaste, your ${TICKET_CATEGORY_LABEL[args.category].toLowerCase()} ticket is in the queue. A CloudBills specialist will reply within one business day. Your reference is ${ticketReference(id)}.`,

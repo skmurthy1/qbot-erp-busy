@@ -1,7 +1,7 @@
 export type Area = 'landing' | 'erp' | 'admin' | 'marketing' | 'firm';
 /** The public marketing site is a set of real pages, one per address. */
 export type SitePage = 'home' | 'product' | 'demo' | 'pricing' | 'portals' | 'privacy';
-export type AdminTab = 'clients' | 'cafirms' | 'subscriptions' | 'pricing' | 'automation';
+export type AdminTab = 'clients' | 'tickets' | 'cafirms' | 'subscriptions' | 'pricing' | 'automation';
 export type FirmTab =
   | 'overview'
   | 'clients'
@@ -112,6 +112,7 @@ export function resolveRoute(pathname: string, hash: string): Route {
 
 const ADMIN_TABS: AdminTab[] = [
   'clients',
+  'tickets',
   'cafirms',
   'subscriptions',
   'pricing',

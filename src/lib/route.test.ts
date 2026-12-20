@@ -38,6 +38,7 @@ describe('parseRoute', () => {
   it('parses admin tabs and defaults unknown tabs', () => {
     expect(parseRoute('#/admin/pricing').adminTab).toBe('pricing');
     expect(parseRoute('#/admin/cafirms').adminTab).toBe('cafirms');
+    expect(parseRoute('#/admin/tickets').adminTab).toBe('tickets');
     expect(parseRoute('#/admin/nope').adminTab).toBe('clients');
   });
 
@@ -116,6 +117,7 @@ describe('toHash', () => {
   it('round-trips admin routes', () => {
     const hash = '#/admin/subscriptions';
     expect(toHash(parseRoute(hash))).toBe(hash);
+    expect(toHash(parseRoute('#/admin/tickets'))).toBe('#/admin/tickets');
   });
 
   it('round-trips marketing routes', () => {

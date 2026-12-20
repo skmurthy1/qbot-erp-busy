@@ -3,6 +3,7 @@ import {
   Building2,
   ExternalLink,
   KeyRound,
+  LifeBuoy,
   Lock,
   LogOut,
   Megaphone,
@@ -39,9 +40,11 @@ import { CaFirmsTab } from './CaFirmsTab';
 import { ClientsDatabaseTab } from './ClientsDatabaseTab';
 import { PricingPlansTab } from './PricingPlansTab';
 import { SubscriptionsTab } from './SubscriptionsTab';
+import { SupportTicketsTab } from './SupportTicketsTab';
 
 const NAV: { tab: AdminTab; label: string; icon: typeof Users; description: string }[] = [
   { tab: 'clients', label: 'Clients & Databases', icon: Users, description: 'Tenant workspaces, credentials and database health.' },
+  { tab: 'tickets', label: 'Support tickets', icon: LifeBuoy, description: 'Tickets raised by every account, with the screenshots they attached.' },
   { tab: 'cafirms', label: 'CA firms', icon: Building2, description: 'Chartered accountant practices, the email each one signs in with, and their client firms.' },
   { tab: 'subscriptions', label: 'Subscriptions', icon: ReceiptText, description: 'Billing cycles, due dates, reminders and dispatch history.' },
   { tab: 'pricing', label: 'Plans & Pricing', icon: Tags, description: 'Prices, discounts and trial length applied to the public page.' },
@@ -339,6 +342,7 @@ export function SuperAdminDashboard({ adminTab }: { adminTab: AdminTab }) {
           </div>
 
           {adminTab === 'clients' ? <ClientsDatabaseTab today={today} /> : null}
+          {adminTab === 'tickets' ? <SupportTicketsTab cloud={cloud} /> : null}
           {adminTab === 'cafirms' ? <CaFirmsTab today={today} /> : null}
           {adminTab === 'subscriptions' ? <SubscriptionsTab today={today} /> : null}
           {adminTab === 'pricing' ? <PricingPlansTab /> : null}

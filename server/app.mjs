@@ -266,6 +266,7 @@ export function createNexoraServer(options = {}) {
     rosterServerOwned: ROSTER_SERVER_OWNED,
     operatorIdleMinutes: OPERATOR_IDLE_MINUTES,
     intakeDir: INTAKE_DIR,
+    superAdminAccounts: options.superAdminAccounts ?? process.env.NEXORA_SUPER_ADMIN_ACCOUNTS ?? [],
     mailReady: options.mailReady ?? mailReady,
     sendMail: options.sendMail ?? (async (message) => (message?.kind === 'verify'
       ? sendEmailVerification(message)

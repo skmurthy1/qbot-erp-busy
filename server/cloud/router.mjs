@@ -26,6 +26,7 @@ import {
   revokeOperatorSessionsForUser, validateOperatorSession,
 } from './operator-sessions.mjs';
 import { intakeDownloadRoute, intakeUploadRoute } from '../intake/routes.mjs';
+import { adminTicketsRoute } from './support-tickets.mjs';
 
 const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
 const USER_COLUMNS = 'id,username,email,password_salt,password_hash,password_iterations,email_verified_at,created_at';
@@ -829,7 +830,7 @@ async function operatorRosterRoute(db, request, session, flags) {
   });
 }
 
-async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip, flags, intakeDir }) {
+async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip, flags, intakeDir, superAdminAccounts }) {
   requireTrustedOrigin(request, origins);
   const path = applicationPath(request);
 
@@ -905,6 +906,11 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
     return json({ accounts });
   }
 
+  if (path === '/api/admin/tickets' && request.method === 'GET') {
+    const session = await requireSession(db, request);
+    return adminTicketsRoute(db, session, superAdminAccounts);
+  }
+
   if (path === '/api/workspace' && request.method === 'PUT') {
     const session = await requireSession(db, request);
     const body = await readJson(request, WORKSPACE_LIMIT_BYTES);
@@ -965,7 +971,7 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
 
   const known = [
     '/api/health', '/api/config', '/api/register', '/api/login', '/api/logout', '/api/me', '/api/workspace',
-    '/api/accounts', '/api/operator/session', '/api/operators', '/api/operators/update',
+    '/api/accounts', '/api/admin/tickets', '/api/operator/session', '/api/operators', '/api/operators/update',
     '/api/operators/delete', '/api/intake',
     '/api/password/forgot', '/api/password/reset', '/api/verify/email', '/api/verify/resend',
   ];
@@ -989,6 +995,7 @@ export function createApplication({
   rosterServerOwned = false,
   operatorIdleMinutes = 15,
   intakeDir = null,
+  superAdminAccounts = [],
 }) {
   const origins = Array.isArray(publicOrigins) ? publicOrigins : [publicOrigins];
   const mailer = typeof sendMail === 'function' ? sendMail : async () => {};
@@ -1016,6 +1023,7 @@ export function createApplication({
         ip,
         flags,
         intakeDir,
+        superAdminAccounts,
       });
     } catch (error) {
       if (error instanceof SessionRequired) return unauthorized(error.state);
