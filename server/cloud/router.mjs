@@ -27,6 +27,7 @@ import {
 } from './operator-sessions.mjs';
 import { intakeDownloadRoute, intakeUploadRoute } from '../intake/routes.mjs';
 import { adminTicketsRoute } from './support-tickets.mjs';
+import { razorpayConfigured, razorpayOrderRoute, razorpayVerifyRoute } from './razorpay.mjs';
 
 const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL_MS / 1000);
 const USER_COLUMNS = 'id,username,email,password_salt,password_hash,password_iterations,email_verified_at,created_at';
@@ -830,7 +831,7 @@ async function operatorRosterRoute(db, request, session, flags) {
   });
 }
 
-async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip, flags, intakeDir, superAdminAccounts }) {
+async function route(db, request, { sendMail, mailReady, origins, demoMode, requireEmailVerification, ip, flags, intakeDir, superAdminAccounts, razorpay }) {
   requireTrustedOrigin(request, origins);
   const path = applicationPath(request);
 
@@ -849,6 +850,9 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
         rosterServerOwned: Boolean(flags.rosterServerOwned),
       },
       operatorSessions: true,
+      razorpay: razorpayConfigured(razorpay)
+        ? { enabled: true, keyId: razorpay.keyId }
+        : { enabled: false, keyId: null },
     });
   }
   if (path === '/api/register' && request.method === 'POST') {
@@ -909,6 +913,15 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
   if (path === '/api/admin/tickets' && request.method === 'GET') {
     const session = await requireSession(db, request);
     return adminTicketsRoute(db, session, superAdminAccounts);
+  }
+
+  if (path === '/api/billing/razorpay/order' && request.method === 'POST') {
+    const session = await requireSession(db, request);
+    return razorpayOrderRoute(db, request, session, razorpay);
+  }
+  if (path === '/api/billing/razorpay/verify' && request.method === 'POST') {
+    const session = await requireSession(db, request);
+    return razorpayVerifyRoute(db, request, session, razorpay);
   }
 
   if (path === '/api/workspace' && request.method === 'PUT') {
@@ -972,7 +985,7 @@ async function route(db, request, { sendMail, mailReady, origins, demoMode, requ
   const known = [
     '/api/health', '/api/config', '/api/register', '/api/login', '/api/logout', '/api/me', '/api/workspace',
     '/api/accounts', '/api/admin/tickets', '/api/operator/session', '/api/operators', '/api/operators/update',
-    '/api/operators/delete', '/api/intake',
+    '/api/operators/delete', '/api/intake', '/api/billing/razorpay/order', '/api/billing/razorpay/verify',
     '/api/password/forgot', '/api/password/reset', '/api/verify/email', '/api/verify/resend',
   ];
   if (known.includes(path)) throw new AppError('method_not_allowed', 405);
@@ -996,6 +1009,9 @@ export function createApplication({
   operatorIdleMinutes = 15,
   intakeDir = null,
   superAdminAccounts = [],
+  razorpayKeyId = null,
+  razorpayKeySecret = null,
+  razorpayFetch = null,
 }) {
   const origins = Array.isArray(publicOrigins) ? publicOrigins : [publicOrigins];
   const mailer = typeof sendMail === 'function' ? sendMail : async () => {};
@@ -1008,6 +1024,14 @@ export function createApplication({
     shadow: permissionsShadow !== false,
     rosterServerOwned: Boolean(rosterServerOwned),
     operatorIdleMs: Math.max(1, Number(operatorIdleMinutes) || 15) * 60 * 1000,
+  };
+
+  // The gateway is injectable so tests never touch Razorpay; without keys nothing
+  // here is armed and /api/config reports it disabled.
+  const razorpay = {
+    keyId: razorpayKeyId || null,
+    keySecret: razorpayKeySecret || null,
+    fetch: typeof razorpayFetch === 'function' ? razorpayFetch : globalThis.fetch.bind(globalThis),
   };
 
   return async function handle(ctx) {
@@ -1024,6 +1048,7 @@ export function createApplication({
         flags,
         intakeDir,
         superAdminAccounts,
+        razorpay,
       });
     } catch (error) {
       if (error instanceof SessionRequired) return unauthorized(error.state);

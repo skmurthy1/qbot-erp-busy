@@ -742,6 +742,7 @@ export type AppAction =
       planTier: PlanConfig['tier'];
       cycle: BillingCycle;
       methodLabel: string;
+      gatewayRef?: string | null;
       today: string;
       now: ISODateTime;
     }
@@ -4019,6 +4020,7 @@ export function reducer(state: PersistedState, action: AppAction): PersistedStat
         existing: state.invoices,
         status: 'paid',
         methodLabel: action.methodLabel,
+        gatewayRef: action.gatewayRef ?? null,
         paidAt: action.now,
         periodStart: action.today,
       });

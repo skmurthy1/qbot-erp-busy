@@ -22,7 +22,9 @@ import { addDays, nowISO } from '@/lib/date';
 import { invoiceFilename, renderInvoiceHtml } from '@/lib/invoiceHtml';
 import { uid } from '@/lib/id';
 import { formatINR, formatINRDecimal } from '@/lib/money';
+import { payWithRazorpay, razorpayLive, type RazorpayOrder } from '@/lib/razorpayCheckout';
 import { downloadText } from '@/services/adminService';
+import { request } from '@/services/cloud';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 
 type Step = 1 | 2 | 3 | 4;
@@ -57,7 +59,9 @@ export function BillingCheckoutDialog({
   const [makeDefault, setMakeDefault] = useState(true);
   const [error, setError] = useState('');
   const [invoice, setInvoice] = useState<BillingInvoice | null>(null);
+  const [paying, setPaying] = useState(false);
   const timer = useRef<number | null>(null);
+  const live = razorpayLive();
 
   useEffect(() => {
     if (!open) return;
@@ -70,6 +74,7 @@ export function BillingCheckoutDialog({
     setMakeDefault(true);
     setError('');
     setInvoice(null);
+    setPaying(false);
   }, [open, client.id, client.planTier, client.billingCycle]);
 
   useEffect(
@@ -119,6 +124,37 @@ export function BillingCheckoutDialog({
     };
   };
 
+  /** One payment, verified: the invoice, the subscription, and the receipt step. */
+  const bookPayment = (methodLabel: string, gatewayRef: string | null = null) => {
+    if (!selectedPlan) return;
+    const now = nowISO();
+    const preview = buildRenewalInvoice({
+      client: { ...client, planTier: selectedPlan.tier, billingCycle: cycle },
+      plan: selectedPlan,
+      cycle,
+      today,
+      existing: state.invoices,
+      status: 'paid',
+      methodLabel,
+      gatewayRef,
+      paidAt: now,
+      periodStart: today,
+    });
+    setInvoice(preview);
+    dispatch({
+      type: 'subscription/checkout',
+      clientId: client.id,
+      planTier: selectedPlan.tier,
+      cycle,
+      methodLabel,
+      gatewayRef,
+      today,
+      now,
+    });
+    setStep(4);
+    toast('Payment captured · subscription renewed', 'success');
+  };
+
   const startPayment = () => {
     setError('');
     let newMethod: SavedPaymentMethod | null = null;
@@ -138,36 +174,62 @@ export function BillingCheckoutDialog({
 
     if (!selectedPlan) return;
 
-    const now = nowISO();
-    const preview = buildRenewalInvoice({
-      client: { ...client, planTier: selectedPlan.tier, billingCycle: cycle },
-      plan: selectedPlan,
-      cycle,
-      today,
-      existing: state.invoices,
-      status: 'paid',
-      methodLabel,
-      paidAt: now,
-      periodStart: today,
-    });
-    setInvoice(preview);
     setStep(3);
     timer.current = window.setTimeout(() => {
       if (newMethod) {
         dispatch({ type: 'billing/methodAdd', method: newMethod });
       }
-      dispatch({
-        type: 'subscription/checkout',
-        clientId: client.id,
-        planTier: selectedPlan.tier,
-        cycle,
-        methodLabel,
-        today,
-        now,
-      });
-      setStep(4);
-      toast('Payment captured · subscription renewed', 'success');
+      bookPayment(methodLabel);
     }, 1400);
+  };
+
+  /**
+   * Live mode: the server prices the order, Razorpay collects the payment, the server verifies
+   * the signature against the order it stored. A closed window is a cancelled attempt and the
+   * customer stays on this step; anything else says plainly that no money was taken.
+   */
+  const payThroughGateway = async () => {
+    setError('');
+    if (!selectedPlan) return;
+    setPaying(true);
+    try {
+      const order = await request<RazorpayOrder>('/api/billing/razorpay/order', {
+        method: 'POST',
+        body: JSON.stringify({ planTier: selectedPlan.tier, cycle }),
+      });
+      if (!order.ok || !order.data?.orderId) {
+        setError('The payment window could not be opened. Please try again.');
+        return;
+      }
+      const payment = await payWithRazorpay(order.data, {
+        name: client.ownerName,
+        email: client.email,
+        mobile: client.mobile,
+        description: `${selectedPlan.name} · ${cycle}`,
+      });
+      if (!payment) {
+        toast('Payment window closed');
+        return;
+      }
+      const verified = await request<{ paymentId: string }>('/api/billing/razorpay/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          razorpayOrderId: payment.razorpay_order_id,
+          razorpayPaymentId: payment.razorpay_payment_id,
+          razorpaySignature: payment.razorpay_signature,
+        }),
+      });
+      if (!verified.ok || !verified.data?.paymentId) {
+        setError('The payment could not be completed. No money was taken.');
+        toast('Payment could not be verified', 'error');
+        return;
+      }
+      bookPayment(`Razorpay · ${verified.data.paymentId}`, verified.data.paymentId);
+    } catch {
+      setError('The payment window could not be opened. Please try again.');
+    } finally {
+      setPaying(false);
+    }
   };
 
   const downloadInvoice = () => {
@@ -188,10 +250,12 @@ export function BillingCheckoutDialog({
       </>
     ) : step === 2 ? (
       <>
-        <Button variant="secondary" onClick={() => setStep(1)}>
+        <Button variant="secondary" onClick={() => setStep(1)} disabled={paying}>
           Back
         </Button>
-        <Button onClick={startPayment}>Pay {formatINR(total)}</Button>
+        <Button onClick={live ? payThroughGateway : startPayment} disabled={paying}>
+          {paying ? 'Opening Razorpay…' : `Pay ${formatINR(total)}`}
+        </Button>
         <PaymentPolicyNote className="w-full" />
       </>
     ) : step === 4 ? (
@@ -212,7 +276,9 @@ export function BillingCheckoutDialog({
         step === 1
           ? 'Prices include 18% GST. Your plan changes as soon as payment succeeds.'
           : step === 2
-            ? 'Demo gateway · no money moves and no real card details are stored on a server.'
+            ? live
+              ? 'Secure payment by Razorpay. We verify the payment before your plan changes.'
+              : 'Demo gateway · no money moves and no real card details are stored on a server.'
             : step === 3
               ? 'Contacting the mock gateway. This usually takes a moment.'
               : 'The invoice is in your billing history and ready to download.'
@@ -301,110 +367,125 @@ export function BillingCheckoutDialog({
 
       {step === 2 ? (
         <div className="space-y-4">
-          <div className="space-y-1.5">
-            {methods.map((method) => (
-              <label
-                key={method.id}
-                className={
-                  methodChoice === method.id
-                    ? 'flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-primary bg-card px-3 py-2.5'
-                    : 'flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/40'
-                }
-              >
-                <span className="flex items-center gap-2.5">
+          {live ? (
+            <div className="rounded-sm border border-border bg-card px-4 py-3">
+              <p className="flex items-center gap-2 text-sm font-medium">
+                <ShieldCheck className="size-4 text-brand-green" aria-hidden />
+                Pay securely via Razorpay
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                UPI, cards, netbanking and wallets are collected inside the Razorpay window, so
+                CloudBills never sees those details. Your invoice keeps only the payment reference.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                {methods.map((method) => (
+                  <label
+                    key={method.id}
+                    className={
+                      methodChoice === method.id
+                        ? 'flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-primary bg-card px-3 py-2.5'
+                        : 'flex cursor-pointer items-center justify-between gap-3 rounded-sm border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/40'
+                    }
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <input
+                        type="radio"
+                        name="checkout-method"
+                        value={method.id}
+                        checked={methodChoice === method.id}
+                        onChange={() => setMethodChoice(method.id)}
+                        className="accent-[var(--color-primary)]"
+                      />
+                      <span>
+                        <span className="block text-sm">{formatMethodLabel(method)}</span>
+                        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                          {method.isDefault ? 'Default' : 'Saved'}
+                        </span>
+                      </span>
+                    </span>
+                    <CreditCard className="size-4 text-muted-foreground" />
+                  </label>
+                ))}
+                <label
+                  className={
+                    methodChoice === 'new'
+                      ? 'flex cursor-pointer items-center gap-2.5 rounded-sm border border-primary bg-card px-3 py-2.5'
+                      : 'flex cursor-pointer items-center gap-2.5 rounded-sm border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/40'
+                  }
+                >
                   <input
                     type="radio"
                     name="checkout-method"
-                    value={method.id}
-                    checked={methodChoice === method.id}
-                    onChange={() => setMethodChoice(method.id)}
+                    value="new"
+                    checked={methodChoice === 'new'}
+                    onChange={() => setMethodChoice('new')}
                     className="accent-[var(--color-primary)]"
                   />
-                  <span>
-                    <span className="block text-sm">{formatMethodLabel(method)}</span>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                      {method.isDefault ? 'Default' : 'Saved'}
-                    </span>
-                  </span>
-                </span>
-                <CreditCard className="size-4 text-muted-foreground" />
-              </label>
-            ))}
-            <label
-              className={
-                methodChoice === 'new'
-                  ? 'flex cursor-pointer items-center gap-2.5 rounded-sm border border-primary bg-card px-3 py-2.5'
-                  : 'flex cursor-pointer items-center gap-2.5 rounded-sm border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/40'
-              }
-            >
-              <input
-                type="radio"
-                name="checkout-method"
-                value="new"
-                checked={methodChoice === 'new'}
-                onChange={() => setMethodChoice('new')}
-                className="accent-[var(--color-primary)]"
-              />
-              <span className="text-sm">Add a new payment method</span>
-            </label>
-          </div>
+                  <span className="text-sm">Add a new payment method</span>
+                </label>
+              </div>
 
-          {methodChoice === 'new' ? (
-            <div className="space-y-3 rounded-sm border border-border bg-muted/30 p-3">
-              <Field label="Method" htmlFor="checkout-method-type">
-                <Select
-                  id="checkout-method-type"
-                  value={newType}
-                  onChange={(event) => setNewType(event.target.value as PaymentMethodType)}
-                >
-                  <option value="upi">UPI</option>
-                  <option value="card">Card</option>
-                  <option value="netbanking">Netbanking</option>
-                </Select>
-              </Field>
-              <Field
-                label={
-                  newType === 'upi'
-                    ? 'UPI ID'
-                    : newType === 'card'
-                      ? 'Card number'
-                      : 'Bank & account'
-                }
-                htmlFor="checkout-method-detail"
-                hint={
-                  newType === 'upi'
-                    ? 'Example: business@okhdfcbank'
-                    : newType === 'card'
-                      ? 'Only the last four digits are kept.'
-                      : 'Example: HDFC Bank · Current A/c 4412'
-                }
-              >
-                <Input
-                  id="checkout-method-detail"
-                  value={newDetail}
-                  onChange={(event) => {
-                    setNewDetail(event.target.value);
-                    setError('');
-                  }}
-                  placeholder={
-                    newType === 'upi'
-                      ? 'business@okhdfcbank'
-                      : newType === 'card'
-                        ? '4242 4242 4242 4242'
-                        : 'HDFC Bank · Current A/c 4412'
-                  }
-                  inputMode={newType === 'card' ? 'numeric' : 'text'}
-                  data-autofocus
-                />
-              </Field>
-              <Switch
-                checked={makeDefault}
-                onCheckedChange={setMakeDefault}
-                label="Make this the default method"
-                description="Auto-renewal will use this method."
-              />
-            </div>
-          ) : null}
+              {methodChoice === 'new' ? (
+                <div className="space-y-3 rounded-sm border border-border bg-muted/30 p-3">
+                  <Field label="Method" htmlFor="checkout-method-type">
+                    <Select
+                      id="checkout-method-type"
+                      value={newType}
+                      onChange={(event) => setNewType(event.target.value as PaymentMethodType)}
+                    >
+                      <option value="upi">UPI</option>
+                      <option value="card">Card</option>
+                      <option value="netbanking">Netbanking</option>
+                    </Select>
+                  </Field>
+                  <Field
+                    label={
+                      newType === 'upi'
+                        ? 'UPI ID'
+                        : newType === 'card'
+                          ? 'Card number'
+                          : 'Bank & account'
+                    }
+                    htmlFor="checkout-method-detail"
+                    hint={
+                      newType === 'upi'
+                        ? 'Example: business@okhdfcbank'
+                        : newType === 'card'
+                          ? 'Only the last four digits are kept.'
+                          : 'Example: HDFC Bank · Current A/c 4412'
+                    }
+                  >
+                    <Input
+                      id="checkout-method-detail"
+                      value={newDetail}
+                      onChange={(event) => {
+                        setNewDetail(event.target.value);
+                        setError('');
+                      }}
+                      placeholder={
+                        newType === 'upi'
+                          ? 'business@okhdfcbank'
+                          : newType === 'card'
+                            ? '4242 4242 4242 4242'
+                            : 'HDFC Bank · Current A/c 4412'
+                      }
+                      inputMode={newType === 'card' ? 'numeric' : 'text'}
+                      data-autofocus
+                    />
+                  </Field>
+                  <Switch
+                    checked={makeDefault}
+                    onCheckedChange={setMakeDefault}
+                    label="Make this the default method"
+                    description="Auto-renewal will use this method."
+                  />
+                </div>
+              ) : null}
+            </>
+          )}
 
           <div className="rounded-sm border border-border bg-card px-4 py-3">
             <div className="flex items-baseline justify-between">
@@ -449,7 +530,7 @@ export function BillingCheckoutDialog({
               ['Invoice', invoice.number],
               ['Gateway reference', invoice.gatewayRef ?? '—'],
               ['Period', `${invoice.periodStart} → ${invoice.periodEnd}`],
-              ['Paid with', invoice.methodLabel ?? 'Demo method'],
+              ['Paid with', invoice.methodLabel ?? (live ? 'Razorpay' : 'Demo method')],
             ].map(([label, value]) => (
               <div
                 key={label}
@@ -464,7 +545,7 @@ export function BillingCheckoutDialog({
           </div>
           <p className="flex items-center justify-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
             <ShieldCheck className="size-3.5" aria-hidden />
-            Demo gateway · simulated settlement
+            {live ? 'Razorpay · payment verified' : 'Demo gateway · simulated settlement'}
           </p>
           <a
             href="#/erp/subscription"

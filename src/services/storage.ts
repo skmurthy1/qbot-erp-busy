@@ -66,7 +66,7 @@ export function hydrate(parsed: RawState): PersistedState | null {
   const caFirms = Array.isArray(parsed.caFirms) ? parsed.caFirms : seedCaFirms(today);
   const normalizedClients = parsed.clients.map((client) => {
     const base =
-      typeof client.autoRenew === 'boolean' ? client : { ...client, autoRenew: true };
+      typeof client.autoRenew === 'boolean' ? client : { ...client, autoRenew: false };
     return { ...base, users: Array.isArray(base.users) ? base.users : [] };
   });
   const clients =

@@ -59,7 +59,7 @@ export function createTenantClient(input: SignupInput): TenantClient {
     lastPaidAt: null,
     amountDue: price,
     paymentPending: false,
-    autoRenew: true,
+    autoRenew: false,
     isActive: true,
     createdAt: input.today,
     credentials: makePortalCredential(

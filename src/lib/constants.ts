@@ -57,7 +57,7 @@ export const SELLER = {
   address: '2nd Floor, Ledger House, FC Road, Pune 411004',
   gstin: '27AAACN1234M1Z9',
   stateCode: '27',
-  email: 'billing@nexorabooks.in',
+  email: 'cs@cloudbills.in',
 };
 
 export const DEFAULT_PLANS: PlanConfig[] = [

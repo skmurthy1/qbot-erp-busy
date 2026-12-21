@@ -407,5 +407,6 @@ test('the config route reports demo mode as off by default', async (t) => {
     requireEmailVerification: false,
     permissions: { enforce: false, shadow: true, rosterServerOwned: false },
     operatorSessions: true,
+    razorpay: { enabled: false, keyId: null },
   });
 });

@@ -64,7 +64,7 @@ const FEATURES = [
     id: 'subscription',
     icon: SlidersHorizontal,
     title: 'Subscription control',
-    copy: 'Plans, trials, invoices and auto-renew handled from one uncluttered desk.',
+    copy: 'Plans, trials, invoices and manual renewals handled from one uncluttered desk.',
     metric: 'Monthly · yearly',
   },
 ];

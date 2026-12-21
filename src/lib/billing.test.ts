@@ -10,6 +10,8 @@ import {
   splitInclusiveTax,
 } from './billing';
 import { DEFAULT_PLANS } from './constants';
+import { reducer } from '@/state/reducer';
+import { createSeedState } from '@/services/seed';
 
 function client(patch: Partial<TenantClient> = {}): TenantClient {
   return {
@@ -104,6 +106,21 @@ describe('buildRenewalInvoice', () => {
     expect(invoice.gatewayRef).toBe('pay_demo_20261116_1');
   });
 
+  it('records the gateway reference of the payment that actually settled', () => {
+    const invoice = buildRenewalInvoice({
+      client: client(),
+      plan: plan(),
+      cycle: 'monthly',
+      today: '2026-11-16',
+      existing: [],
+      status: 'paid',
+      methodLabel: 'Razorpay · pay_E2E',
+      gatewayRef: 'pay_E2E',
+      paidAt: '2026-11-16T10:00:00.000Z',
+    });
+    expect(invoice.gatewayRef).toBe('pay_E2E');
+  });
+
   it('bills a yearly cycle across twelve months', () => {
     const invoice = buildRenewalInvoice({
       client: client({ billingCycle: 'yearly' }),
@@ -130,6 +147,37 @@ describe('buildRenewalInvoice', () => {
       methodLabel: null,
     });
     expect(invoiceLabel([first], 'cl-1', '2026-11-16')).toBe('CB/2026-27/INV-0002');
+  });
+});
+
+/**
+ * The receipt the customer keeps is built by the reducer, not by the dialog's preview, so the
+ * gateway reference has to survive the dispatch — a live invoice that prints `pay_demo_…`
+ * claims a payment that never happened.
+ */
+describe('the invoice a checkout stores', () => {
+  const seed = createSeedState('2026-11-16');
+  const client = seed.clients[0];
+  const plan = seed.plans.find((entry) => entry.tier === client.planTier) ?? seed.plans[0];
+
+  const checkout = (gatewayRef?: string) =>
+    reducer(seed, {
+      type: 'subscription/checkout',
+      clientId: client.id,
+      planTier: plan.tier,
+      cycle: 'monthly',
+      methodLabel: gatewayRef ? `Razorpay · ${gatewayRef}` : 'UPI · sunrise@okaxis',
+      gatewayRef,
+      today: '2026-11-16',
+      now: '2026-11-16T10:00:00.000Z',
+    }).invoices[0];
+
+  it('keeps the gateway reference of the verified payment', () => {
+    expect(checkout('pay_E2E').gatewayRef).toBe('pay_E2E');
+  });
+
+  it('still stamps a demo reference for a checkout with no gateway payment', () => {
+    expect(checkout().gatewayRef).toMatch(/^pay_demo_20261116_\d+$/);
   });
 });
 

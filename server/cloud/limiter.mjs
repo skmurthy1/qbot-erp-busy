@@ -10,7 +10,12 @@ export const LIMITS = {
   login: { maxAttempts: 10, windowMs: 15 * 60 * 1000 },
   // The account window stops one mailbox being guessed at; the address window stops
   // one host minting hundreds of accounts so every login attempt pays PBKDF2.
-  loginIp: { maxAttempts: 30, windowMs: 15 * 60 * 1000 },
+  // A shared front door or the browser suite signs many real accounts in from one address;
+  // this ceiling is raisable, the `login` account window above is not.
+  loginIp: {
+    maxAttempts: Number(process.env.NEXORA_LOGIN_IP_LIMIT) || 30,
+    windowMs: 15 * 60 * 1000,
+  },
   register: { maxAttempts: 5, windowMs: 60 * 60 * 1000 },
   // The browser suite signs up a fresh workspace per test from one loopback address;
   // a deployment can raise this ceiling without changing the account window above.

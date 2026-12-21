@@ -75,14 +75,15 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'self'",
   "object-src 'none'",
-  // Google's sign-in library for Drive backups: its script, its popup frame, and the two hosts the
-  // browser talks to afterwards. Nothing here lets a third party script the app.
-  "script-src 'self' https://accounts.google.com",
+  // Google's sign-in library for Drive backups and Razorpay's checkout script: the
+  // script, the popup frame, and the hosts the browser talks to afterwards. Nothing
+  // here lets a third party script the app.
+  "script-src 'self' https://accounts.google.com https://checkout.razorpay.com",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://*.razorpay.com",
   "font-src 'self'",
-  "connect-src 'self' https://accounts.google.com https://www.googleapis.com",
-  "frame-src 'self' https://accounts.google.com",
+  "connect-src 'self' https://accounts.google.com https://www.googleapis.com https://api.razorpay.com https://lumberjack.razorpay.com",
+  "frame-src 'self' https://accounts.google.com https://api.razorpay.com",
   "media-src 'self' blob:",
   "manifest-src 'self'",
 ].join('; ');
@@ -91,7 +92,9 @@ const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'x-frame-options': 'SAMEORIGIN',
-  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  // Razorpay's frame owns the payment sheet it opens; the checkout script may use the
+  // Payment Request API inside it.
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(self "https://checkout.razorpay.com"), usb=()',
   'strict-transport-security': 'max-age=31536000; includeSubDomains',
   // Google's popup has to keep its handle on this window to hand the token back.
   'cross-origin-opener-policy': 'same-origin-allow-popups',
@@ -327,6 +330,9 @@ export function createNexoraServer(options = {}) {
     operatorIdleMinutes: OPERATOR_IDLE_MINUTES,
     intakeDir: INTAKE_DIR,
     superAdminAccounts: options.superAdminAccounts ?? process.env.NEXORA_SUPER_ADMIN_ACCOUNTS ?? [],
+    razorpayKeyId: options.razorpayKeyId ?? process.env.RAZORPAY_KEY_ID ?? null,
+    razorpayKeySecret: options.razorpayKeySecret ?? process.env.RAZORPAY_KEY_SECRET ?? null,
+    razorpayFetch: options.razorpayFetch ?? null,
     mailReady: options.mailReady ?? mailReady,
     sendMail: options.sendMail ?? (async (message) => (message?.kind === 'verify'
       ? sendEmailVerification(message)

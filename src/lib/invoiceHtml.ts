@@ -3,6 +3,7 @@ import type { BillingInvoice } from '@/types/billing';
 import { SELLER } from './constants';
 import { formatDate } from './date';
 import { formatINRDecimal } from './money';
+import { razorpayLive } from './razorpayCheckout';
 
 function escapeHtml(value: string): string {
   return value
@@ -14,7 +15,16 @@ function escapeHtml(value: string): string {
 
 export function invoiceFilename(invoice: BillingInvoice): string {
   const safe = invoice.number.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '');
-  return `nexora-invoice-${safe || invoice.id}.html`;
+  return `cloudbills-invoice-${safe || invoice.id}.html`;
+}
+
+/**
+ * A gateway label already ends with the payment id, which the footer prints as the
+ * reference; keeping both would state the same number twice on the customer's copy.
+ */
+function paymentMethodLabel(methodLabel: string, gatewayRef: string | null): string {
+  const suffix = gatewayRef ? ` · ${gatewayRef}` : '';
+  return suffix && methodLabel.endsWith(suffix) ? methodLabel.slice(0, -suffix.length) : methodLabel;
 }
 
 export function renderInvoiceHtml(client: TenantClient, invoice: BillingInvoice): string {
@@ -25,6 +35,7 @@ export function renderInvoiceHtml(client: TenantClient, invoice: BillingInvoice)
       ['IGST', invoice.igst],
     ] as [string, number][]
   ).filter(([, value]) => value > 0);
+  const live = razorpayLive();
 
   return `<!doctype html>
 <html lang="en">
@@ -110,11 +121,19 @@ export function renderInvoiceHtml(client: TenantClient, invoice: BillingInvoice)
     </div>
 
     <p class="foot">
-      ${invoice.methodLabel ? `Paid via ${escapeHtml(invoice.methodLabel)} · Reference ${escapeHtml(invoice.gatewayRef ?? '—')}` : 'Payment pending · CloudBills demo billing'}<br />
-      Prices include GST at ${SELLER.stateCode === client.stateCode ? 'CGST + SGST' : 'IGST'} rates. This is a demo invoice generated locally.<br />
+      ${invoice.methodLabel
+        ? `Paid via ${escapeHtml(paymentMethodLabel(invoice.methodLabel, invoice.gatewayRef ?? null))} · Reference ${escapeHtml(invoice.gatewayRef ?? '—')}`
+        : live
+          ? 'Payment pending · no payment recorded against this invoice'
+          : 'Payment pending · CloudBills demo billing'}<br />
+      Prices include GST at ${SELLER.stateCode === client.stateCode ? 'CGST + SGST' : 'IGST'} rates. ${
+        live
+          ? 'Issued by CloudBills for the plan period shown.'
+          : 'This is a demo invoice generated locally.'
+      }<br />
       Questions? ${escapeHtml(SELLER.email)}
     </p>
-    <span class="demo">${invoice.status === 'paid' ? 'Paid' : 'Demo'}</span>
+    <span class="demo">${invoice.status === 'paid' ? 'Paid' : live ? 'Pending' : 'Demo'}</span>
   </main>
 </body>
 </html>`;

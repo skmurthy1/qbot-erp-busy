@@ -81,6 +81,7 @@ export function buildRenewalInvoice(args: {
   existing: BillingInvoice[];
   status: BillingInvoice['status'];
   methodLabel: string | null;
+  gatewayRef?: string | null;
   paidAt?: ISODateTime | null;
   periodStart?: ISODate;
 }): BillingInvoice {
@@ -102,7 +103,8 @@ export function buildRenewalInvoice(args: {
     ...totals,
     status,
     methodLabel,
-    gatewayRef: status === 'paid' ? `pay_demo_${stamp}_${sequence}` : null,
+    gatewayRef:
+      status === 'paid' ? (args.gatewayRef ?? `pay_demo_${stamp}_${sequence}`) : null,
     paidAt: args.paidAt ?? (status === 'paid' ? `${today}T09:00:00.000Z` : null),
   };
 }

@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn';
 import { daysBetween, formatDate } from '@/lib/date';
 import { formatINR } from '@/lib/money';
 import { buildManualReminder } from '@/lib/reminders';
+import { razorpayLive } from '@/lib/razorpayCheckout';
 import { expiryDateFor, trialDaysLeft } from '@/lib/subscription';
 import { copyToClipboard, makeReminderLog, openExternal } from '@/services/adminService';
 import { useToast } from '@/components/ui/Toast';
@@ -22,6 +23,7 @@ export function TrialBanner({
   const state = useAppState();
   const dispatch = useAppDispatch();
   const { toast } = useToast();
+  const live = razorpayLive();
 
   const reminder = buildManualReminder(
     client,
@@ -66,7 +68,11 @@ export function TrialBanner({
       trialLeft < 0
         ? `Trial ended on ${formatDate(expiry ?? today)}`
         : `Trial · ${trialLeft} day${trialLeft === 1 ? '' : 's'} left`;
-    detail = `You are on ${plan.name}. After the trial, the plan bills at ${formatINR(planPriceFor(plan, client))} per ${client.billingCycle === 'yearly' ? 'year' : 'month'}.`;
+    detail = `You are on ${plan.name}. ${
+      live
+        ? `Pay ${formatINR(planPriceFor(plan, client))} per ${client.billingCycle === 'yearly' ? 'year' : 'month'} when you convert — nothing is charged on its own.`
+        : `After the trial, the plan bills at ${formatINR(planPriceFor(plan, client))} per ${client.billingCycle === 'yearly' ? 'year' : 'month'}.`
+    }`;
   } else if (expiry && dueLeft !== null && dueLeft <= 7) {
     tone = dueLeft < 0 ? 'danger' : 'warning';
     message =

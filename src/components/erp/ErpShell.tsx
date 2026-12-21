@@ -105,6 +105,7 @@ import { printVoucherFor } from '@/lib/print';
 import { pinMatches, roleLabel } from '@/lib/security';
 import { navigate } from '@/lib/route';
 import { openAdminConsole } from '@/lib/adminWindow';
+import { razorpayLive } from '@/lib/razorpayCheckout';
 import { expiryDateFor } from '@/lib/subscription';
 import { voucherHasUnsavedChanges } from '@/lib/unsavedVoucher';
 import { operatorLock, operatorUnlock } from '@/services/operators';
@@ -831,7 +832,10 @@ export function ErpShell({
       .finally(() => setSharingVoucherId(null));
   };
 
-  const meta = TITLES[screen] ?? TITLES.dashboard;
+  const meta =
+    screen === 'subscription' && razorpayLive()
+      ? { title: 'My subscription', description: 'Plan, invoices and verified gateway receipts.' }
+      : TITLES[screen] ?? TITLES.dashboard;
   const expiry = expiryDateFor(client);
   const openTickets = state.tickets.filter(
     (ticket) => ticket.clientId === client.id && ticket.status !== 'resolved',

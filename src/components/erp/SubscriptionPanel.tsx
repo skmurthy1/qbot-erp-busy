@@ -22,10 +22,12 @@ import { useToast } from '@/components/ui/Toast';
 import type { ISODate, PlanConfig, TenantClient } from '@/types/admin';
 import type { BillingEventType, PaymentMethodType, SavedPaymentMethod } from '@/types/billing';
 import { formatMethodLabel } from '@/lib/billing';
+import { SELLER } from '@/lib/constants';
 import { formatDate, formatDateTime, nowISO } from '@/lib/date';
 import { invoiceFilename, renderInvoiceHtml } from '@/lib/invoiceHtml';
 import { uid } from '@/lib/id';
 import { formatINR, formatINRDecimal } from '@/lib/money';
+import { razorpayLive } from '@/lib/razorpayCheckout';
 import { buildManualReminder } from '@/lib/reminders';
 import { deriveStatus, expiryDateFor } from '@/lib/subscription';
 import { buildUpiLink } from '@/lib/whatsapp';
@@ -105,6 +107,9 @@ export function SubscriptionPanel({
     .slice()
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
     .slice(0, 7);
+  const lastGatewayPayment =
+    invoices.find((invoice) => invoice.methodLabel?.startsWith('Razorpay · ')) ?? null;
+  const live = razorpayLive();
 
   const upiUrl = buildUpiLink(
     state.settings.upiId,
@@ -233,15 +238,27 @@ export function SubscriptionPanel({
             </p>
           </div>
           <div className="sm:col-span-2 lg:col-span-1">
-            <Switch
-              checked={client.autoRenew}
-              onCheckedChange={(checked) => {
-                dispatch({ type: 'client/update', id: client.id, patch: { autoRenew: checked } });
-                toast(checked ? 'Auto-renew enabled' : 'Auto-renew paused');
-              }}
-              label="Auto-renew"
-              description="Charge the default method on the due date."
-            />
+            {live ? (
+              <>
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                  Renewals
+                </p>
+                <p className="mt-1 text-sm text-brand-green">One-time payments</p>
+                <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                  Nothing is charged again without you paying
+                </p>
+              </>
+            ) : (
+              <Switch
+                checked={client.autoRenew}
+                onCheckedChange={(checked) => {
+                  dispatch({ type: 'client/update', id: client.id, patch: { autoRenew: checked } });
+                  toast(checked ? 'Auto-renew enabled' : 'Auto-renew paused');
+                }}
+                label="Auto-renew"
+                description="Charge the default method on the due date."
+              />
+            )}
           </div>
         </div>
 
@@ -260,7 +277,7 @@ export function SubscriptionPanel({
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-serif text-lg">Invoices</h2>
             <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-              GST invoices · demo seller
+              {live ? `GST invoices · ${SELLER.name}` : 'GST invoices · demo seller'}
             </span>
           </div>
           {invoices.length === 0 ? (
@@ -336,6 +353,20 @@ export function SubscriptionPanel({
         </section>
 
         <div className="space-y-4">
+          {live ? (
+            <section className="rounded-sm border border-border bg-card px-4 py-3.5">
+              <h2 className="font-serif text-base">Pay with Razorpay</h2>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                UPI, cards, netbanking and wallets are collected inside the gateway window.
+                CloudBills keeps only the payment reference on your invoice.
+              </p>
+              <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                {lastGatewayPayment
+                  ? `Last payment · ${lastGatewayPayment.methodLabel}`
+                  : 'No gateway payment yet'}
+              </p>
+            </section>
+          ) : (
           <section className="rounded-sm border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
               <div>
@@ -394,6 +425,7 @@ export function SubscriptionPanel({
               </ul>
             )}
           </section>
+          )}
 
           <section className="rounded-sm border border-border bg-card">
             <div className="border-b border-border px-4 py-3">
@@ -463,7 +495,8 @@ export function SubscriptionPanel({
               </Button>
             </div>
             <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-              {state.settings.payeeName} · {state.settings.upiId} · demo
+              {state.settings.payeeName} · {state.settings.upiId}
+              {live ? '' : ' · demo'}
             </p>
           </div>
         </div>
@@ -492,13 +525,14 @@ export function SubscriptionPanel({
           </div>
           <p className="mt-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
             <ShieldCheck className="size-3.5" aria-hidden />
-            Demo billing · local invoices
+            {live ? 'Gateway payments · verified receipts' : 'Demo billing · local invoices'}
           </p>
         </div>
       </div>
 
       <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
-        Portal {client.credentials.portalId} · DB {client.credentials.dbName} · demo billing
+        Portal {client.credentials.portalId} · DB {client.credentials.dbName} ·{' '}
+        {live ? 'cloud workspace' : 'demo billing'}
       </p>
 
       <BillingCheckoutDialog

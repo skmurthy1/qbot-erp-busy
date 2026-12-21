@@ -215,3 +215,21 @@ CREATE TABLE IF NOT EXISTS intake_files (
 
 CREATE INDEX IF NOT EXISTS intake_files_company_idx
   ON intake_files (user_id, client_id, created_at);
+
+-- Live Razorpay checkout. One row per order the server created with the gateway; the
+-- signature check always uses the order_id stored here, never one the browser sent.
+CREATE TABLE IF NOT EXISTS billing_orders (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users (id),
+  order_id TEXT NOT NULL UNIQUE,
+  payment_id TEXT,
+  amount INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'INR',
+  plan_tier TEXT NOT NULL,
+  cycle TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'created',
+  created_at TEXT NOT NULL,
+  paid_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS billing_orders_user_idx ON billing_orders (user_id, created_at);
