@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import { buttonClasses } from '@/components/ui/Button';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cn } from '@/lib/cn';
 import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS } from '@/lib/constants';
 import { formatINR } from '@/lib/money';
 import type { BillingCycle } from '@/types/admin';
+
+const CYCLES: { id: BillingCycle; label: string }[] = [
+  { id: 'monthly', label: 'Monthly' },
+  { id: 'yearly', label: 'Yearly' },
+];
 
 export function PricingSection({ showHeading = true }: { showHeading?: boolean }) {
   // The public catalogue is always the two plans the product sells, whatever an
@@ -17,38 +21,48 @@ export function PricingSection({ showHeading = true }: { showHeading?: boolean }
   return (
     <section id="pricing" className="border-t border-border bg-muted/25">
       <div className="mx-auto max-w-[1180px] px-5 py-16 lg:py-20">
+        {showHeading ? (
+          <div className="max-w-2xl">
+            <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
+              Pricing
+            </p>
+            <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.015em] sm:text-4xl">
+              Plans that fit the firm.
+            </h2>
+            <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
+              Switch billing cycles without a sales call. Every plan starts with a{' '}
+              {trialDays}-day trial.
+            </p>
+          </div>
+        ) : null}
+
         <div
-          className={cn(
-            'flex flex-wrap items-end justify-between gap-6',
-            !showHeading && 'justify-end',
-          )}
+          role="group"
+          aria-label="Billing cycle"
+          className={cn('flex items-center justify-center gap-2.5', showHeading && 'mt-8')}
         >
-          {showHeading ? (
-            <div className="max-w-2xl">
-              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-primary">
-                Pricing
-              </p>
-              <h2 className="mt-3 font-serif text-3xl leading-tight tracking-[-0.015em] sm:text-4xl">
-                Plans that fit the firm.
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Switch billing cycles without a sales call. Every plan starts with a{' '}
-                {trialDays}-day trial.
-              </p>
-            </div>
-          ) : null}
-          <SegmentedControl
-            items={[
-              { id: 'monthly', label: 'Monthly' },
-              { id: 'yearly', label: 'Yearly' },
-            ]}
-            value={cycle}
-            onChange={(value) => setCycle(value as BillingCycle)}
-            ariaLabel="Billing cycle"
-          />
+          {CYCLES.map((option) => {
+            const active = cycle === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCycle(option.id)}
+                className={cn(
+                  'inline-flex h-10 items-center justify-center rounded-sm border border-primary px-[26px] text-sm font-bold transition-colors',
+                  active
+                    ? 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90'
+                    : 'bg-card text-primary hover:bg-primary/10',
+                )}
+              >
+                {option.label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className={cn('grid gap-4 md:grid-cols-2', showHeading && 'mt-10')}>
+        <div className="mt-7 grid gap-4 md:grid-cols-2">
           {plans.map((plan) => {
             const price = cycle === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
             const savings = Math.round(
