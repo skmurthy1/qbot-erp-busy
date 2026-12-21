@@ -161,8 +161,8 @@ export function AboutPage() {
               <div>
                 <h3 className="font-serif text-lg leading-snug">Email</h3>
                 <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  <a href="mailto:nexorasoftwares@gmail.com" className="text-primary hover:underline">
-                    nexorasoftwares@gmail.com
+                  <a href="mailto:cs@cloudbills.in" className="text-primary hover:underline">
+                    cs@cloudbills.in
                   </a>{' '}
                   &mdash; the same contact published in our privacy policy.
                 </p>
@@ -173,8 +173,8 @@ export function AboutPage() {
               <div>
                 <h3 className="font-serif text-lg leading-snug">Phone</h3>
                 <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  <a href="tel:+918197590985" className="text-primary hover:underline">
-                    +91 81975 90985
+                  <a href="tel:+918880522522" className="text-primary hover:underline">
+                    +91 88805 22522
                   </a>
                 </p>
               </div>

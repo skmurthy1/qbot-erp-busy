@@ -269,12 +269,12 @@ export function PrivacyPolicy() {
               <PolicySection id="contact" title="Contact">
                 <p>
                   Nexora Softwares — for any question about this policy or your data, email{' '}
-                  <a href="mailto:nexorasoftwares@gmail.com" className={LINK}>
-                    nexorasoftwares@gmail.com
+                  <a href="mailto:cs@cloudbills.in" className={LINK}>
+                    cs@cloudbills.in
                   </a>{' '}
                   or call / WhatsApp{' '}
-                  <a href="tel:+918197590985" className={LINK}>
-                    +91 81975 90985
+                  <a href="tel:+918880522522" className={LINK}>
+                    +91 88805 22522
                   </a>
                   .
                 </p>

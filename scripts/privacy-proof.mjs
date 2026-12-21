@@ -57,7 +57,7 @@ try {
     String(await page.locator('main section[id] h2').count()));
   ok('carries the Google Limited Use sentence', /CloudBills’ use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements\./.test(text.replace(/’/g, '’')));
   ok('describes the drive.file scope', text.includes('drive.file'));
-  ok('names the real contact address', text.includes('nexorasoftwares@gmail.com') && text.includes('+91 81975 90985'));
+  ok('names the real contact address', text.includes('cs@cloudbills.in') && text.includes('+91 88805 22522'));
   ok('says the backup file is not encrypted', /not encrypted/i.test(text));
   ok('footer has the Privacy policy link', (await page.locator('footer a[href="/privacy"]').count()) === 1);
 

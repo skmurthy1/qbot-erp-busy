@@ -10,7 +10,7 @@
 - For CA firms: a firm console with a firm dashboard, client firms, bulk voucher entry and client subscription controls. One sign-in form routes clients and firms by the email on the account.
 - Pricing (INR, GST extra where applicable): Individual ₹500 per month or ₹4,000 per year; CA Firm ₹2,000 per month or ₹20,000 per year. Every plan starts with a 7-day free trial; no card required.
 - Availability: runs in any modern browser on computer, tablet or phone; there is no desktop or mobile app, and it needs an internet connection.
-- Company: built and supported by Nexora Softwares (India). Support runs through in-app tickets with screenshots and at nexorasoftwares@gmail.com / +91 81975 90985.
+- Company: built and supported by Nexora Softwares (India). Support runs through in-app tickets with screenshots and at cs@cloudbills.in / +91 88805 22522.
 
 ## Pages
 
