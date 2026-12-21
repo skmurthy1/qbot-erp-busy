@@ -61,6 +61,8 @@ test('each public page is served at a real URL with its own head', async ({ page
     { path: '/compare/mybillbook', canonical: `${APEX}compare/mybillbook`, title: /CloudBills vs myBillBook/ },
     { path: '/about', canonical: `${APEX}about`, title: /About CloudBills · Built by Nexora Softwares/ },
     { path: '/privacy', canonical: `${APEX}privacy`, title: /Privacy policy · CloudBills/ },
+    { path: '/terms', canonical: `${APEX}terms`, title: /Terms of service · CloudBills/ },
+    { path: '/refund', canonical: `${APEX}refund`, title: /Cancellation & refund policy · CloudBills/ },
   ];
 
   for (const entry of pages) {
@@ -138,6 +140,8 @@ test('llms.txt, robots.txt and the sitemap expose the new public pages', async (
     'https://cloudbills.in/compare/vyapar',
     'https://cloudbills.in/compare/mybillbook',
     'https://cloudbills.in/about',
+    'https://cloudbills.in/terms',
+    'https://cloudbills.in/refund',
   ]) {
     expect(sitemapBody).toContain(`<loc>${loc}</loc>`);
   }
@@ -168,4 +172,47 @@ test('the document is compressed and carries the security headers', async ({ req
   const index = await request.get('/index.html', { maxRedirects: 0 });
   expect(index.status()).toBe(301);
   expect(index.headers().location).toBe('/');
+});
+
+// A payment-gateway review looks for the three documents and the business identity on the site.
+test('the footer carries the business identity and every policy link', async ({ page }) => {
+  await page.goto('/');
+  const footer = page.locator('footer');
+  await footer.scrollIntoViewIfNeeded();
+
+  await expect(footer.getByText('cs@cloudbills.in')).toBeVisible();
+  await expect(footer.getByText('+91 88805 22522')).toBeVisible();
+  await expect(footer.getByText('K Channasandra Main Rd')).toBeVisible();
+  await expect(footer.getByText('GSTIN 29AOYPM2785A2ZD')).toBeVisible();
+
+  for (const [href, label] of [
+    ['/terms', 'Terms of service'],
+    ['/refund', 'Refund & cancellation'],
+    ['/privacy', 'Privacy policy'],
+    ['/about#about-support', 'Contact'],
+  ]) {
+    await expect(footer.locator(`a[href="${href}"]`)).toHaveText(label);
+  }
+});
+
+test('each policy document publishes the contact block and links its siblings', async ({
+  page,
+}) => {
+  for (const [path, h1, sections] of [
+    ['/terms', 'Terms of service', 15],
+    ['/refund', 'Cancellation & refund policy', 12],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.locator('h1')).toHaveText(h1);
+    await expect(page.locator('main section[id] h2')).toHaveCount(sections);
+
+    const main = page.locator('main');
+    await expect(main.getByText('K Channasandra Main Rd').first()).toBeVisible();
+    expect(await main.locator('a[href="mailto:cs@cloudbills.in"]').count()).toBeGreaterThan(0);
+    expect(await main.locator('a[href="tel:+918880522522"]').count()).toBeGreaterThan(0);
+    await expect(main.locator('a[href="/privacy"]')).toHaveCount(1);
+    await expect(
+      main.locator(`a[href="${path === '/terms' ? '/refund' : '/terms'}"]`),
+    ).toHaveCount(1);
+  }
 });

@@ -28,6 +28,8 @@ const ALL_PAGES: SitePage[] = [
   'compare-vyapar',
   'compare-mybillbook',
   'about',
+  'terms',
+  'refund',
 ];
 
 describe('seoForRoute', () => {
@@ -103,11 +105,15 @@ function graphFor(r: Route): GraphNode[] {
 }
 
 describe('routeJsonLd', () => {
-  it('returns null for the app areas and privacy', () => {
+  it('returns null for the app areas and the legal documents', () => {
     expect(routeJsonLd(route({ area: 'erp', erpScreen: 'login' }))).toBeNull();
     expect(routeJsonLd(route({ area: 'admin' }))).toBeNull();
     expect(routeJsonLd(route({ area: 'firm' }))).toBeNull();
     expect(routeJsonLd(route({ area: 'marketing' }))).toBeNull();
+    // Legal documents are single documents with no FAQ or trail of their own.
+    expect(routeJsonLd(route({ area: 'landing', sitePage: 'privacy' }))).toBeNull();
+    expect(routeJsonLd(route({ area: 'landing', sitePage: 'terms' }))).toBeNull();
+    expect(routeJsonLd(route({ area: 'landing', sitePage: 'refund' }))).toBeNull();
   });
 
   it('adds a BreadcrumbList and the home FAQ page on the home page', () => {

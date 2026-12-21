@@ -2,6 +2,7 @@ import { PaperBackground } from '@/components/layout/PaperBackground';
 import type { SitePage } from '@/lib/route';
 import { compareRivalForPage } from '@/lib/compare';
 import { HOME_FAQS, PRICING_FAQS } from '@/lib/faq';
+import { REFUND_DOC, TERMS_DOC } from '@/lib/legal';
 import { AboutPage } from './AboutPage';
 import { CompareDetail } from './CompareDetail';
 import { CompareHub } from './CompareHub';
@@ -14,6 +15,7 @@ import { Hero } from './Hero';
 import { HowItWorks } from './HowItWorks';
 import { LandingFooter } from './LandingFooter';
 import { LandingHeader } from './LandingHeader';
+import { LegalDocPage } from './LegalDocPage';
 import { PricingSection } from './PricingSection';
 import { PrivacyPolicy } from './PrivacyPolicy';
 import { SiteOverview } from './SiteOverview';
@@ -144,6 +146,10 @@ export function FrontendLandingPage({ sitePage }: { sitePage: SitePage }) {
         {sitePage === 'about' ? <AboutPage /> : null}
 
         {sitePage === 'privacy' ? <PrivacyPolicy /> : null}
+
+        {sitePage === 'terms' ? <LegalDocPage doc={TERMS_DOC} self="/terms" /> : null}
+
+        {sitePage === 'refund' ? <LegalDocPage doc={REFUND_DOC} self="/refund" /> : null}
       </main>
       <LandingFooter />
     </PaperBackground>

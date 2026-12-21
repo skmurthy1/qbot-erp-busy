@@ -76,5 +76,17 @@
     "description": "Who builds CloudBills, what the product does and does not claim, how support works, and how to reach us — CloudBills is built and supported by Nexora Softwares in India.",
     "canonical": "https://cloudbills.in/about",
     "ld": "{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"BreadcrumbList\",\"@id\":\"https://cloudbills.in/about#breadcrumb\",\"itemListElement\":[{\"@type\":\"ListItem\",\"position\":1,\"name\":\"CloudBills\",\"item\":\"https://cloudbills.in/\"},{\"@type\":\"ListItem\",\"position\":2,\"name\":\"About\",\"item\":\"https://cloudbills.in/about\"}]}]}"
+  },
+  "/terms": {
+    "title": "Terms of service · CloudBills",
+    "description": "The agreement between you and Nexora Softwares for CloudBills: what a subscription covers, plans and manual renewals, ownership of your books, acceptable use, support, liability limits and governing law.",
+    "canonical": "https://cloudbills.in/terms",
+    "ld": null
+  },
+  "/refund": {
+    "title": "Cancellation & refund policy · CloudBills",
+    "description": "How to cancel a CloudBills subscription and when money comes back: 7-day money-back on your first payment, no auto-renewal, refunds to the original payment method within 5–7 business days.",
+    "canonical": "https://cloudbills.in/refund",
+    "ld": null
   }
 }

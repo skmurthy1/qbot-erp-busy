@@ -234,6 +234,8 @@ test('static assets are cached immutably and missing assets are 404, not the she
     '/compare/mybillbook',
     '/compare/tally/',
     '/about',
+    '/terms',
+    '/refund',
   ]) {
     const sitePage = await call(port, path);
     assert.equal(sitePage.status, 200, `${path} should serve the app shell`);
@@ -252,6 +254,8 @@ test('static assets are cached immutably and missing assets are 404, not the she
   assert.match(llms.headers['content-type'], /text\/plain/);
   assert.match(llms.body, /# CloudBills/);
   assert.match(llms.body, /https:\/\/cloudbills\.in\/compare\/tally/);
+  assert.match(llms.body, /https:\/\/cloudbills\.in\/terms/);
+  assert.match(llms.body, /https:\/\/cloudbills\.in\/refund/);
 
   const robots = await call(port, '/robots.txt');
   assert.equal(robots.status, 200);
@@ -264,6 +268,8 @@ test('static assets are cached immutably and missing assets are 404, not the she
     'https://cloudbills.in/compare',
     'https://cloudbills.in/compare/busy',
     'https://cloudbills.in/about',
+    'https://cloudbills.in/terms',
+    'https://cloudbills.in/refund',
   ]) {
     assert.ok(sitemap.body.includes(`<loc>${loc}</loc>`), `sitemap lists ${loc}`);
   }
@@ -357,6 +363,20 @@ test('each public page gets its own head and FAQ schema in the raw HTML', async 
   assert.ok(privacy.body.includes('<title>Privacy policy · CloudBills</title>'));
   assert.ok(privacy.body.includes('<link rel="canonical" href="https://cloudbills.in/privacy"'));
   assert.ok(!privacy.body.includes('data-route-ld'), 'privacy has no route schema');
+
+  for (const [path, title] of [
+    ['/terms', 'Terms of service · CloudBills'],
+    ['/refund', 'Cancellation &amp; refund policy · CloudBills'],
+  ]) {
+    const legal = await call(port, path);
+    assert.equal(legal.status, 200, `${path} serves the app shell`);
+    assert.ok(legal.body.includes(`<title>${title}</title>`), `${path} carries its own title`);
+    assert.ok(
+      legal.body.includes(`<link rel="canonical" href="https://cloudbills.in${path}"`),
+      `${path} carries its own canonical`,
+    );
+    assert.ok(!legal.body.includes('data-route-ld'), `${path} has no route schema`);
+  }
 
   const admin = await call(port, '/admin');
   assert.equal(admin.status, 200);

@@ -78,6 +78,8 @@ describe('public site pages', () => {
     expect(sitePagePath('compare-vyapar')).toBe('/compare/vyapar');
     expect(sitePagePath('compare-mybillbook')).toBe('/compare/mybillbook');
     expect(sitePagePath('about')).toBe('/about');
+    expect(sitePagePath('terms')).toBe('/terms');
+    expect(sitePagePath('refund')).toBe('/refund');
   });
 
   it('recognises page paths, tolerating a trailing slash', () => {
@@ -89,6 +91,8 @@ describe('public site pages', () => {
     expect(sitePageForPath('/compare/tally/')).toBe('compare-tally');
     expect(sitePageForPath('/compare/zoho-books')).toBe('compare-zoho-books');
     expect(sitePageForPath('/about')).toBe('about');
+    expect(sitePageForPath('/terms')).toBe('terms');
+    expect(sitePageForPath('/refund/')).toBe('refund');
     expect(sitePageForPath('/')).toBe('home');
     expect(sitePageForPath('/sitemap.xml')).toBeNull();
     expect(sitePageForPath('/compare/unknown')).toBeNull();

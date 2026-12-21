@@ -44,22 +44,10 @@ const INTAKE_BODY_CAP = INTAKE_BODY_LIMIT_BYTES + 64 * 1024;
 /**
  * The public marketing site has one real URL per page. The server answers the app
  * shell for these paths only; every other unknown path still gets the 404 page, so
- * a typo cannot quietly become a soft 404.
+ * a typo cannot quietly become a soft 404. Same list that gives each page its own
+ * head, so a page cannot be served without its canonical and title.
  */
-const SITE_PAGES = new Set([
-  '/product',
-  '/demo',
-  '/pricing',
-  '/portals',
-  '/privacy',
-  '/compare',
-  '/compare/tally',
-  '/compare/busy',
-  '/compare/zoho-books',
-  '/compare/vyapar',
-  '/compare/mybillbook',
-  '/about',
-]);
+const SITE_PAGES = new Set(Object.keys(SITE_PAGE_META).filter((path) => path !== '/'));
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

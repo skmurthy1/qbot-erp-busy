@@ -109,6 +109,20 @@ const SITE_PAGES: Record<SitePage, RouteSeo> = {
     canonical: `${SITE_ORIGIN}/about`,
     robots: INDEXABLE,
   },
+  terms: {
+    title: 'Terms of service · CloudBills',
+    description:
+      'The agreement between you and Nexora Softwares for CloudBills: what a subscription covers, plans and manual renewals, ownership of your books, acceptable use, support, liability limits and governing law.',
+    canonical: `${SITE_ORIGIN}/terms`,
+    robots: INDEXABLE,
+  },
+  refund: {
+    title: 'Cancellation & refund policy · CloudBills',
+    description:
+      'How to cancel a CloudBills subscription and when money comes back: 7-day money-back on your first payment, no auto-renewal, refunds to the original payment method within 5–7 business days.',
+    canonical: `${SITE_ORIGIN}/refund`,
+    robots: INDEXABLE,
+  },
 };
 
 const PAGE_CRUMB_NAMES: Partial<Record<SitePage, string>> = {
@@ -124,8 +138,11 @@ interface BreadcrumbItem {
   url: string;
 }
 
+const LEGAL_PAGES: SitePage[] = ['privacy', 'terms', 'refund'];
+
 function breadcrumbFor(page: SitePage): BreadcrumbItem[] | null {
-  if (page === 'privacy') return null;
+  // A legal document stands on its own: no trail and no FAQ block of its own.
+  if (LEGAL_PAGES.includes(page)) return null;
   if (page === 'home') return [{ name: 'CloudBills', url: `${SITE_ORIGIN}/` }];
   if (page === 'compare') {
     return [

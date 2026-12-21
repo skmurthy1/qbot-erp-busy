@@ -21,6 +21,8 @@
 - [Portals](https://cloudbills.in/portals): one sign-in for the client workspace and the CA firm console.
 - [About](https://cloudbills.in/about): who builds CloudBills and what it does and does not claim.
 - [Privacy policy](https://cloudbills.in/privacy): how account data, books and optional Google Drive backup are handled.
+- [Terms of service](https://cloudbills.in/terms): the subscription agreement, plans, acceptable use and liability limits.
+- [Cancellation & refund policy](https://cloudbills.in/refund): 7-day money-back on the first payment, manual renewals, refund timelines.
 
 ## Comparisons
 

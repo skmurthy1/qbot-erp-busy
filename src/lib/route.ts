@@ -13,7 +13,9 @@ export type SitePage =
   | 'compare-zoho-books'
   | 'compare-vyapar'
   | 'compare-mybillbook'
-  | 'about';
+  | 'about'
+  | 'terms'
+  | 'refund';
 export type AdminTab = 'clients' | 'tickets' | 'cafirms' | 'subscriptions' | 'pricing' | 'automation';
 export type FirmTab =
   | 'overview'
@@ -100,6 +102,8 @@ const SITE_PAGE_PATHS: Record<SitePage, string> = {
   'compare-vyapar': '/compare/vyapar',
   'compare-mybillbook': '/compare/mybillbook',
   about: '/about',
+  terms: '/terms',
+  refund: '/refund',
 };
 
 export function sitePagePath(page: SitePage): string {

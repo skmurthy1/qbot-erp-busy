@@ -18,6 +18,8 @@ const PAGES: SitePage[] = [
   'compare-vyapar',
   'compare-mybillbook',
   'about',
+  'terms',
+  'refund',
 ];
 
 function routeFor(sitePage: SitePage): Route {
