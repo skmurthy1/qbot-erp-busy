@@ -192,8 +192,52 @@ try {
   );
   await page.screenshot({ path: join(OUT, 'about-contact-from-footer-1440.png') });
 
-  // Width sweep on both documents and the footer block.
-  for (const entry of PAGES) {
+  // Pricing page: the three policies sit under the plan buttons, before checkout.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/pricing`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#pricing a[href="/#/erp/signup"]');
+  await sleep(400);
+  const pricing = page.locator('#pricing');
+  for (const [href, label] of [
+    ['/terms', 'Terms of service'],
+    ['/refund', 'Refund & cancellation policy'],
+    ['/privacy', 'Privacy policy'],
+  ]) {
+    const link = pricing.locator(`a[href="${href}"]`);
+    ok(
+      `pricing links ${label}`,
+      (await link.count()) === 1 &&
+        (await link.innerText()).trim() === label &&
+        await link.isVisible(),
+    );
+  }
+  const pricingHrefs = await pricing.locator('a').evaluateAll((els) =>
+    els.map((el) => el.getAttribute('href')),
+  );
+  ok(
+    'pricing shows the plan buttons before the policies',
+    pricingHrefs.slice(0, 2).every((href) => href === '/#/erp/signup') &&
+      pricingHrefs.slice(2).sort().join(',') === '/privacy,/refund,/terms',
+    pricingHrefs.join(' → '),
+  );
+  const pricingText = await pricing.innerText();
+  ok(
+    'pricing states the manual renewal and 7-day money-back',
+    pricingText.includes('no card is charged automatically') &&
+      pricingText.includes('refundable within 7 days'),
+  );
+  await pricing.screenshot({ path: join(OUT, 'pricing-block-1440.png') });
+  await pricing.locator('a[href="/refund"]').click();
+  await sleep(500);
+  ok(
+    'pricing policy link routes to /refund',
+    new URL(page.url()).pathname === '/refund' &&
+      (await page.locator('h1').innerText()).trim() === 'Cancellation & refund policy',
+    page.url(),
+  );
+
+  // Width sweep on both documents, the pricing page and the footer block.
+  for (const entry of [...PAGES, { path: '/pricing', h1: 'Plans that fit the firm.' }]) {
     for (const width of [1440, 1280, 1024, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.goto(`${base}${entry.path}`, { waitUntil: 'domcontentloaded' });
@@ -205,6 +249,11 @@ try {
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/pricing`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#pricing a[href="/terms"]');
+  await sleep(400);
+  await page.locator('#pricing').screenshot({ path: join(OUT, 'pricing-block-390.png') });
+
   await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('footer');
   await page.locator('footer').scrollIntoViewIfNeeded();

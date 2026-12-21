@@ -5,6 +5,10 @@ import { cn } from '@/lib/cn';
 import { DEFAULT_PLANS, DEFAULT_TRIAL_DAYS } from '@/lib/constants';
 import { formatINR } from '@/lib/money';
 import type { BillingCycle } from '@/types/admin';
+import { PageLink } from './PageLink';
+
+const LINK =
+  'text-foreground/80 underline decoration-border underline-offset-2 transition-colors hover:text-primary';
 
 const CYCLES: { id: BillingCycle; label: string }[] = [
   { id: 'monthly', label: 'Monthly' },
@@ -135,7 +139,24 @@ export function PricingSection({ showHeading = true }: { showHeading?: boolean }
           })}
         </div>
 
-        <p className="mt-6 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+        <p className="mt-6 max-w-[78ch] text-xs leading-relaxed text-muted-foreground">
+          By subscribing you agree to our{' '}
+          <PageLink href="/terms" className={LINK}>
+            Terms of service
+          </PageLink>
+          ,{' '}
+          <PageLink href="/refund" className={LINK}>
+            Refund &amp; cancellation policy
+          </PageLink>{' '}
+          and{' '}
+          <PageLink href="/privacy" className={LINK}>
+            Privacy policy
+          </PageLink>
+          . Renewals are manual — no card is charged automatically — and your first payment is
+          refundable within 7 days.
+        </p>
+
+        <p className="mt-3 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
           Prices in INR · GST extra where applicable · {trialDays}-day free trial on every plan
         </p>
       </div>

@@ -195,6 +195,24 @@ test('the footer carries the business identity and every policy link', async ({ 
   }
 });
 
+test('the pricing page puts the three policies under the plan buttons', async ({ page }) => {
+  await page.goto('/pricing');
+  await expect(page.locator('h1')).toHaveCount(1);
+
+  const pricing = page.locator('#pricing');
+  await expect(pricing.locator('a[href="/terms"]')).toHaveText('Terms of service');
+  await expect(pricing.locator('a[href="/refund"]')).toHaveText('Refund & cancellation policy');
+  await expect(pricing.locator('a[href="/privacy"]')).toHaveText('Privacy policy');
+  await expect(pricing.getByText('no card is charged automatically')).toBeVisible();
+
+  // A gateway reviewer must see the policies before the checkout links, on this page.
+  const hrefs = await pricing.locator('a').evaluateAll((links) =>
+    links.map((link) => link.getAttribute('href')),
+  );
+  expect(hrefs.slice(0, 2)).toEqual(['/#/erp/signup', '/#/erp/signup']);
+  expect([...hrefs.slice(2)].sort()).toEqual(['/privacy', '/refund', '/terms']);
+});
+
 test('each policy document publishes the contact block and links its siblings', async ({
   page,
 }) => {
