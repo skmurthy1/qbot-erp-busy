@@ -1,6 +1,7 @@
 import { Check, CreditCard, Loader2, ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, buttonClasses } from '@/components/ui/Button';
+import { PaymentPolicyNote } from './PaymentPolicyNote';
 import { Dialog } from '@/components/ui/Dialog';
 import { Field } from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
@@ -191,6 +192,7 @@ export function BillingCheckoutDialog({
           Back
         </Button>
         <Button onClick={startPayment}>Pay {formatINR(total)}</Button>
+        <PaymentPolicyNote className="w-full" />
       </>
     ) : step === 4 ? (
       <>

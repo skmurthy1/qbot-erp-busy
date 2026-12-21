@@ -37,6 +37,7 @@ import {
 } from '@/services/adminService';
 import { useAppDispatch, useAppState } from '@/state/AppStateProvider';
 import { BillingCheckoutDialog } from './BillingCheckoutDialog';
+import { PaymentPolicyNote } from './PaymentPolicyNote';
 
 const INVOICE_TONE = {
   paid: { label: 'Paid', text: 'text-brand-green', dot: 'bg-brand-green' },
@@ -190,6 +191,7 @@ export function SubscriptionPanel({
               </Button>
             )}
           </div>
+          <PaymentPolicyNote className="w-full" />
         </div>
 
         <div className="grid gap-4 px-4 py-4 sm:grid-cols-2 lg:grid-cols-4">

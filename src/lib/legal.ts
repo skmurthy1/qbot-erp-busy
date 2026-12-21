@@ -13,6 +13,13 @@ export const LEGAL_CONTACT = {
   updated: '21 December 2026',
 } as const;
 
+/** The three documents a customer must be able to read before paying. */
+export const PAYMENT_POLICIES = [
+  { path: '/terms', label: 'Terms of service' },
+  { path: '/refund', label: 'Refund & cancellation policy' },
+  { path: '/privacy', label: 'Privacy policy' },
+] as const;
+
 export interface LegalSection {
   id: string;
   label: string;
