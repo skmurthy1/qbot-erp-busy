@@ -234,3 +234,45 @@ test('each policy document publishes the contact block and links its siblings', 
     ).toHaveCount(1);
   }
 });
+
+// The marketing pages are a public shopfront: no workspace chrome over their buttons, and
+// each primary call to action opens the free-trial signup rather than a sign-in wall.
+test('public pages carry no workspace chrome and the hero opens the signup', async ({
+  page,
+}) => {
+  await page.goto('/?cloud=1');
+  await expect(page.locator('h1')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /^Cloud status:/ })).toHaveCount(0);
+
+  const heroPrimary = page.locator('main a', { hasText: 'Start the free trial' }).first();
+  await expect(heroPrimary).toHaveAttribute('href', '/#/erp/signup');
+
+  for (const path of ['/', '/demo', '/pricing', '/product', '/compare/tally', '/about']) {
+    await page.goto(`${path}?cloud=1`);
+    const gated = await page.locator('a[href="/#/erp"], a[href="#/erp"]').count();
+    expect(gated, `${path} links straight to the gated workspace`).toBe(0);
+    expect(
+      await page.getByRole('button', { name: /^Cloud status:/ }).count(),
+      `${path} shows the cloud badge`,
+    ).toBe(0);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('header a[href="/#/erp/login"]:visible').first()).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+  const leadingDot = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('div.flex-wrap')].filter(
+      (row) => row.querySelector('kbd') && [...row.children].every((chip) => chip.querySelector('kbd')),
+    );
+    return rows.reduce(
+      (count, row) =>
+        count + [...row.children].filter((chip) => chip.firstElementChild?.tagName !== 'KBD').length,
+      0,
+    );
+  });
+  expect(leadingDot, 'every shortcut chip starts with its key').toBe(0);
+});

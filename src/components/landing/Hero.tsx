@@ -38,8 +38,8 @@ export function Hero({ trialDays }: { trialDays: number }) {
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
-            <a href="/#/erp" className={buttonClasses({ size: 'lg', className: 'group' })}>
-              Open the demo ledger
+            <a href="/#/erp/signup" className={buttonClasses({ size: 'lg', className: 'group' })}>
+              Start the free trial
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
             </a>
             <PageLink

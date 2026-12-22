@@ -104,7 +104,10 @@ export function FrontendLandingPage({ sitePage }: { sitePage: SitePage }) {
               lede="A walkthrough of the working screens — voucher entry, the day book, a GST filing — played like a guided tour rather than a slideshow."
             />
             <DemoVideoSection showHeading={false} />
-            <CtaBand title="Try the demo ledger yourself." copy="The video is the tour; the demo workspace is the real thing. Open it, post a voucher and watch the day book update. No card required." />
+            <CtaBand
+              title="Try the workspace yourself."
+              copy="The video is the tour; the free trial workspace is the real thing. It opens with sample books — post a voucher and watch the day book update. No card required."
+            />
           </>
         ) : null}
 

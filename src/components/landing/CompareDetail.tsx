@@ -87,7 +87,7 @@ export function CompareDetail({ rival }: { rival: CompareRival }) {
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
             Rival details are as published by {rival.vendor} or third-party guides on the date
-            shown; CloudBills details are as shipped in the demo.
+            shown; CloudBills details are as shipped in the product.
           </p>
         </div>
       </section>
@@ -339,7 +339,7 @@ export function CompareDetail({ rival }: { rival: CompareRival }) {
 
       <CtaBand
         title={`Try CloudBills before you decide.`}
-        copy={`7-day free trial, no card required. Open the demo ledger, post a voucher and compare it with ${rival.name} on your own books.`}
+        copy={`7-day free trial, no card required. The trial workspace opens with sample books — post a voucher and compare it with ${rival.name} on your own books.`}
       />
     </>
   );

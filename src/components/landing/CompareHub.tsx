@@ -8,7 +8,7 @@ import { SitePageIntro } from './SitePageIntro';
 const RULES = [
   'Every price says where it came from and the date it was checked \u2014 vendor pricing pages read on 21 December 2026, or third-party guides where a vendor page could not be read.',
   'Every comparison has a \u201cwhere the other product is the better choice\u201d section, because it usually is for someone.',
-  'No invented testimonials, customer counts, ratings or awards \u2014 only product facts you can check in the demo.',
+  'No invented testimonials, customer counts, ratings or awards \u2014 only product facts you can check in the product tour.',
   'Where a rival does something CloudBills does not (direct GST-portal upload, e-invoice generation, offline desktop working), the page says so.',
 ];
 

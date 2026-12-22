@@ -168,8 +168,8 @@ export function DemoVideoSection({ showHeading = true }: { showHeading?: boolean
                 split. Press play, or jump to a chapter.
               </p>
             </div>
-            <a href="/#/erp" className="group inline-flex items-center gap-1.5 text-sm font-medium text-primary">
-              Try it live
+            <a href="/#/erp/signup" className="group inline-flex items-center gap-1.5 text-sm font-medium text-primary">
+              Start the free trial
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
             </a>
           </div>
@@ -337,14 +337,14 @@ export function DemoVideoSection({ showHeading = true }: { showHeading?: boolean
 
               <div className="mt-4 rounded-sm border border-border bg-muted/40 px-3 py-2.5">
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Prefer the real thing? The demo workspace runs the same shortcuts
-                  against seeded vouchers — no signup needed.
+                  Prefer the real thing? The free trial workspace runs the same shortcuts
+                  against sample vouchers — no card needed.
                 </p>
                 <a
-                  href="/#/erp"
+                  href="/#/erp/signup"
                   className="mt-2 inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.14em] text-primary hover:underline"
                 >
-                  Open the demo ledger
+                  Start the free trial
                   <ArrowRight className="size-3" />
                 </a>
               </div>

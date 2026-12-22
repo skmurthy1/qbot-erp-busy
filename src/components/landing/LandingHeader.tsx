@@ -21,10 +21,10 @@ function isActive(page: SitePage, section: SitePage): boolean {
 export function LandingHeader({ page }: { page: SitePage }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/92 backdrop-blur">
-      <div className="mx-auto max-w-[1180px] px-5">
-        <div className="flex h-16 items-center justify-between gap-4">
-          <PageLink href="/" aria-label="CloudBills home" className="rounded-sm">
-            <BrandLockup size={40} wordmarkClassName="text-2xl" />
+      <div className="mx-auto max-w-[1180px] px-4 sm:px-5">
+        <div className="flex h-16 items-center justify-between gap-2 sm:gap-4">
+          <PageLink href="/" aria-label="CloudBills home" className="min-w-0 rounded-sm">
+            <BrandLockup size={40} wordmarkClassName="text-xl max-[359px]:hidden sm:text-2xl" />
           </PageLink>
 
           <nav aria-label="Primary" className="hidden items-center gap-6 md:flex">
@@ -47,12 +47,18 @@ export function LandingHeader({ page }: { page: SitePage }) {
             {/* Hidden only at md–lg, where the section nav returns and the row would crowd. */}
             <a
               href="/#/erp/login"
-              className="hidden items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium text-foreground transition-colors hover:text-primary sm:inline-flex md:hidden lg:inline-flex"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-sm px-1.5 py-1 text-xs font-medium text-foreground transition-colors hover:text-primary md:hidden lg:inline-flex"
             >
               Sign in
-              <ArrowRight className="size-3" />
+              <ArrowRight className="hidden size-3 lg:block" />
             </a>
-            <a href="/#/erp/signup" className={buttonClasses({ size: 'sm' })}>
+            <a
+              href="/#/erp/signup"
+              className={buttonClasses({
+                size: 'sm',
+                className: 'shrink-0 whitespace-nowrap px-2.5 sm:px-3',
+              })}
+            >
               Start free trial
             </a>
           </div>

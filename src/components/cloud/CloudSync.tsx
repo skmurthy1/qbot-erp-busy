@@ -725,6 +725,9 @@ export function CloudSync({ children }: { children: ReactNode }) {
 
   const authRoute =
     route.area === 'erp' && (route.erpScreen === 'login' || route.erpScreen === 'signup');
+  // The marketing pages are a public shopfront; the cloud badge is workspace chrome and
+  // must not sit over their calls to action.
+  const showCloudBadge = !authRoute && route.area !== 'landing';
   const gated =
     panelOpen ||
     (cloud.stage === 'signed-out' &&
@@ -799,7 +802,7 @@ export function CloudSync({ children }: { children: ReactNode }) {
     <>
       {children}
 
-      {!authRoute ? (
+      {showCloudBadge ? (
       <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2">
         {welcome ? (
           <div className="pointer-events-auto w-[min(92vw,26rem)] rounded-sm border border-primary/40 bg-card px-4 py-3 text-sm shadow-lg">
